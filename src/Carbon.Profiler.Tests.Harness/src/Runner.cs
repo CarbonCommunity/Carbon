@@ -34,7 +34,7 @@ internal sealed partial class Runner : MonoBehaviour
 
 		try
 		{
-			ValidateProfilerState();
+			ValidateProfilerState(false);
 			ValidateProfilerConfig();
 			ClearProfiles();
 		}
@@ -63,7 +63,7 @@ internal sealed partial class Runner : MonoBehaviour
 
 		try
 		{
-			ValidateProfilerState();
+			ValidateProfilerState(true);
 			ConsoleSystem.Run(ConsoleSystem.Option.Server, "carbon.export_profile -j");
 			ValidateExport();
 			Pass();
