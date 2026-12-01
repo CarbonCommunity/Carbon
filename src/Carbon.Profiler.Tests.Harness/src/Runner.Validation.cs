@@ -10,15 +10,15 @@ internal sealed partial class Runner
 {
 	private readonly string _profilesPath = Path.Combine(RunnerPaths.ModPath, "profiles");
 
-	private void ValidateProfilerState()
+	private void ValidateProfilerState(bool enabled)
 	{
 		var monoProfiler = GetMonoProfilerType();
 		var fEnabled = (bool)monoProfiler.GetProperty("Enabled", BindingFlags.Public | BindingFlags.Static)!.GetValue(null, null);
 		var fCrashed = (bool)monoProfiler.GetProperty("Crashed", BindingFlags.Public | BindingFlags.Static)!.GetValue(null, null);
 
-		if (!fEnabled)
+		if (fEnabled != enabled)
 		{
-			throw new InvalidOperationException("MonoProfiler.Enabled is false");
+			throw new InvalidOperationException(enabled ? "MonoProfiler.Enabled is false" : "MonoProfiler.Enabled is true before the first recording");
 		}
 
 		if (fCrashed)
@@ -47,9 +47,9 @@ internal sealed partial class Runner
 		}
 
 		var config = JObject.Parse(File.ReadAllText(configPath));
-		if (config.Value<bool?>("Enabled") != true)
+		if (config.Value<bool?>("Enabled") != false)
 		{
-			throw new InvalidOperationException("Profiler config Enabled is not true");
+			throw new InvalidOperationException("Profiler config Enabled is not false");
 		}
 	}
 
