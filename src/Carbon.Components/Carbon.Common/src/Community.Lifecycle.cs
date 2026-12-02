@@ -143,7 +143,7 @@ public partial class Community
 		UninstallRuntime();
 
 		RuntimeObject = new GameObject("Carbon.Runtime");
-		UnityEngine.Object.DontDestroyOnLoad(RuntimeObject);
+		Engine.Object.DontDestroyOnLoad(RuntimeObject);
 
 		Scheduler = RuntimeObject.AddComponent<Scheduler>();
 		HookManager = RuntimeObject.AddComponent<PatchManager>();
@@ -151,7 +151,9 @@ public partial class Community
 		PluginSources.Init();
 		Modules = new ModuleRegistry();
 
+#if !FERRITE
 		ScriptCompilationThread._injectPatchedReferences();
+#endif
 		RegisterBuiltinCommands();
 
 		if (!Config.Logging.ReducedLogging)
@@ -174,7 +176,7 @@ public partial class Community
 
 		if (RuntimeObject != null)
 		{
-			UnityEngine.Object.Destroy(RuntimeObject);
+			Engine.Object.Destroy(RuntimeObject);
 			RuntimeObject = null;
 		}
 	}

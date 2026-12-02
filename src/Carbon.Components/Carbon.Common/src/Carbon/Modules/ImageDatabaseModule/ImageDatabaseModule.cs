@@ -522,6 +522,19 @@ public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, Emp
 			text = generator.ToString();
 		}
 
+#if FERRITE
+		using (var qrGenerator = new QRCodeGenerator())
+		using (var qrCodeData = qrGenerator.CreateQrCode(text, QRCodeGenerator.ECCLevel.Q))
+		{
+			var dark = whiteMode ? Color.White : Color.Black;
+			var light = transparent ? Color.Transparent : whiteMode ? Color.Black : Color.White;
+			var raw = new PngByteQRCode(qrCodeData).GetGraphic(pixels, [dark.R, dark.G, dark.B, dark.A], [light.R, light.G, light.B, light.A], quietZones);
+
+			uid = FileStorage.server.StoreByCrc(new NetworkableId(_protoData.Identifier), FileStorage.Type.png, raw);
+			_protoData.Map.Add($"qr_{Community.Protect(text)}_{pixels}_0", uid);
+			return uid;
+		}
+#else
 		using (var qrGenerator = new QRCodeGenerator())
 		using (var qrCodeData = qrGenerator.CreateQrCode(text, QRCodeGenerator.ECCLevel.Q))
 		using (var qrCode = new QRCode(qrCodeData))
@@ -537,6 +550,7 @@ public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, Emp
 			_protoData.Map.Add($"qr_{Community.Protect(text)}_{pixels}_0", uid);
 			return uid;
 		}
+#endif
 	}
 
 	public static string GetId(string url)

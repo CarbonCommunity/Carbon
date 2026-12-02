@@ -76,7 +76,15 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 
 	private static string GetRustAssemblyChecksum()
 	{
-		return _rustAssemblyChecksum ??= BitConverter.ToUInt32(new MD5CryptoServiceProvider().ComputeHash(File.ReadAllBytes(typeof(ServerMgr).Assembly.Location)), 0).ToString();
+		var file = typeof(ServerMgr).Assembly.Location;
+#if FERRITE
+		var original = Path.Combine(Carbon.Core.Defines.GetRootFolder(), "ferrite", "original", Path.GetFileName(file));
+		if (File.Exists(original))
+		{
+			file = original;
+		}
+#endif
+		return _rustAssemblyChecksum ??= BitConverter.ToUInt32(MD5.Create().ComputeHash(File.ReadAllBytes(file)), 0).ToString();
 	}
 
 	private void IndexHook(HookEx hook)
@@ -655,7 +663,6 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 		}
 	}
 
-
 	public void Subscribe(string hookName, string requester)
 	{
 		try
@@ -791,7 +798,7 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 	public static string SHA1(byte[] raw)
 	{
 		if (raw == null || raw.Length == 0) return null;
-		using SHA1Managed sha1 = new SHA1Managed();
+		using var sha1 = System.Security.Cryptography.SHA1.Create();
 		byte[] bytes = sha1.ComputeHash(raw);
 		return string.Concat(bytes.Select(b => b.ToString("x2"))).ToLower();
 	}

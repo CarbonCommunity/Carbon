@@ -1,10 +1,10 @@
-﻿<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
+<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
 	<PropertyGroup>
 		<Product>Carbon.Preloader</Product>
 		<OutputType>Library</OutputType>
 	</PropertyGroup>
 	<ItemGroup>
-	  <Reference Include="System.IO.Compression" />
+	  <Reference Include="System.IO.Compression" Condition="'$(CarbonFerrite)' != 'true'" />
 	</ItemGroup>
 
 	<Import Project="$(SolutionDir)\.msbuild\Common.props" />

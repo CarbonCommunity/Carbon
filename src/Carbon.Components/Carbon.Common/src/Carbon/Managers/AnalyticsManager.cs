@@ -140,7 +140,7 @@ public class AnalyticsManager : FacepunchBehaviour
 	{ get; private set; }
 
 	public string SystemID
-	{ get => UnityEngine.SystemInfo.deviceUniqueIdentifier; }
+	{ get => Engine.SystemInfo.deviceUniqueIdentifier; }
 
 	public WebClient Client { get; set; }
 
@@ -177,7 +177,7 @@ public class AnalyticsManager : FacepunchBehaviour
 
 	private void Update()
 	{
-		_lastUpdate += UnityEngine.Time.deltaTime;
+		_lastUpdate += Engine.Time.deltaTime;
 		if (_lastUpdate < 300) return;
 
 		_lastUpdate = 0;
@@ -200,8 +200,8 @@ public class AnalyticsManager : FacepunchBehaviour
 			return;
 		}
 
-		float delta = Math.Min(Math.Max(UnityEngine.Time.realtimeSinceStartup - _lastEngagement, 0f), float.MaxValue);
-		_lastEngagement = UnityEngine.Time.realtimeSinceStartup;
+		float delta = Math.Min(Math.Max(Engine.Time.realtimeSinceStartup - _lastEngagement, 0f), float.MaxValue);
+		_lastEngagement = Engine.Time.realtimeSinceStartup;
 
 		const string url = "https://www.google-analytics.com/g/collect";
 		string query = $"v=2&tid={MeasurementID}&cid={ClientID}&en={eventName}";
@@ -234,8 +234,8 @@ public class AnalyticsManager : FacepunchBehaviour
 			return;
 		}
 
-		var delta = Math.Min(Math.Max( UnityEngine.Time.realtimeSinceStartup - _lastEngagement, 0f), 1800f);
-		_lastEngagement = UnityEngine.Time.realtimeSinceStartup;
+		var delta = Math.Min(Math.Max( Engine.Time.realtimeSinceStartup - _lastEngagement, 0f), 1800f);
+		_lastEngagement = Engine.Time.realtimeSinceStartup;
 
 		var segment_cache = Pool.Get<List<Dictionary<string, object>>>();
 		var user_properties = Pool.Get<Dictionary<string, object>>();

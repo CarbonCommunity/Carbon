@@ -69,7 +69,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 	public List<CompilerException> Exceptions = new();
 	public List<CompilerException> Warnings = new();
 
-
 	private const string _internalCallHookPattern = @"override object InternalCallHook";
 	private const string _partialPattern = @" partial ";
 	private Stopwatch _stopwatch;
@@ -227,10 +226,21 @@ public class ScriptCompilationThread : BaseThreadedJob
 		var references = new List<MetadataReference>();
 		var id = Path.GetFileNameWithoutExtension(InitialSource.FilePath);
 
+#if FERRITE
+		references.AddRange(FerriteCompilation.References.Values);
+#else
 		_injectReference(id, "0Harmony", references, _libraryDirectories, true);
+#endif
 
 		foreach (var item in Community.Runtime.AssemblyEx.RefWhitelist)
 		{
+#if FERRITE
+			if (FerriteCompilation.References.ContainsKey(item))
+			{
+				continue;
+			}
+#endif
+
 			try
 			{
 				_injectReference(id, item, references, _libraryDirectories);
@@ -471,6 +481,12 @@ public class ScriptCompilationThread : BaseThreadedJob
 				var managedFile = Path.Combine(Defines.GetRustManagedFolder(), $"{reference}.dll");
 				if (OsEx.File.Exists(managedFile))
 				{
+#if FERRITE
+					if (AssemblyContexts.ReferencesUnity(managedFile))
+					{
+						Logger.Warn($" '{reference}' was built for Unity: keep it in '{Defines.GetLibFolder()}'. In the server's bin, anything that loads it before Carbon gets it unadapted");
+					}
+#endif
 					_injectReference(reference, managedFile, references, _libraryDirectories);
 					continue;
 				}
@@ -565,6 +581,18 @@ public class ScriptCompilationThread : BaseThreadedJob
 					: InitialSource.ContextFileName;
 #else
 				InitialSource.ContextFileName;
+#endif
+
+#if FERRITE
+			conditionals.AddRange(FerriteCompilation.Defines.Where(x => !conditionals.Contains(x)));
+
+			foreach (var source in Sources)
+			{
+				if (!string.IsNullOrEmpty(source.Content))
+				{
+					source.Content = FerriteCompilation.Fix(source.FileName, source.Content, conditionals, InitialSource.ContextFileName ?? InitialSource.FileName);
+				}
+			}
 #endif
 
 			var parseOptions = new CSharpParseOptions(LanguageVersion.Preview)
@@ -788,7 +816,15 @@ public class ScriptCompilationThread : BaseThreadedJob
 						}
 						else
 						{
+#if FERRITE
+							var profiledName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(InitialSource.ContextFileName)
+								? InitialSource.FileName
+								: InitialSource.ContextFileName);
+							Assembly = AssemblyContexts.LoadPlugin(MonoProfiler.Instrument(MonoProfilerConfig.ProfileTypes.Plugin, profiledName, assembly),
+								Path.GetFileNameWithoutExtension(InitialSource.FileName));
+#else
 							Assembly = Assembly.Load(assembly);
+#endif
 
 							try
 							{

@@ -49,6 +49,7 @@
 		<PropertyGroup>
 			<!-- "Carbon Vanilla" builds (-p:CarbonVanilla=true) go to their own folder -->
 			<CarbonFlavorSuffix Condition="'$(CarbonVanilla)' == 'true'">.Vanilla</CarbonFlavorSuffix>
+			<CarbonFlavorSuffix Condition="'$(CarbonFerrite)' == 'true'">.Ferrite$(CarbonFlavorSuffix)</CarbonFlavorSuffix>
 			<CarbonBaseDir>$(SolutionDir)..\release\.tmp\$(Configuration)$(CarbonFlavorSuffix)</CarbonBaseDir>
 
 			<c_profiler>$(CarbonBaseDir)\profiler</c_profiler>

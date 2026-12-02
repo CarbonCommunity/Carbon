@@ -1,5 +1,9 @@
 ﻿using System.Data;
+#if FERRITE
+using Microsoft.Data.Sqlite;
+#else
 using Mono.Data.Sqlite;
+#endif
 
 namespace Oxide.Core.SQLite.Libraries;
 
@@ -200,6 +204,9 @@ public class SQLite : Library, IDatabaseProvider
 
 	public SQLite()
 	{
+#if FERRITE
+		SQLitePCL.Batteries_V2.Init();
+#endif
 		_dataDirectory = Interface.Oxide.DataDirectory;
 		_worker = new Thread(Worker);
 		_worker.Start();
@@ -235,7 +242,11 @@ public class SQLite : Library, IDatabaseProvider
 			connection = new Connection(conStr, persistent)
 			{
 				Plugin = plugin,
+#if FERRITE
+				Con = new SqliteConnection($"Data Source={filename};")
+#else
 				Con = new SqliteConnection(conStr)
+#endif
 			};
 			_connections[conStr] = connection;
 		}

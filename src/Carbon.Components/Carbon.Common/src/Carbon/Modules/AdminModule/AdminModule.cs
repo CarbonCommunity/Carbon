@@ -1,9 +1,16 @@
 ﻿using ConVar;
 using Newtonsoft.Json;
+#if FERRITE
+using Ferrite.UI;
+#endif
 using UnityEngine.UI;
 using static Carbon.Components.CUI;
 using static ConsoleSystem;
+#if FERRITE
+using Color = Ferrite.Color;
+#else
 using Color = UnityEngine.Color;
+#endif
 using StringEx = Carbon.Extensions.StringEx;
 
 namespace Carbon.Modules;
@@ -114,6 +121,8 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		DatePicker = GetModule<DatePickerModule>();
 		Modal = GetModule<ModalModule>();
 		File = GetModule<FileModule>();
+
+		Community.Runtime.Events.Subscribe(CarbonEvent.PluginUnloaded, args => PluginsTab.ForgetPlugin((args as CarbonEventArgs)?.Payload as Plugin));
 
 		Unsubscribe("OnPluginLoaded");
 		Unsubscribe("OnPluginUnloaded");

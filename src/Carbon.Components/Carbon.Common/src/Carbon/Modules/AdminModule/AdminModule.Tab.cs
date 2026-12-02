@@ -680,7 +680,7 @@ public partial class AdminModule
 				rect.Y = 100;
 
 				Chart = Components.Graphics.Chart.Create(name, width, 600, settings, rect, layers, verticalLabels,
-					horizontalLabels.ToArray(), System.Drawing.Brushes.White, System.Drawing.Color.Transparent);
+					horizontalLabels.ToArray(), System.Drawing.Color.White, System.Drawing.Color.Transparent);
 
 				GetIdentifier();
 			}

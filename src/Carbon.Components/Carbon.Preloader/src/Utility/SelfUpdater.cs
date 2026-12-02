@@ -101,6 +101,9 @@ public static class SelfUpdater
 
 		// Stay on the same flavor when self-updating
 		Flavor =
+#if FERRITE
+			".Ferrite" +
+#endif
 #if VANILLA
 			".Vanilla";
 #else

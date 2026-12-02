@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
+	<PropertyGroup>
+		<Product>Carbon.Ferrite</Product>
+		<OutputType>Library</OutputType>
+		<CarbonSkipReferences>true</CarbonSkipReferences>
+		<RootNamespace>Carbon.Loader</RootNamespace>
+	</PropertyGroup>
+
+	<Import Project="$(SolutionDir)\.msbuild\Common.props" />
+
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<PlatformTarget>AnyCPU</PlatformTarget>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<RustManagedDir>$(SolutionDir)..\rust\ferrite\bin</RustManagedDir>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Reference Include="$(RustManagedDir)\Rust.Harmony.dll" Private="false" />
+		<Reference Include="$(RustManagedDir)\Ferrite.*.dll" Exclude="$(RustManagedDir)\Ferrite.Mods.Analyzers.dll;$(RustManagedDir)\Ferrite.Mods.CodeFixes.dll" Private="false" />
+	</ItemGroup>
+
+	<Target Name="CustomRelease" AfterTargets="Build" DependsOnTargets="PrepareRelease" Condition="'$(CarbonFerrite)' == 'true'">
+		<MakeDir Directories="$(CarbonBaseDir)\HarmonyMods" />
+		<Copy SourceFiles="$(OutputPath)$(Product).dll" DestinationFolder="$(CarbonBaseDir)\HarmonyMods" />
+	</Target>
+</Project>

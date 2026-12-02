@@ -1,6 +1,10 @@
 ﻿using Carbon.Events;
 using Facepunch;
+#if FERRITE
+using Application = Ferrite.Application;
+#else
 using Application = UnityEngine.Application;
+#endif
 using CommandLine = Carbon.Components.CommandLine;
 
 namespace Carbon.Core;

@@ -7,6 +7,9 @@ using Facepunch;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProtoBuf;
+#if FERRITE
+using Ferrite.UI;
+#endif
 using UnityEngine.UI;
 using static ConsoleSystem;
 using Exception = System.Exception;
@@ -79,6 +82,30 @@ public partial class AdminModule
 		public static Vendor CodeflingInstance;
 		public static Vendor ExternalInstance;
 		public static Vendor LocalInstance;
+
+	public static void ForgetPlugin(Carbon.Plugins.Plugin plugin)
+	{
+		if (plugin == null)
+		{
+			return;
+		}
+
+		foreach (var vendor in new[] { LocalInstance, CodeflingInstance, ExternalInstance })
+		{
+			if (vendor?.FetchedPlugins == null)
+			{
+				continue;
+			}
+
+			foreach (var fetched in vendor.FetchedPlugins)
+			{
+				if (fetched.ExistentPlugin == plugin)
+				{
+					fetched.ExistentPlugin = null;
+				}
+			}
+		}
+	}
 
 		/// <summary>Creates the <see cref="VendorTypes.External"/> vendor. Null leaves the slot empty.</summary>
 		public static Func<Vendor> ExternalVendorFactory;

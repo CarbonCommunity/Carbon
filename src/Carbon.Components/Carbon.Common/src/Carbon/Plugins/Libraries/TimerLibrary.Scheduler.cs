@@ -47,7 +47,7 @@ public partial class TimerLibrary
 
 	internal static void PrimeClock()
 	{
-		var realtime = UnityEngine.Time.realtimeSinceStartupAsDouble;
+		var realtime = Engine.Time.realtimeSinceStartupAsDouble;
 		var timestamp = Stopwatch.GetTimestamp();
 
 		lock (SchedulerLock)
@@ -140,7 +140,7 @@ public partial class TimerLibrary
 
 		try
 		{
-			var now = UnityEngine.Time.realtimeSinceStartupAsDouble;
+			var now = Engine.Time.realtimeSinceStartupAsDouble;
 			var timestamp = Stopwatch.GetTimestamp();
 			bool hasDue;
 

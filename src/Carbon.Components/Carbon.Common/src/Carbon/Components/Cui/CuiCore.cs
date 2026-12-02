@@ -3,6 +3,9 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
+#if FERRITE
+using Ferrite.UI;
+#endif
 using UnityEngine.UI;
 
 namespace Carbon.Components;

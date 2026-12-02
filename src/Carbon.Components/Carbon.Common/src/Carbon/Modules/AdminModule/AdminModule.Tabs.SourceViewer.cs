@@ -6,6 +6,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using ProtoBuf;
+#if FERRITE
+using Ferrite.UI;
+#endif
 using UnityEngine.UI;
 
 namespace Carbon.Modules;

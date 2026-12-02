@@ -86,6 +86,19 @@ public sealed class Entrypoint
 
 		Logger.Log($" Initialized Carbon.Startup {typeof(Entrypoint).Assembly.GetName().Version}");
 
+#if FERRITE
+		ReadPackageManifests();
+
+		if (!FerriteInstall.EnsureInstalled())
+		{
+			FerriteRestart();
+			return;
+		}
+
+		PerformFileTasks();
+		return;
+#endif
+
 		foreach (string file in PreloadPostUpdate)
 		{
 			try
@@ -215,6 +228,11 @@ public sealed class Entrypoint
 		}
 		Carbon.Publicizer.Patch.Uninit();
 
+		PerformFileTasks();
+	}
+
+	public static void PerformFileTasks()
+	{
 		try
 		{
 			PerformMove();
@@ -228,6 +246,20 @@ public sealed class Entrypoint
 			Logger.Error("Preloader fatal failure", ex);
 		}
 	}
+
+#if FERRITE
+	private static void FerriteRestart()
+	{
+		if (Environment.GetCommandLineArgs().Any(x => x.Equals("-carbon.noquit", StringComparison.OrdinalIgnoreCase)))
+		{
+			Logger.Error(" Carbon isn't running this session: restart the server to start it.");
+			return;
+		}
+
+		Logger.Error(" Quitting so the server starts again with Carbon (-carbon.noquit to carry on without it).");
+		Ferrite.Application.Quit();
+	}
+#endif
 	public static void PerformCleanup()
 	{
 		foreach (var path in Delete)

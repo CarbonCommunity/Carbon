@@ -7,7 +7,11 @@ using Carbon.Components;
 using Carbon.Extensions;
 using Cronos;
 using Newtonsoft.Json;
+#if FERRITE
+using Random = Ferrite.Random;
+#else
 using Random = UnityEngine.Random;
+#endif
 using Carbon.Plugins;
 
 namespace Carbon.Modules;

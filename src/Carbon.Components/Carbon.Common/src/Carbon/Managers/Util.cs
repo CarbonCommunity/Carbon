@@ -22,7 +22,7 @@ public static class Util
 	public static string sha1(byte[] raw)
 	{
 		if (raw == null || raw.Length == 0) return null;
-		using SHA1Managed sha1 = new SHA1Managed();
+		using var sha1 = SHA1.Create();
 		byte[] bytes = sha1.ComputeHash(raw);
 		return string.Concat(bytes.Select(b => b.ToString("x2"))).ToLower();
 	}

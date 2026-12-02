@@ -1,4 +1,7 @@
-﻿using UnityEngine.UI;
+﻿#if FERRITE
+using Ferrite.UI;
+#endif
+using UnityEngine.UI;
 using static Carbon.Components.CUI;
 using static ConsoleSystem;
 

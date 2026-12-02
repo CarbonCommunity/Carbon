@@ -548,12 +548,26 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 		var instructions = current.Instructions;
 		var currentHash = current.MsilHash;
 		var hashMatches = string.Equals(currentHash, hook.MsilHash, StringComparison.Ordinal);
+		check.CurrentMsilHash = currentHash;
 
 		// When the body drifted and the old build is the authoring baseline, an IL alignment can
 		// re-anchor drifted indexes (injection index, Modify branch targets).
 		var old = hashMatches ? null : ResolveOldMethod(hook);
-		var baselineConfirmed = old?.Instructions != null && string.Equals(old.MsilHash, hook.MsilHash, StringComparison.Ordinal);
+		var baselineConfirmed = old?.Instructions != null
+		                        && (options.TrustOldBaseline || string.Equals(old.MsilHash, hook.MsilHash, StringComparison.Ordinal));
 		var alignment = baselineConfirmed ? new IlAlignment(old!.Instructions!, instructions) : null;
+
+		if (alignment != null && alignment.IsIdentity)
+		{
+			hashMatches = true;
+			alignment = null;
+			if (currentHash != null)
+			{
+				var refresh = check.Add(OpjIssueKind.BodyDrift, OpjIssueSeverity.AutoFixable,
+					"same instructions as the old build once names read alike; recorded MSIL hash refreshed");
+				refresh.Fixes.Add(new OpjFixEdit("MSILHash", hook.MsilHash, currentHash));
+			}
+		}
 
 		// Hooks stacked on a base hook record their indexes against the base-patched instruction
 		// stream; translate back into the vanilla body where possible. While the body still matches
@@ -1386,7 +1400,10 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 			return null;
 		}
 
-		return _old.Get(hook.AssemblyName)?.FindMethod(hook.TypeName, hook.Signature.Name, hook.Signature.Parameters);
+		var assembly = _old.Get(hook.AssemblyName);
+		return assembly?.FindMethod(hook.TypeName, hook.Signature.Name, hook.Signature.Parameters)
+		       ?? assembly?.FindMethod(hook.TypeName, hook.Signature.Name,
+			       hook.Signature.Parameters?.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @"(?<![\w.])Ferrite\.", "UnityEngine.")).ToArray());
 	}
 
 	private static string DescribeMethod(MethodBase method)

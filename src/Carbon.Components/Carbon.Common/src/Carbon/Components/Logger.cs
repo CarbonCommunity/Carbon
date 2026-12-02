@@ -159,16 +159,16 @@ public sealed class Logger : ILogger
 		switch (severity)
 		{
 			case Severity.Error:
-				UnityEngine.Debug.LogError(text);
+				Engine.Debug.LogError(text);
 				break;
 
 			case Severity.Warning:
-				UnityEngine.Debug.LogWarning(text);
+				Engine.Debug.LogWarning(text);
 				break;
 
 			case Severity.Notice:
 			case Severity.Debug:
-				UnityEngine.Debug.Log(text);
+				Engine.Debug.Log(text);
 				break;
 		}
 	}

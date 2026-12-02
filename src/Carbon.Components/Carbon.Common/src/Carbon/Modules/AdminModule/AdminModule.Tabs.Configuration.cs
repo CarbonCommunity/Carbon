@@ -1,8 +1,10 @@
 ﻿#if !MINIMAL
 
-using System.Windows.Controls;
 using Carbon.Commands;
 using Newtonsoft.Json;
+#if FERRITE
+using Ferrite.UI;
+#endif
 using UnityEngine.UI;
 
 namespace Carbon.Modules;

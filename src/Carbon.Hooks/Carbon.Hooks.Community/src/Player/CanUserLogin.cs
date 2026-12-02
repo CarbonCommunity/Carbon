@@ -1,5 +1,4 @@
-﻿using System.ComponentModel.Composition;
-using Carbon.Hooks;
+﻿using Carbon.Hooks;
 using Carbon.Core;
 
 namespace Carbon.Hooks;

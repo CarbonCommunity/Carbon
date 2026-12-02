@@ -184,7 +184,7 @@ public class CommandLibrary : Library
 						{
 							var fullString = args == null || args.Length == 0 ? string.Empty : string.Join(" ", args);
 							var client = player == null ? Option.Unrestricted : Option.Client;
-							arg = FormatterServices.GetUninitializedObject(typeof(Arg)) as Arg;
+							arg = TypeEx.CreateUninitialized(typeof(Arg)) as Arg;
 							if (player != null) client = client.FromConnection(player.net.connection);
 							client.FromRcon = FromRcon;
 							arg.Option = client;
@@ -322,7 +322,7 @@ public class CommandLibrary : Library
 			{
 				var fullString = args == null || args.Length == 0 ? string.Empty : string.Join(" ", args);
 				var option = player == null ? Option.Server : Option.Client;
-				var arg = FormatterServices.GetUninitializedObject(typeof(Arg)) as Arg;
+				var arg = TypeEx.CreateUninitialized(typeof(Arg)) as Arg;
 				if (player != null) option = option.FromConnection(player.net.connection);
 				arg.Option = option;
 				arg.FullString = fullString;
@@ -400,7 +400,7 @@ public class CommandLibrary : Library
 						if (!string.IsNullOrEmpty(arg.Reply) && option.PrintOutput)
 						{
 							if (player != null) player.ConsoleMessage(arg.Reply);
-							else if (FromRcon) Facepunch.RCon.OnMessage(arg.Reply, string.Empty, UnityEngine.LogType.Log);
+							else if (FromRcon) Facepunch.RCon.OnMessage(arg.Reply, string.Empty, Engine.LogType.Log);
 							else Logger.Log(arg.Reply);
 						}
 					}

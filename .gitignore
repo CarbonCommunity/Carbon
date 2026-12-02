@@ -25,6 +25,8 @@ src/Carbon.Components/Carbon.Common/src/Carbon/Build.cs
 
 # Oxide autogen hooks
 **/Carbon.Hooks/Carbon.Hooks.Oxide/src
+**/Carbon.Hooks/Carbon.Hooks.Oxide/src-ferrite/*
+!**/Carbon.Hooks/Carbon.Hooks.Oxide/src-ferrite/.gitkeep
 
 # Project release folder
 [Rr]elease/

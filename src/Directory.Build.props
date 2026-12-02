@@ -1,0 +1,6 @@
+<Project>
+	<PropertyGroup Condition="'$(CarbonFerrite)' == 'true'">
+		<BaseIntermediateOutputPath>obj\Ferrite\</BaseIntermediateOutputPath>
+		<DefaultItemExcludes>$(DefaultItemExcludes);obj\**</DefaultItemExcludes>
+	</PropertyGroup>
+</Project>

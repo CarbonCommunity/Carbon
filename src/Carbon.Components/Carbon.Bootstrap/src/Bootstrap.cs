@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Carbon.Compat;
 using Carbon.Core;
@@ -33,13 +34,19 @@ public sealed class Bootstrap
 
 	public static void Initialize()
 	{
+#if FERRITE
+		if (Environment.GetCommandLineArgs().Any(x => x.Equals("-carbon.disable", StringComparison.OrdinalIgnoreCase)))
+		{
+			return;
+		}
+#endif
 		Logger.Log($"{assemblyName} loaded.");
 		_harmonyInstance = new HarmonyLib.Harmony(identifier);
 
 		var logPath = Path.Combine(Defines.GetLogsFolder(), "Carbon.Harmony.log");
 
 		Environment.SetEnvironmentVariable("HARMONY_LOG_FILE", logPath);
-		typeof(HarmonyLib.FileLog).GetField("_logPathInited", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, false);
+		typeof(HarmonyLib.FileLog).GetField("_logPathInited", BindingFlags.Static | BindingFlags.NonPublic)?.SetValue(null, false);
 #if DEBUG
 		HarmonyLib.Harmony.DEBUG = true;
 #elif RELEASE

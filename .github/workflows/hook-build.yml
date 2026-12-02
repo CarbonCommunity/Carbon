@@ -53,6 +53,12 @@ on:
         default: 'true'
         type: boolean
 
+      ferrite:
+        description: 'Ferrite Hooks (Rust.Ferrite.opj, Steam branch new-engine)'
+        required: true
+        default: 'true'
+        type: boolean
+
       oxide_hooks_override:
         description: 'Oxide Hooks Override'
         required: false
@@ -65,6 +71,8 @@ env:
   RUST_BRANCH: ${{ inputs.rust_branch }}
   DEBUG_BUILD: ${{ inputs.debug }}
   RELEASE_BUILD: ${{ inputs.release }}
+  FERRITE_BUILD: ${{ inputs.ferrite }}
+  CARBON_BRANCH: ${{ inputs.carbon_branch }}
   OXIDE_HOOKS: ${{ inputs.oxide_hooks_override || format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.rust_branch) }}
   ACTION_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
@@ -87,11 +95,12 @@ jobs:
           ref: ${{ inputs.carbon_branch }}
           submodules: recursive
 
-      - name: Setup .NET 10 SDK
+      - name: Setup .NET 10 and 11 SDKs
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
             10.0.x
+            11.0.x
 
       - name: Build Hooks
         shell: cmd
@@ -112,6 +121,28 @@ jobs:
               call build.bat Release %RUST_BRANCH% %PROTOCOL% %OXIDE_HOOKS%
           ) else (
               echo Release build is disabled.
+          )
+
+      - name: Build Ferrite Hooks
+        if: ${{ inputs.ferrite }}
+        shell: cmd
+        run: |
+          set ROOT=%GITHUB_WORKSPACE%\src\Carbon.Hooks\Carbon.Hooks.Generator\scripts
+
+          rem Branches without Ferrite (no build_ferrite.bat) skip it, and the upload with it
+          if not exist "%ROOT%\build_ferrite.bat" (
+              echo ::warning::%CARBON_BRANCH% has no Ferrite hook build, skipping Ferrite hooks.
+              exit /b 0
+          )
+
+          if %DEBUG_BUILD% EQU true (
+              echo Ferrite debug build is enabled.
+              call "%ROOT%\build_ferrite.bat" Debug %PROTOCOL% || exit /b 1
+          )
+
+          if %RELEASE_BUILD% EQU true (
+              echo Ferrite release build is enabled.
+              call "%ROOT%\build_ferrite.bat" Release %PROTOCOL% || exit /b 1
           )
 
       - name: ⬆️ Artifacts - Upload
@@ -159,6 +190,11 @@ jobs:
             $targets = @()
             if ($env:DEBUG_BUILD -eq 'true') { $targets += 'debug', 'debugunix' }
             if ($env:RELEASE_BUILD -eq 'true') { $targets += 'release', 'releaseunix' }
+            if ($env:FERRITE_BUILD -eq 'true' -and (Test-Path 'src/Carbon.Hooks/Carbon.Hooks.Generator/scripts/build_ferrite.bat')) {
+              # Carbon.Hooks.Oxide downloads Ferrite hooks from '<target>_ferrite[unix]'
+              if ($env:DEBUG_BUILD -eq 'true') { $targets += 'debug_ferrite', 'debug_ferriteunix' }
+              if ($env:RELEASE_BUILD -eq 'true') { $targets += 'release_ferrite', 'release_ferriteunix' }
+            }
 
             $commands = [Collections.Generic.List[string]]::new()
             foreach ($target in $targets) {

@@ -69,6 +69,8 @@ Carbon is split into mostly-independent **components** (`src/Carbon.Components`)
 - **Flavors:** the default build ships `Carbon.Oxide.dll` to `carbon/managed/packages` and the generated Oxide hooks.
   `-vanilla` on the build runner (or the `build_*_vanilla` scripts) passes `-p:CarbonVanilla=true` (defines `VANILLA`),
   leaves both out, outputs to `release/.tmp/<Config>.Vanilla` and suffixes archives with `.Vanilla`.
+- **Ferrite:** `-ferrite` (or `build_*_ferrite`) passes `-p:CarbonFerrite=true` (defines `FERRITE`, `net11.0`) for Rust's
+  .NET 11 server. Use `Engine.X` for qualified engine types and `#if FERRITE` where Mono and .NET differ. See `docs/FERRITE.md`.
 
 ## Architecture (3.0)
 

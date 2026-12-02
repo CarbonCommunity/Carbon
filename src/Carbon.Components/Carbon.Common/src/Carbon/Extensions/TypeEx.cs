@@ -2,6 +2,15 @@
 
 public static class TypeEx
 {
+	public static object CreateUninitialized(Type type)
+	{
+#if FERRITE
+		return System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+#else
+		return FormatterServices.GetUninitializedObject(type);
+#endif
+	}
+
 	internal static Type _object = typeof(object);
 	internal static Type _bool = typeof(bool);
 	internal static Type _char = typeof(char);

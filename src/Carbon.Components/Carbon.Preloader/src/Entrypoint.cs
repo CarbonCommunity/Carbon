@@ -35,7 +35,11 @@ public sealed class Entrypoint
 
 		try
 		{
+#if FERRITE
+			var startup = Assembly.LoadFrom(Path.Combine(Defines.GetManagedFolder(), "Carbon.Startup.dll"));
+#else
 			var startup = Assembly.Load(File.ReadAllBytes(Path.Combine(Defines.GetManagedFolder(), "Carbon.Startup.dll")));
+#endif
 			var endpointType = startup.GetType("Startup.Entrypoint");
 			if (endpointType.GetMethod("Start", BindingFlags.Static | BindingFlags.Public) is MethodInfo method)
 			{

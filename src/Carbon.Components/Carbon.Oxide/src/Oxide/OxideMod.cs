@@ -34,7 +34,7 @@ public class OxideMod
 	internal static readonly Version _assemblyVersion = Assembly.GetExecutingAssembly().GetName().Version;
 	internal List<Extension> _extensions = new();
 
-	public float Now => UnityEngine.Time.realtimeSinceStartup;
+	public float Now => Engine.Time.realtimeSinceStartup;
 
 	public void Load()
 	{
@@ -350,7 +350,7 @@ public class OxideMod
 			try { instance = Activator.CreateInstance<T>(); }
 			catch
 			{
-				try { instance = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(T)) as T; }
+				try { instance = Carbon.Extensions.TypeEx.CreateUninitialized(typeof(T)) as T; }
 				catch { }
 			}
 

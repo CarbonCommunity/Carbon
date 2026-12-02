@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -134,7 +134,7 @@ public partial class Modifier
 
 	private static uint ManifestHash(string str)
 	{
-		return string.IsNullOrEmpty(str) ? 0 : BitConverter.ToUInt32(new MD5CryptoServiceProvider().ComputeHash(Encoding.UTF8.GetBytes(str)), 0);
+		return string.IsNullOrEmpty(str) ? 0 : BitConverter.ToUInt32(MD5.Create().ComputeHash(Encoding.UTF8.GetBytes(str)), 0);
 	}
 
 	private static void ApplySavedModifiersImpl(AssemblyDefinition assembly, Modifier modifier, ref int modifiers, ref int members)

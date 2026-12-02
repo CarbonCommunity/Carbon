@@ -21,7 +21,16 @@
 		<CarbonCompilerPolyfillsAccessibility Condition="'$(CarbonCompilerPolyfillsAccessibility)' == ''">internal</CarbonCompilerPolyfillsAccessibility>
 	</PropertyGroup>
 
-	<ItemGroup Condition="!$(Product.Contains('Carbon.CompilerPolyfills.Generator')) and !$(Product.Contains('Carbon.Polyfills'))">
+	<PropertyGroup Condition="'$(CarbonFerrite)' == 'true'">
+		<TargetFramework>net11.0</TargetFramework>
+		<Platforms>x64;AnyCPU</Platforms>
+		<PlatformTarget>AnyCPU</PlatformTarget>
+		<Prefer32Bit>false</Prefer32Bit>
+		<GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+		<GenerateDependencyFile>false</GenerateDependencyFile>
+	</PropertyGroup>
+
+	<ItemGroup Condition="!$(Product.Contains('Carbon.CompilerPolyfills.Generator')) and !$(Product.Contains('Carbon.Polyfills')) and '$(CarbonFerrite)' != 'true'">
 		<CompilerVisibleProperty Include="CarbonCompilerPolyfillsAccessibility" />
 		<Compile Include="$(SolutionDir)\Carbon.Tools\Carbon.CompilerPolyfills.Shared\Internal\System.Index.cs" Link="CompilerPolyfills\System.Index.cs" />
 		<Compile Include="$(SolutionDir)\Carbon.Tools\Carbon.CompilerPolyfills.Shared\Internal\System.Range.cs" Link="CompilerPolyfills\System.Range.cs" />
@@ -49,6 +58,6 @@
 
 	<Import Project="Configurations.props" />
 	<Import Project="Metadata.props" />
-	<Import Project="References.props" />
+	<Import Project="References.props" Condition="'$(CarbonSkipReferences)' != 'true'" />
 	<Import Project="Tasks.targets" />
 </Project>

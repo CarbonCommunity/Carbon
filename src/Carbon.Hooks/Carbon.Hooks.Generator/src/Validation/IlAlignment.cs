@@ -23,6 +23,27 @@ internal sealed class IlAlignment
 		Align(0, oldInstructions.Length, 0, newInstructions.Length);
 	}
 
+	public bool IsIdentity
+	{
+		get
+		{
+			if (_old.Length != _new.Length)
+			{
+				return false;
+			}
+
+			for (var i = 0; i < _old.Length; i++)
+			{
+				if (_map[i] != i || _old[i].AlignmentKey != _new[i].AlignmentKey)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
+
 	/// <summary>Maps an old instruction index to its new index, or -1 when it has no counterpart.</summary>
 	public int Map(int oldIndex)
 	{
@@ -72,7 +93,7 @@ internal sealed class IlAlignment
 		for (var delta = -window; delta <= window; delta++)
 		{
 			var oldAt = oldIndex + delta;
-			var newAt = newIndex + delta;
+			var newAt = StepOverInserted(newIndex, delta);
 			var oldInside = oldAt >= 0 && oldAt < _old.Length;
 			var newInside = newAt >= 0 && newAt < _new.Length;
 			if (!oldInside && !newInside)
@@ -93,6 +114,33 @@ internal sealed class IlAlignment
 		}
 
 		return matched * 10 >= compared * 7 ? AlignmentConfidence.Medium : AlignmentConfidence.Low;
+	}
+
+	private int StepOverInserted(int index, int delta)
+	{
+		var step = Math.Sign(delta);
+		for (var remaining = Math.Abs(delta); remaining > 0; remaining--)
+		{
+			index += step;
+			while (index >= 0 && index < _new.Length && IsInserted(index))
+			{
+				index += step;
+			}
+		}
+
+		return index;
+	}
+
+	private bool IsInserted(int index)
+	{
+		var key = _new[index].AlignmentKey;
+		if (key.Contains("Profiling.Profiler::BeginSample", StringComparison.Ordinal) || key.Contains("Profiling.Profiler::EndSample", StringComparison.Ordinal))
+		{
+			return true;
+		}
+
+		return key.StartsWith("ldstr:", StringComparison.Ordinal) && index + 1 < _new.Length
+		                                                          && _new[index + 1].AlignmentKey.Contains("Profiling.Profiler::BeginSample", StringComparison.Ordinal);
 	}
 
 	/// <summary>

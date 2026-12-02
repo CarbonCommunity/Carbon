@@ -1,7 +1,11 @@
 ﻿using System.Drawing;
 using Facepunch;
 using ProtoBuf;
+#if FERRITE
+using Object = Ferrite.Object;
+#else
 using Object = UnityEngine.Object;
+#endif
 using Ping = ConVar.Ping;
 
 namespace Carbon;

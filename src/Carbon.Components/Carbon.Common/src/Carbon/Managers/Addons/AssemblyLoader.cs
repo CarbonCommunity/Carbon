@@ -66,21 +66,41 @@ public class AssemblyLoader : IDisposable
 		// Assemblies preloaded by Carbon.Startup (e.g. packages) are already bound to Rust's types, so loading
 		// a second copy would split their type identity.
 		var fullPath = Path.GetFullPath(path);
+		var compiledAgainst = raw;
 		var result = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => !x.IsDynamic && string.Equals(x.Location, fullPath, StringComparison.OrdinalIgnoreCase));
 
 		if (result is not null)
 		{
 			Logger.Debug($"Reusing preloaded assembly '{file}'");
 		}
-		else if (IndexOf(raw, _needleBuffer) == 0)
-		{
-			ResetChechsum();
-			Buffer.BlockCopy(raw, 4, _checksumBuffer, 0, 20);
-			result = Assembly.Load(Package(_checksumBuffer, raw, 24));
-		}
 		else
 		{
-			result = Assembly.Load(raw);
+			var image = raw;
+			if (IndexOf(raw, _needleBuffer) == 0)
+			{
+				ResetChechsum();
+				Buffer.BlockCopy(raw, 4, _checksumBuffer, 0, 20);
+				image = Package(_checksumBuffer, raw, 24);
+			}
+
+#if FERRITE
+			image = AssemblyContexts.Fix(path, image);
+			if (image == null)
+			{
+				return default;
+			}
+
+			compiledAgainst = image;
+
+			if (type == AddonType.Extension)
+			{
+				image = MonoProfiler.Instrument(MonoProfilerConfig.ProfileTypes.Extension, Path.GetFileNameWithoutExtension(file), image);
+			}
+
+			result = AssemblyContexts.LoadShared(image, file);
+#else
+			result = Assembly.Load(image);
+#endif
 		}
 
 		switch (type)
@@ -93,7 +113,7 @@ public class AssemblyLoader : IDisposable
 			}
 		}
 
-		cache = new CachedAssembly { Name = file, Raw = raw, Assembly = result };
+		cache = new CachedAssembly { Name = file, Raw = compiledAgainst, Assembly = result };
 		_cache.Add(sha1, cache);
 		return cache;
 	}

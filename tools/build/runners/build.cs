@@ -1,4 +1,4 @@
-﻿var target = GetArg(1, "Debug");
+var target = GetArg(1, "Debug");
 var defines = GetArg(2);
 var tag = GetArg(3, "edge_build");
 var version = GetVariable("VERSION");
@@ -8,7 +8,9 @@ var noArchive = HasArg("-noarchive");
 
 // "Carbon Vanilla": leaves out the Oxide compatibility package and generated Oxide hooks
 var vanilla = HasArg("-vanilla");
-var flavor = vanilla ? ".Vanilla" : string.Empty;
+var ferrite = HasArg("-ferrite");
+var flavor = (ferrite ? ".Ferrite" : string.Empty) + (vanilla ? ".Vanilla" : string.Empty);
+var solution = ferrite ? PathEnquotes(Home, "src", "Carbon.Ferrite.slnf") : PathEnquotes(Home, "src");
 var output = target + flavor;
 
 var noClean = !HasArg("-clean");
@@ -34,7 +36,7 @@ System.IO.File.WriteAllText(Path(Home, "src", "Carbon.Components", "Carbon.Commo
 		.Replace("[GIT_URL]", System.IO.File.ReadAllText(Path(temp, ".giturl")) + "/commit/" + System.IO.File.ReadAllText(Path(temp, ".gitchl"))));
 
 Warn($"Tag: {tag}");
-Warn($"Flavor: {(vanilla ? "Carbon Vanilla" : "Carbon")}");
+Warn($"Flavor: {(vanilla ? "Carbon Vanilla" : "Carbon")}{(ferrite ? " for Ferrite" : string.Empty)}");
 Warn($"Target: {target}");
 Warn($"Defines: {defines ?? "N/A"}");
 Warn($"Version: {version ?? "N/A"}");
@@ -52,17 +54,17 @@ if (!noClean)
 DotNet.ExitOnError(true);
 if (!noClean)
 {
-	DotNet.Run("clean", PathEnquotes(Home, "src"), "--configuration", target, "--verbosity", buildVerbosity);
+	DotNet.Run("clean", solution, "--configuration", target, "--verbosity", buildVerbosity, $"/p:CarbonFerrite={ferrite.ToString().ToLower()}");
 }
 if (noRestore)
 {
-	DotNet.Run("build", PathEnquotes(Home, "src"), "--configuration", target, "--verbosity", buildVerbosity, "--no-restore",
-		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}");
+	DotNet.Run("build", solution, "--configuration", target, "--verbosity", buildVerbosity, "--no-restore",
+		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}", $"/p:CarbonFerrite={ferrite.ToString().ToLower()}");
 }
 else
 {
-	DotNet.Run("build", PathEnquotes(Home, "src"), "--configuration", target, "--verbosity", buildVerbosity,
-		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}");
+	DotNet.Run("build", solution, "--configuration", target, "--verbosity", buildVerbosity,
+		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}", $"/p:CarbonFerrite={ferrite.ToString().ToLower()}");
 }
 
 Files.Copy(Path(Home, "tools", "helpers", "Carbon.targets"), Path(Home, "release", ".tmp", output, "Carbon.targets"));
@@ -76,7 +78,22 @@ var finalTarget = target.Replace("Unix", string.Empty);
 Files.DeleteContains(Path(Home, "release", ".tmp", output, "carbon", "managed", "lib"), "carbon");
 Directories.Delete(Path(Home, "release", ".tmp", output, "profiler"));
 
-if (isUnix)
+if (ferrite)
+{
+	var archive = Path(Home, "release", $"Carbon.{tos}.{finalTarget}{flavor}.{(isUnix ? "tar.gz" : "zip")}");
+	if (!noArchive)
+	{
+		if (isUnix)
+		{
+			Archive.Tar(Path(Home, "release", ".tmp", output), archive);
+		}
+		else
+		{
+			Archive.Zip(Path(Home, "release", ".tmp", output), archive);
+		}
+	}
+}
+else if (isUnix)
 {
 	Files.Copy(Path(Home, "tools", "helpers", "carbon.sh"), Path(Home, "release", ".tmp", output));
 	Files.Copy(Path(Home, "tools", "helpers", "environment.sh"), Path(Home, "release", ".tmp", output, "carbon", "tools"));

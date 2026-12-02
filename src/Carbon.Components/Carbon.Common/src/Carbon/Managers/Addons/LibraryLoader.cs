@@ -103,7 +103,17 @@ public class LibraryLoader : IDisposable
 				return cache;
 			}
 
+#if FERRITE
+			var (image, asm) = AssemblyContexts.LoadLibrary(path);
+			if (asm == null)
+			{
+				return default;
+			}
+
+			raw = image;
+#else
 			Assembly asm = Assembly.Load(raw);
+#endif
 			cache = new CachedAssembly { Name = name, Raw = raw, Assembly = asm };
 			_cache.Add(sha1, cache);
 

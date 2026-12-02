@@ -204,7 +204,7 @@ public class CommandManager : FacepunchBehaviour
 				}
 				else if(arg != null && arg.IsRcon)
 				{
-					Facepunch.RCon.OnMessage(reply, string.Empty, UnityEngine.LogType.Log);
+					Facepunch.RCon.OnMessage(reply, string.Empty, Engine.LogType.Log);
 				}
 				else
 				{

@@ -274,7 +274,11 @@ public class Defines
 	public static string GetRustManagedFolder()
 	{
 		_initializeCommandLine();
+#if FERRITE
+		var folder = Path.GetDirectoryName(typeof(BasePlayer).Assembly.Location);
+#else
 		var folder = Path.GetFullPath(Path.Combine(Path.Combine(Application.dataPath, "Managed")));
+#endif
 
 		return folder;
 	}

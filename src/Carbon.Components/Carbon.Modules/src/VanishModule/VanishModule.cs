@@ -12,7 +12,11 @@ using Newtonsoft.Json;
 using Rust;
 using Rust.Ai;
 using UnityEngine;
+#if FERRITE
+using Object = Ferrite.Object;
+#else
 using Object = UnityEngine.Object;
+#endif
 using Carbon.Plugins;
 
 namespace Carbon.Modules;

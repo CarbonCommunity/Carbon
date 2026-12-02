@@ -148,7 +148,19 @@ public class ModuleAssemblyManager : AddonManager
 			return null;
 		}
 
+#if FERRITE
+		bytes = AssemblyContexts.Fix(file, bytes);
+		if (bytes == null)
+		{
+			Dispose();
+			return null;
+		}
+
+		bytes = MonoProfiler.Instrument(MonoProfilerConfig.ProfileTypes.Module, Path.GetFileNameWithoutExtension(file), bytes);
+		result = AssemblyContexts.LoadShared(bytes, file);
+#else
 		result = Assembly.Load(bytes);
+#endif
 		ModuleAssemblyCache[result.FullName] = result;
 
 		var isProfiled = MonoProfiler.TryStartProfileFor(MonoProfilerConfig.ProfileTypes.Module, result, Path.GetFileNameWithoutExtension(file));
@@ -175,7 +187,6 @@ public class ModuleAssemblyManager : AddonManager
 					if (!typeof(IModulePackage).IsAssignableFrom(type)) continue;
 
 					module = Activator.CreateInstance(type) as IModulePackage;
-
 
 					moduleTypes.Add(type);
 					item.Addon = module;

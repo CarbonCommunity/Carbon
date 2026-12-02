@@ -15,6 +15,9 @@ public sealed class Updater
 	{
 		var suffix = Community.Runtime.Analytics.Platform == "linux" ? "unix" : null;
 		var target = Community.Runtime.Analytics.Branch == "release" ? "release" : "debug";
+#if FERRITE
+		target += "_ferrite";
+#endif
 		return $"https://cdn.carbonmod.gg/hooks/server/{target}{suffix}/{(protocol is null ? $"{file}" : $"{protocol}/{file}")}";
 	}
 

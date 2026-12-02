@@ -244,7 +244,7 @@ public static partial class ModLoader
 	public static bool InitializePlugin(Type type, out Plugin plugin, Package package = default, Action<Plugin> preInit = null, bool precompiled = false)
 	{
 		var constructor = type.GetConstructor(Type.EmptyTypes);
-		var instance = FormatterServices.GetUninitializedObject(type);
+		var instance = TypeEx.CreateUninitialized(type);
 		plugin = instance as Plugin;
 		var info = type.GetCustomAttribute<InfoAttribute>();
 		var desc = type.GetCustomAttribute<DescriptionAttribute>();
@@ -386,6 +386,10 @@ public static partial class ModLoader
 		}
 
 		plugin.Dispose();
+
+#if FERRITE
+		AssemblyContexts.UnloadIfUnused(plugin.GetType().Assembly);
+#endif
 
 		if (!premature)
 		{

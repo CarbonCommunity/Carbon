@@ -164,6 +164,16 @@ public static class AccessToolsEx
 			type.IsSubclassOf(@base) && type.GetInterfaces().Intersect(interfaces).Any());
 	}
 
+	public static MethodInfo FirstGenericMethod(Type type, string name, Type[] generics)
+	{
+		var method = type?.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+			.Where(x => x.Name == name && x.IsGenericMethodDefinition && x.GetGenericArguments().Length == generics.Length)
+			.OrderBy(x => x.MetadataToken)
+			.FirstOrDefault();
+
+		return method?.MakeGenericMethod(generics);
+	}
+
 	public static CodeInstruction WithLabel(this CodeInstruction instruction, Label label)
 	{
 		instruction.labels.Add(label);

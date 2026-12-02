@@ -83,7 +83,7 @@ namespace Oxide.Core
 
 		public static T Sample<T>(this T[] array)
 		{
-			return array[UnityEngine.Random.Range(0, array.Length)];
+			return array[Engine.Random.Range(0, array.Length)];
 		}
 
 		public static string Sanitize(this string text)
@@ -234,7 +234,7 @@ namespace Oxide.Plugins
 
 		public static T Sample<T>(this T[] array)
 		{
-			return array[UnityEngine.Random.Range(0, array.Length)];
+			return array[Engine.Random.Range(0, array.Length)];
 		}
 
 		public static string Sanitize(this string text)

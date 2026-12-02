@@ -114,7 +114,7 @@ public class Plugin : BaseHookable, IDisposable
 		webrequest = CreateWebRequests();
 
 		persistence = new GameObject($"Script_{name}").AddComponent<Persistence>();
-		UnityEngine.Object.DontDestroyOnLoad(persistence.gameObject);
+		Engine.Object.DontDestroyOnLoad(persistence.gameObject);
 	}
 
 	// Library factories. Override to plug in custom implementations.
@@ -233,8 +233,8 @@ public class Plugin : BaseHookable, IDisposable
 		if (persistence != null)
 		{
 			var go = persistence.gameObject;
-			UnityEngine.Object.DestroyImmediate(persistence);
-			UnityEngine.Object.Destroy(go);
+			Engine.Object.DestroyImmediate(persistence);
+			Engine.Object.Destroy(go);
 		}
 
 		try

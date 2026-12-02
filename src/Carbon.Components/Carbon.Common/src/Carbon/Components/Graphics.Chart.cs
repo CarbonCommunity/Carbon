@@ -1,16 +1,9 @@
-﻿using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Drawing.Text;
-using Color = System.Drawing.Color;
-using Font = System.Drawing.Font;
+﻿using Color = System.Drawing.Color;
 
 namespace Carbon.Components.Graphics;
 
-#pragma warning disable CS0649 // Field 'Chart.graphic' is never assigned to, and will always have its default value null
-
 /// <summary>
-/// Carbon base-line for multithreaded Chart image generating.
+/// Carbon base-line for multithreaded Chart image generating, drawn by <see cref="Canvas"/> on every platform.
 /// </summary>
 public struct Chart
 {
@@ -24,13 +17,12 @@ public struct Chart
 	internal Color background;
 	internal string[] verticalLabels;
 	internal string[] horizontalLabels;
-	internal Brush textColor;
-	internal System.Drawing.Graphics graphic;
+	internal Color textColor;
 	internal Action<byte[], Exception> onProcessEnded;
 	internal byte[] image;
 
 	public static Chart Create(string name, int width, int height, ChartSettings settings, ChartRect rect,
-		Layer[] layers, string[] verticalLabels, string[] horizontalLabels, Brush textColor, Color background)
+		Layer[] layers, string[] verticalLabels, string[] horizontalLabels, Color textColor, Color background)
 	{
 		Chart chart = default;
 
@@ -62,7 +54,10 @@ public struct Chart
 	{
 		public bool VerticalLabels;
 		public bool HorizontalLabels;
-		public Pen GridColor;
+		/// <summary>
+		/// Dim gray when left empty.
+		/// </summary>
+		public Color GridColor;
 	}
 	public struct ChartRect
 	{
@@ -90,23 +85,9 @@ public struct Chart
 		public int Shadows;
 	}
 
-	internal void DrawChart(System.Drawing.Graphics graphic, IEnumerable<Layer> layers, string[] verticalLabels, string[] horizontalLabels)
+	internal void DrawChart(Canvas canvas, IEnumerable<Layer> layers, string[] verticalLabels, string[] horizontalLabels)
 	{
-		if (Settings.GridColor == null)
-		{
-			Settings.GridColor = Pens.DimGray;
-		}
-
-		var yAxisLabels = Enumerable.Range(0, verticalLabels.Length).Select(i => verticalLabels[i]).ToArray();
-		var rightAlignment = new StringFormat
-		{
-			LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far
-		};
-		var centerAlignment = new StringFormat
-		{
-			LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center
-		};
-		var font = new Font("Arial", 15);
+		var grid = Settings.GridColor.A == 0 ? Color.DimGray : Settings.GridColor;
 
 		if (Settings.HorizontalLabels)
 		{
@@ -114,81 +95,71 @@ public struct Chart
 			{
 				var x = Rect.X + (i) * (Rect.Width / (horizontalLabels.Length - 1));
 				var y = Rect.Y + Rect.Height + 5;
-				graphic.DrawString(horizontalLabels[i], font, textColor, x, y + 15, centerAlignment);
+				canvas.DrawText(horizontalLabels[i], textColor, x, y + 15, Canvas.TextAlign.Center);
 			}
 		}
 
 		if (Settings.VerticalLabels)
 		{
-			for (int i = 0; i < yAxisLabels.Length; i++)
+			for (int i = 0; i < verticalLabels.Length; i++)
 			{
 				var x = Rect.X - 15;
-				var y = Rect.Y + Rect.Height - i * (Rect.Height / (yAxisLabels.Length - 1));
-				graphic.DrawString(yAxisLabels[i], font, textColor, x, y, rightAlignment);
+				var y = Rect.Y + Rect.Height - i * (Rect.Height / (verticalLabels.Length - 1));
+				canvas.DrawText(verticalLabels[i], textColor, x, y, Canvas.TextAlign.Right);
 			}
 		}
 
-		for (int i = 0; i < yAxisLabels.Length; i++)
+		for (int i = 0; i < verticalLabels.Length; i++)
 		{
-			var y = Rect.Y + Rect.Height - (i) * (Rect.Height / (yAxisLabels.Length - 1));
-			graphic.DrawLine(Pens.DimGray, Rect.X, y, Rect.X + Rect.Width, y);
+			var y = Rect.Y + Rect.Height - (i) * (Rect.Height / (verticalLabels.Length - 1));
+			canvas.DrawLine(grid, Rect.X, y, Rect.X + Rect.Width, y);
 		}
 
 		for (int i = 0; i < horizontalLabels.Length; i++)
 		{
 			var x = Rect.X + (i) * (Rect.Width / (horizontalLabels.Length - 1));
-			graphic.DrawLine(Pens.DimGray, x, Rect.Y, x, Rect.Y + Rect.Height);
+			canvas.DrawLine(grid, x, Rect.Y, x, Rect.Y + Rect.Height);
 		}
 
-		graphic.DrawLine(Pens.DimGray, Rect.X, Rect.Y, Rect.X, Rect.Y + Rect.Height);
-		graphic.DrawLine(Pens.DimGray, Rect.X, Rect.Y + Rect.Height, Rect.X + Rect.Width, Rect.Y + Rect.Height);
+		canvas.DrawLine(grid, Rect.X, Rect.Y, Rect.X, Rect.Y + Rect.Height);
+		canvas.DrawLine(grid, Rect.X, Rect.Y + Rect.Height, Rect.X + Rect.Width, Rect.Y + Rect.Height);
 
 		foreach (var layer in layers)
 		{
-			if (layer.Disabled)
+			if (layer.Disabled || layer.Data is not { Length: > 0 })
 			{
 				continue;
 			}
 
-			DrawChartContentShadows(graphic, layer.Data, Rect.Width, Rect.Height, Rect.X, Rect.Y, layer.LayerSettings);
+			DrawChartContentShadows(canvas, layer.Data, Rect.Width, Rect.Height, Rect.X, Rect.Y, layer.LayerSettings);
 		}
 
 		foreach (var layer in layers)
 		{
-			if (layer.Disabled)
+			if (layer.Disabled || layer.Data is not { Length: > 0 })
 			{
 				continue;
 			}
 
-			DrawChartContentLineDots(graphic, layer.Data, Rect.Width, Rect.Height, Rect.X, Rect.Y, layer.LayerSettings);
+			DrawChartContentLineDots(canvas, layer.Data, Rect.Width, Rect.Height, Rect.X, Rect.Y, layer.LayerSettings);
 		}
 	}
-	internal void DrawChartContentShadows(System.Drawing.Graphics graphic, ulong[] data, float chartWidth, float chartHeight, float chartX, float chartY, LayerSettings layerSettings)
+	internal void DrawChartContentShadows(Canvas canvas, ulong[] data, float chartWidth, float chartHeight, float chartX, float chartY, LayerSettings layerSettings)
 	{
-		var highestValue = data.Max();
-		var spaceBetweenPoints = chartWidth / (data.Length - 1);
+		var highestValue = Math.Max(data.Max(), 1UL);
+		var spaceBetweenPoints = chartWidth / Math.Max(data.Length - 1, 1);
+		var bottom = chartY + chartHeight;
 
-		for (int i = 0; i < data.Length; i++)
+		for (int i = 0; i < data.Length - 1; i++)
 		{
-			var final = i >= data.Length - 1;
 			var x = chartX + spaceBetweenPoints * i;
 			var y = chartY + chartHeight - data[i] * (chartHeight / highestValue);
-
-			var nextX = final ? x : chartX + spaceBetweenPoints * (i + 1);
-			var nextY = final ? y : chartY + chartHeight - data[i + 1] * (chartHeight / highestValue);
+			var nextX = chartX + spaceBetweenPoints * (i + 1);
+			var nextY = chartY + chartHeight - data[i + 1] * (chartHeight / highestValue);
 
 			void CreateShadow(float multiply, int alpha)
 			{
-				PointF[] shadowPoints =
-				[
-					new PointF(x, y * multiply),
-                    new PointF(nextX, nextY * multiply),
-                    new PointF(nextX, chartY + chartHeight),
-                    new PointF(x, chartY + chartHeight),
-				];
-
-				var color = Color.FromArgb(alpha, layerSettings.Color);
-				graphic.FillPolygon(new SolidBrush(color), shadowPoints);
+				canvas.FillColumns(Color.FromArgb(alpha.Clamp(0, 255), layerSettings.Color), x, y * multiply, nextX, nextY * multiply, bottom);
 			}
 
 			for (float s = 1; s < layerSettings.Shadows; s++)
@@ -204,12 +175,10 @@ public struct Chart
 			}
 		}
 	}
-	internal void DrawChartContentLineDots(System.Drawing.Graphics graphic, ulong[] data, float chartWidth, float chartHeight, float chartX, float chartY, LayerSettings layerSettings)
+	internal void DrawChartContentLineDots(Canvas canvas, ulong[] data, float chartWidth, float chartHeight, float chartX, float chartY, LayerSettings layerSettings)
 	{
-		var highestValue = data.Max();
-		var spaceBetweenPoints = chartWidth / (data.Length - 1);
-		var linePen = new Pen(layerSettings.Color, 2);
-		var markerBrush = new SolidBrush(layerSettings.Color);
+		var highestValue = Math.Max(data.Max(), 1UL);
+		var spaceBetweenPoints = chartWidth / Math.Max(data.Length - 1, 1);
 
 		for (int i = 0; i < data.Length; i++)
 		{
@@ -220,9 +189,14 @@ public struct Chart
 			var nextX = final ? x : chartX + spaceBetweenPoints * (i + 1);
 			var nextY = final ? y : chartY + chartHeight - data[i + 1] * (chartHeight / highestValue);
 
-			graphic.DrawLine(linePen, x, y, nextX, nextY);
-			graphic.FillEllipse(markerBrush, x - 7.5f, y - 7.5f, 15, 15);
-			// graphic.DrawString($"{data[i]:n0}", font, Brushes.White, x, y);
+			canvas.DrawLine(layerSettings.Color, x, y, nextX, nextY, 2f);
+		}
+
+		for (int i = 0; i < data.Length; i++)
+		{
+			var x = chartX + spaceBetweenPoints * i;
+			var y = chartY + chartHeight - data[i] * (chartHeight / highestValue);
+			canvas.FillCircle(layerSettings.Color, x, y, 7.5f);
 		}
 	}
 
@@ -235,23 +209,12 @@ public struct Chart
 		{
 			try
 			{
-				using var chartBitmap = new Bitmap(Chart.width, Chart.height);
-				using var graphic = global::System.Drawing.Graphics.FromImage(chartBitmap);
+				var canvas = new Canvas(Chart.width, Chart.height);
+				canvas.Clear(Chart.background);
 
-				graphic.Clear(Chart.background);
+				Chart.DrawChart(canvas, Chart.Layers, Chart.verticalLabels, Chart.horizontalLabels);
 
-				graphic.SmoothingMode = SmoothingMode.AntiAlias;
-				graphic.CompositingQuality = CompositingQuality.HighQuality;
-				graphic.PageUnit = GraphicsUnit.Display;
-				graphic.TextRenderingHint = TextRenderingHint.AntiAlias;
-				graphic.InterpolationMode = InterpolationMode.HighQualityBilinear;
-
-				Chart.DrawChart(graphic, Chart.Layers, Chart.verticalLabels, Chart.horizontalLabels);
-
-				using var memory = new MemoryStream();
-				chartBitmap.Save(memory, ImageFormat.Png);
-
-				Chart.image = memory.ToArray();
+				Chart.image = canvas.ToPng();
 			}
 			catch (Exception ex)
 			{

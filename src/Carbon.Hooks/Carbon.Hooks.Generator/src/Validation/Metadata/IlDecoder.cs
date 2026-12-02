@@ -256,6 +256,17 @@ internal static class IlDecoder
 			return $"{instruction.Name}:sw{string.Join(",", instruction.SwitchTargets.Select(x => x - instruction.Index))}";
 		}
 
-		return instruction.Operand == null ? instruction.Name : $"{instruction.Name}:{instruction.Operand}";
+		return instruction.Operand == null ? instruction.Name : $"{instruction.Name}:{NormalizeOperand(instruction.Operand)}";
+	}
+
+	private static readonly System.Text.RegularExpressions.Regex EngineNamespace =
+		new(@"(?<![\w.])(?:UnityEngine|Unity|Ferrite)\.(?:TMPro\.)?", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+	private static readonly System.Text.RegularExpressions.Regex GeneratedName =
+		new(@"(<[^>]*>[a-zA-Z]*__)\d+(_\d+)?", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+	private static string NormalizeOperand(string operand)
+	{
+		return GeneratedName.Replace(EngineNamespace.Replace(operand, "Engine."), "$1N");
 	}
 }

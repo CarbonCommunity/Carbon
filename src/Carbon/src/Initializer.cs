@@ -50,7 +50,7 @@ public class Initializer : ICarbonComponent
 				);
 
 				Thread.Sleep(60000);
-				UnityEngine.Application.Quit();
+				Engine.Application.Quit();
 				return;
 			}
 		}
@@ -88,7 +88,7 @@ public class Initializer : ICarbonComponent
 				);
 
 				Thread.Sleep(60000);
-				UnityEngine.Application.Quit();
+				Engine.Application.Quit();
 				return;
 			}
 		}
