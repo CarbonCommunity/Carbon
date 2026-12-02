@@ -463,6 +463,16 @@ public static partial class ModLoader
 		return recursive && IsValidPlugin(type.BaseType, recursive);
 	}
 
+	private static void OnCommandVarChanged(BaseHookable hookable, CommandVarAttribute cmdVar)
+	{
+#if !MINIMAL
+		if (cmdVar is CarbonAutoVar && hookable is CorePlugin core)
+		{
+			core.RefreshAutoHooks();
+		}
+#endif
+	}
+
 	/// <summary>Access requirements shared by every command attribute on a member ([Permission], [Group], [AuthLevel], [Cooldown]).</summary>
 	private struct CommandRequirements
 	{
@@ -631,6 +641,7 @@ public static partial class ModLoader
 						if (value != null)
 						{
 							set(value);
+							OnCommandVarChanged(hookable, cmdVar);
 						}
 					}
 					catch { }
