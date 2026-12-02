@@ -49,6 +49,7 @@ jobs:
       prerelease: ${{ steps.config.outputs.prerelease }}
       major_ver: ${{ steps.config.outputs.major_ver }}
       release_name: ${{ steps.config.outputs.release_name }}
+      ferrite: ${{ steps.config.outputs.ferrite }}
       version: ${{ steps.config-iden.outputs.version }}
       date: ${{ steps.config-iden.outputs.date }}
       clock: ${{ steps.config-iden.outputs.clock }}
@@ -78,6 +79,8 @@ jobs:
           PRERELEASE="true"
           MAJOR_VER="3.1"
           RELEASE_NAME="Edge"
+          # Also build Carbon for Ferrite (Rust's .NET 11 server, Steam branch new-engine): *.Ferrite archives
+          FERRITE="false"
 
           case "$REF" in
             "main")
@@ -93,6 +96,7 @@ jobs:
               TAG_NAME="edge_3.0_build"
               MAJOR_VER="3.0"
               RELEASE_NAME="Edge (3.0)"
+              FERRITE="true"
               ;;
             "experimental")
               API_ID="experimental"
@@ -191,6 +195,7 @@ jobs:
           echo "prerelease=$PRERELEASE" >> $GITHUB_OUTPUT
           echo "major_ver=$MAJOR_VER" >> $GITHUB_OUTPUT
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
+          echo "ferrite=$FERRITE" >> $GITHUB_OUTPUT
 
       - name: Configure Identity
         id: config-iden
@@ -272,11 +277,12 @@ jobs:
 
           echo "ref=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
-      - name: Setup .NET 10 SDK
+      - name: Setup .NET 10 and 11 SDKs
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
             10.0.x
+            11.0.x
 
       - name: Generate Rust Hash
         id: rust-hash
@@ -409,6 +415,10 @@ jobs:
           UPDATE_ARG: ${{ needs.configure.outputs.update_arg }}
         run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs $UPDATE_ARG
 
+      - name: Carbon Update CS (Ferrite) (Cond)
+        if: needs.configure.outputs.ferrite == 'true'
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update_ferrite.cs
+
       - name: Carbon Build
         shell: bash
         env:
@@ -417,11 +427,18 @@ jobs:
           TAG: ${{ needs.configure.outputs.tag_name }}
           ARG: ${{ matrix.build_arg }}
           MODE: ${{ needs.configure.outputs.cs_mode }}
+          FERRITE: ${{ needs.configure.outputs.ferrite }}
         run: |
-          # Every configuration ships in two flavors: Carbon, and "Carbon Vanilla" without Oxide (*.Vanilla archives)
+          # Every configuration ships in two flavors: Carbon, and "Carbon Vanilla" without Oxide (*.Vanilla archives),
+          # and on branches with Ferrite again for Rust's .NET 11 server (*.Ferrite and *.Ferrite.Vanilla archives)
           build() {
             dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean
             dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -vanilla
+
+            if [[ "$FERRITE" == "true" ]]; then
+              dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -ferrite
+              dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -ferrite -vanilla
+            fi
           }
 
           # Debug Build

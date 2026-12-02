@@ -38,7 +38,9 @@ jobs:
         1. Download the `Carbon.[Windows|Linux].Debug` archive from the attachments below.
         2. Unzip the archive to the root of your Rust Dedicated Server.
         3. Restart the server and enjoy.
-        
+
+        For Ferrite (Rust's .NET 11 server, Steam branch `new-engine`), use the `Carbon.[Windows|Linux].Debug.Ferrite` archive instead.
+
         [stable]: https://github.com/CarbonCommunity/Carbon/releases/latest
     secrets:
       VERSIONS_TOKEN: ${{ secrets.VERSIONS_TOKEN }}
