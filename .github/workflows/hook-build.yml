@@ -200,7 +200,9 @@ jobs:
             foreach ($target in $targets) {
               $remote = "$env:SFTP_ROOT/server/$target/$env:PROTOCOL"
 
-              # mkdir isn't recursive, the '-' prefix ignores folders that already exist
+              # mkdir isn't recursive, the '-' prefix ignores folders that already exist. Start at the target's own
+              # folder: a new target (e.g. debug_ferrite) doesn't have one yet
+              $commands.Add("-mkdir `"$env:SFTP_ROOT/server/$target`"")
               foreach ($folder in '', '/carbon', '/carbon/managed', '/carbon/managed/hooks') {
                 $commands.Add("-mkdir `"$remote$folder`"")
               }
