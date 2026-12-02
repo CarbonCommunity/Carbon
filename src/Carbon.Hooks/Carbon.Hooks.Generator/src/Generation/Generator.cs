@@ -283,7 +283,7 @@ internal sealed partial class Generator(GeneratorOptions options)
 		if (useExitLeaveValue)
 		{
 			body.AppendLine("Label exitLabel = Generator.DefineLabel();");
-			body.AppendLine($"LocalBuilder exitValue = Generator.DeclareLocal(typeof({Tools.TypeNameSanitizerEx(targetMethod.ReturnType.FullName)}));");
+			body.AppendLine($"LocalBuilder exitValue = Generator.DeclareLocal(typeof({Tools.TypeNameSanitizerEx(targetMethod.ReturnType.FullName ?? targetMethod.ReturnType.ToString())}));");
 		}
 
 		body.AppendLine("int x = 0;");

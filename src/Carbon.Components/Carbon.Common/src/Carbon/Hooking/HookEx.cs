@@ -118,6 +118,10 @@ public class HookEx : IDisposable
 			}
 			else
 			{
+				var unresolvedArg = Array.IndexOf(TargetMethodArgs, null);
+				if (unresolvedArg >= 0)
+					throw new Exception($"Signature for '{TargetType}.{TargetMethod}' references type '{metadata.MethodArgs[unresolvedArg]}' which doesn't exist in this server build");
+
 				MethodBase method = GetTargetMethodInfo()
 					?? throw new Exception($"Signature for '{TargetType}.{TargetMethod}' not found");
 				TargetMethods.Add(method);
