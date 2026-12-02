@@ -6,6 +6,10 @@
 	<ItemGroup>
 	  <Reference Include="System.IO.Compression" Condition="'$(CarbonFerrite)' != 'true'" />
 	</ItemGroup>
+	<ItemGroup Condition="'$(CarbonTag)' != ''">
+	  <!-- Release tag the build was published under (e.g. edge_build), self-updating stays on it -->
+	  <AssemblyMetadata Include="CarbonTag" Value="$(CarbonTag)" />
+	</ItemGroup>
 
 	<Import Project="$(SolutionDir)\.msbuild\Common.props" />
 	<Import Project="$(SolutionDir)\.msbuild\ReferencesRust.props" />

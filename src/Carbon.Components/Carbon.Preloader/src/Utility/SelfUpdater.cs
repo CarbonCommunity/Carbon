@@ -2,6 +2,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Carbon.Core;
 using Carbon.Extensions;
@@ -25,6 +26,7 @@ public static class SelfUpdater
 	private static string Target;
 	private static string Flavor;
 	private static bool IsMinimal;
+	private static string BuildTag;
 	private static Version LocalCarbonProtocol;
 	private static Version LocalRustProtocol;
 	private static readonly string[] Files =
@@ -32,7 +34,8 @@ public static class SelfUpdater
 		"carbon/managed",
 		"carbon/native"
 	];
-	private static string Tag => Release switch
+	// Release tag the build was published under, falls back to the channel's default tag (i.e. local builds)
+	private static string Tag => BuildTag ?? Release switch
 	{
 		ReleaseType.Edge => "edge_build",
 		ReleaseType.Experimental => "experimental_build",
@@ -109,6 +112,10 @@ public static class SelfUpdater
 #else
 			string.Empty;
 #endif
+
+		BuildTag = typeof(SelfUpdater).Assembly.GetCustomAttributes(typeof(AssemblyMetadataAttribute), false)
+			.Cast<AssemblyMetadataAttribute>()
+			.FirstOrDefault(x => x.Key == "CarbonTag" && !string.IsNullOrEmpty(x.Value))?.Value;
 
 		if (System.IO.File.Exists(LocalProtocolFile))
 		{

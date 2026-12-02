@@ -59,12 +59,12 @@ if (!noClean)
 if (noRestore)
 {
 	DotNet.Run("build", solution, "--configuration", target, "--verbosity", buildVerbosity, "--no-restore",
-		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}", $"/p:CarbonFerrite={ferrite.ToString().ToLower()}");
+		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonTag=\"{tag}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}", $"/p:CarbonFerrite={ferrite.ToString().ToLower()}");
 }
 else
 {
 	DotNet.Run("build", solution, "--configuration", target, "--verbosity", buildVerbosity,
-		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}", $"/p:CarbonFerrite={ferrite.ToString().ToLower()}");
+		$"/p:UserConstants=\"{defines}\"", $"/p:UserVersion=\"{version}\"", $"/p:CarbonTag=\"{tag}\"", $"/p:CarbonVanilla={vanilla.ToString().ToLower()}", $"/p:CarbonFerrite={ferrite.ToString().ToLower()}");
 }
 
 Files.Copy(Path(Home, "tools", "helpers", "Carbon.targets"), Path(Home, "release", ".tmp", output, "Carbon.targets"));
