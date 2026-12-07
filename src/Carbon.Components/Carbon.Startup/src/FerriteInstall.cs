@@ -16,7 +16,7 @@ public static class FerriteInstall
 {
 	public const string MarkerKey = "Carbon.Install";
 
-	public const int PatchVersion = 3;
+	public const int PatchVersion = 4;
 
 	public static string StateFolder => Path.Combine(Defines.GetRootFolder(), "ferrite");
 	public static string OriginalsFolder => Path.Combine(StateFolder, "original");

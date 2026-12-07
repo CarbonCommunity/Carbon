@@ -95,6 +95,8 @@ public sealed class Entrypoint
 			return;
 		}
 
+		Carbon.Components.Modifier.CollectAll(Defines.GetModifierFolder());
+
 		PerformFileTasks();
 		return;
 #endif

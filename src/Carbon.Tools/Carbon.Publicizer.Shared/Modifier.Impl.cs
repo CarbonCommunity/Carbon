@@ -14,6 +14,9 @@ public partial class Modifier
 {
 	public static ModifierBank Active = [];
 
+	private static ModuleDefinition _protobuf;
+	private static ModuleDefinition _protobufCore;
+
 	internal static void CollectAll(string directory)
 	{
 		if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
@@ -22,6 +25,10 @@ public partial class Modifier
 		}
 
 		Active.Clear();
+		_protobuf?.Dispose();
+		_protobuf = null;
+		_protobufCore?.Dispose();
+		_protobufCore = null;
 
 		var files = Directory.GetFiles(directory);
 		for (int i = 0; i < files.Length; i++)
@@ -159,7 +166,7 @@ public partial class Modifier
 			var dataType = module.Types.FirstOrDefault(x =>
 					x.Name.Equals(type.Name + DataType, StringComparison.CurrentCulture)) ?? new TypeDefinition(
 					type.Namespace, type.Name + DataType,
-					Mono.Cecil.TypeAttributes.NestedPublic | Mono.Cecil.TypeAttributes.Class,
+					Mono.Cecil.TypeAttributes.Public | Mono.Cecil.TypeAttributes.Class,
 					module.ImportReference(baseDataType));
 			var baseNetworkable = assembly.MainModule.GetType("BaseNetworkable");
 			var saveInfoType = baseNetworkable.NestedTypes.First(t => t.Name.Equals("SaveInfo", StringComparison.CurrentCulture));
@@ -170,10 +177,17 @@ public partial class Modifier
 				var carbonDataField = new FieldDefinition(PascalToCamel(type.Name + DataType), Mono.Cecil.FieldAttributes.NotSerialized, assembly.MainModule.ImportReference(dataType));
 				type.Fields.Add(carbonDataField);
 
+				_protobuf ??= ReadCarbonLibrary("protobuf-net");
+				_protobufCore ??= ReadCarbonLibrary("protobuf-net.Core");
+				var runtimeTypeModel = _protobuf.GetType("ProtoBuf.Meta", "RuntimeTypeModel");
+				var metaType = _protobuf.GetType("ProtoBuf.Meta", "MetaType");
+				var protoContract = _protobufCore.GetType("ProtoBuf", "ProtoContractAttribute");
+				var implicitFields = _protobufCore.GetType("ProtoBuf", "ImplicitFields");
+
 				// Protobuf attribute
-				var protoContractAttrCtor = module.ImportReference(typeof(ProtoBuf.ProtoContractAttribute).GetConstructor(Type.EmptyTypes));
-				var attr = new CustomAttribute(module.ImportReference(protoContractAttrCtor));
-				attr.Properties.Add(new Mono.Cecil.CustomAttributeNamedArgument("ImplicitFields", new Mono.Cecil.CustomAttributeArgument(module.ImportReference(typeof(ProtoBuf.ImplicitFields)), ProtoBuf.ImplicitFields.AllPublic)));
+				var protoContractAttrCtor = module.ImportReference(protoContract.Methods.First(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 0));
+				var attr = new CustomAttribute(protoContractAttrCtor);
+				attr.Properties.Add(new Mono.Cecil.CustomAttributeNamedArgument("ImplicitFields", new Mono.Cecil.CustomAttributeArgument(module.ImportReference(implicitFields), (int)ProtoBuf.ImplicitFields.AllPublic)));
 				dataType.CustomAttributes.Add(attr);
 
 				HandleRustSave();
@@ -182,15 +196,18 @@ public partial class Modifier
 
 				void HandleInitializer()
 				{
-					var defaultProperty = module.ImportReference(typeof(ProtoBuf.Meta.RuntimeTypeModel).GetProperty("Default").GetMethod);
-					var itemMethod = module.ImportReference(typeof(ProtoBuf.Meta.RuntimeTypeModel).GetProperty("Item").GetMethod);
-					var addSubTypeMethod = module.ImportReference(typeof(ProtoBuf.Meta.MetaType).GetMethod("AddSubType", [typeof(int), typeof(Type)]));
+					var defaultProperty = module.ImportReference(runtimeTypeModel.Properties.First(p => p.Name == "Default").GetMethod);
+					var itemMethod = module.ImportReference(runtimeTypeModel.Properties.First(p => p.Name == "Item" && p.Parameters.Count == 1 && p.Parameters[0].ParameterType.FullName == "System.Type").GetMethod);
+					var addSubTypeMethod = module.ImportReference(metaType.Methods.First(m => m.Name == "AddSubType" && m.Parameters.Count == 2
+						&& m.Parameters[0].ParameterType.FullName == "System.Int32" && m.Parameters[1].ParameterType.FullName == "System.Type"));
 					var initialize = new MethodDefinition("Initialize", Mono.Cecil.MethodAttributes.Private | Mono.Cecil.MethodAttributes.Static, module.TypeSystem.Void);
 					{
 						initialize.IsPublic = false;
 						var il = initialize.Body.GetILProcessor();
 
-						var getTypeFromHandle = module.ImportReference(typeof(Type).GetMethod("GetTypeFromHandle"));
+						var systemType = new TypeReference("System", "Type", module, module.TypeSystem.CoreLibrary);
+						var getTypeFromHandle = new MethodReference("GetTypeFromHandle", systemType, systemType);
+						getTypeFromHandle.Parameters.Add(new ParameterDefinition(new TypeReference("System", "RuntimeTypeHandle", module, module.TypeSystem.CoreLibrary, true)));
 						var importedBaseType = module.ImportReference(baseDataType);
 						var importedSubType = module.ImportReference(dataType);
 
@@ -222,7 +239,7 @@ public partial class Modifier
 						var mIl = mainConstructor.Body.GetILProcessor();
 						mIl.Append(mIl.Create(OpCodes.Ldarg_0)); // this
 						mIl.Append(mIl.Create(OpCodes.Call,
-							module.ImportReference(typeof(object).GetConstructor(Type.EmptyTypes))));
+							module.ImportReference(baseDataType.Methods.First(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 0))));
 						mIl.Append(mIl.Create(OpCodes.Ret));
 						dataType.Methods.Add(mainConstructor);
 					}
@@ -371,12 +388,21 @@ public partial class Modifier
 		var argsString = fullName.Substring(bracketStart + 1, fullName.Length - bracketStart - 2);
 		var argNames = SplitGenericArgs(argsString);
 
-		var openType = GetTypeDefinition(assembly, baseName);
+		var openType = TryResolveSimple(assembly, baseName);
+		if (openType == null)
+		{
+			return null;
+		}
 
 		var genericInstance = new GenericInstanceType(openType);
 		foreach (var arg in argNames)
 		{
-			genericInstance.GenericArguments.Add(GetTypeReference(assembly, arg));
+			var argType = GetTypeReference(assembly, arg);
+			if (argType == null)
+			{
+				return null;
+			}
+			genericInstance.GenericArguments.Add(argType);
 		}
 
 		return genericInstance;
@@ -410,6 +436,12 @@ public partial class Modifier
 
 	private static TypeReference TryResolveSimple(AssemblyDefinition assembly, string name)
 	{
+		var builtIn = GetBuiltInType(assembly.MainModule, name);
+		if (builtIn != null)
+		{
+			return builtIn;
+		}
+
 		var typeRef = assembly.MainModule.GetType(name, true);
 		if (typeRef != null)
 		{
@@ -426,10 +458,67 @@ public partial class Modifier
 				{
 					return assembly.MainModule.ImportReference(found);
 				}
+
+				var forwarded = asm.MainModule.ExportedTypes.FirstOrDefault(t => t.IsForwarder && t.FullName.Equals(name))?.Resolve();
+				if (forwarded != null)
+				{
+					return CreateReference(assembly.MainModule, forwarded, asmRef);
+				}
 			}
 			catch { } // Ignore
 		}
 
 		return null;
+	}
+
+	private static TypeReference GetBuiltInType(ModuleDefinition module, string name)
+	{
+		var types = module.TypeSystem;
+		return name switch
+		{
+			"System.Object" => types.Object,
+			"System.Void" => types.Void,
+			"System.Boolean" => types.Boolean,
+			"System.Char" => types.Char,
+			"System.SByte" => types.SByte,
+			"System.Byte" => types.Byte,
+			"System.Int16" => types.Int16,
+			"System.UInt16" => types.UInt16,
+			"System.Int32" => types.Int32,
+			"System.UInt32" => types.UInt32,
+			"System.Int64" => types.Int64,
+			"System.UInt64" => types.UInt64,
+			"System.Single" => types.Single,
+			"System.Double" => types.Double,
+			"System.IntPtr" => types.IntPtr,
+			"System.UIntPtr" => types.UIntPtr,
+			"System.String" => types.String,
+			"System.TypedReference" => types.TypedReference,
+			_ => null
+		};
+	}
+
+	private static TypeReference CreateReference(ModuleDefinition module, TypeDefinition type, IMetadataScope scope)
+	{
+		var reference = new TypeReference(type.Namespace, type.Name, module, scope, type.IsValueType);
+		if (type.DeclaringType != null)
+		{
+			reference.DeclaringType = CreateReference(module, type.DeclaringType, scope);
+		}
+		foreach (var parameter in type.GenericParameters)
+		{
+			reference.GenericParameters.Add(new GenericParameter(parameter.Name, reference));
+		}
+		return reference;
+	}
+
+	private static ModuleDefinition ReadCarbonLibrary(string name)
+	{
+		var path = System.IO.Path.Combine(Patch.CarbonManagedDirectory ?? string.Empty, "lib", $"{name}.dll");
+		if (!File.Exists(path))
+		{
+			throw new FileNotFoundException($"Carbon's {name} wasn't found", path);
+		}
+		return ModuleDefinition.ReadModule(new MemoryStream(File.ReadAllBytes(path)));
 	}
 }
