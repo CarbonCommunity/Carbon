@@ -59,6 +59,11 @@ public partial class CorePlugin
 
 	private void OnPlayerDisconnected(BasePlayer player, string reason)
 	{
+		if (player == null)
+		{
+			return;
+		}
+
 		// Keep admins that disconnect mid-air from dying of fall damage when they come back
 		if (player.IsAdmin && !player.IsOnGround())
 		{
