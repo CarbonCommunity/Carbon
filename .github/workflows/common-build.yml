@@ -547,6 +547,69 @@ jobs:
       - name: Git Clone
         uses: actions/checkout@v6
 
+      - name: 📝 Generate Changeset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.configure.outputs.tag_name }}
+          TAG_REPO: ${{ github.repository }}
+          SOURCE_REPO: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+          NEW_SHA: ${{ needs.build.outputs.commit_sha }}
+          RELEASE_BODY: ${{ inputs.RELEASE_BODY }}
+        run: |
+          printf '%s\n' "$RELEASE_BODY" > release_body.md
+
+          PREV_SHA=$(gh api "repos/$TAG_REPO/commits/$TAG" --jq .sha 2>/dev/null || true)
+
+          if [ -z "$PREV_SHA" ]; then
+            echo "No previous '$TAG' release found, skipping changeset"
+            exit 0
+          fi
+
+          {
+            echo
+            echo "### Changes since previous build"
+          } >> release_body.md
+
+          if [ "$PREV_SHA" == "$NEW_SHA" ]; then
+            echo "No new commits since the previous build (\`${PREV_SHA:0:7}\`)." >> release_body.md
+            exit 0
+          fi
+
+          if ! gh api "repos/$SOURCE_REPO/compare/$PREV_SHA...$NEW_SHA" > compare.json; then
+            echo "::warning::Could not compare $PREV_SHA...$NEW_SHA"
+            echo "Could not compare against the previous build (\`${PREV_SHA:0:7}\`)." >> release_body.md
+            exit 0
+          fi
+
+          TOTAL=$(jq '.total_commits' compare.json)
+          SHOWN=$(jq '.commits | length' compare.json)
+
+          {
+            echo "[\`${PREV_SHA:0:7}...${NEW_SHA:0:7}\`](https://github.com/$SOURCE_REPO/compare/$PREV_SHA...$NEW_SHA) — $TOTAL commit(s)"
+            echo
+
+            # Newest first, merge commits left out (their changes are listed through the merged commits)
+            jq -r '.commits | map(select((.parents | length) == 1)) | reverse | .[]
+              | "- \(.commit.message | split("\n")[0]) ([`\(.sha[0:7])`](\(.html_url)))"
+                + (if .author.login then " — @\(.author.login)" else " — \(.commit.author.name)" end)' compare.json
+
+            if [ "$TOTAL" -gt "$SHOWN" ]; then
+              echo "- _…and $((TOTAL - SHOWN)) more, see the full comparison above._"
+            fi
+
+            CONTRIBUTORS=$(jq -r '[.commits[] | select((.parents | length) == 1)
+              | if .author.login then "@\(.author.login)" else .commit.author.name end] | unique | join(", ")' compare.json)
+
+            if [ -n "$CONTRIBUTORS" ]; then
+              echo
+              echo "### Contributors"
+              echo "$CONTRIBUTORS"
+            fi
+          } >> release_body.md
+
+          cat release_body.md
+
       - name: 🗑️ Delete existing release tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -576,7 +639,7 @@ jobs:
           tag_name: ${{ needs.configure.outputs.tag_name }}
           target_commitish: ${{ needs.build.outputs.commit_sha }}
           name: "${{ needs.configure.outputs.release_name }} Build — v${{ needs.build.outputs.version }}"
-          body: ${{ inputs.RELEASE_BODY }}
+          body_path: release_body.md
           files: |
             release/*.tar.gz
             release/*.zip
