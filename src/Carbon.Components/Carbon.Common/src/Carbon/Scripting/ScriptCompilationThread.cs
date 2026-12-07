@@ -83,6 +83,9 @@ public class ScriptCompilationThread : BaseThreadedJob
 	[
 		Defines.GetLibFolder(),
 		Defines.GetManagedFolder(),
+#if FERRITE
+		Defines.GetRustPatchedFolder(),
+#endif
 		Defines.GetRustManagedFolder(),
 		Defines.GetManagedModulesFolder(),
 		Defines.GetPackagesFolder(),
@@ -416,7 +419,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		{
 			try
 			{
-				var asm = AssemblyDefinition.ReadAssembly(assembly, readerParameters);
+				var asm = AssemblyDefinition.ReadAssembly(Defines.GetRustAssemblyFile(Path.GetFileName(assembly)), readerParameters);
 				InternalCallHook.Assemblies.Add(asm);
 				resolver.RegisterAssembly(asm);
 			}
@@ -478,7 +481,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 					continue;
 				}
 
-				var managedFile = Path.Combine(Defines.GetRustManagedFolder(), $"{reference}.dll");
+				var managedFile = Defines.GetRustAssemblyFile($"{reference}.dll");
 				if (OsEx.File.Exists(managedFile))
 				{
 #if FERRITE

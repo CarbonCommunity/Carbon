@@ -20,6 +20,12 @@ public static class OxideHelpers
 		return aref != null && aref.Name.StartsWith("Oxide.") && !aref.Name.ToLower().StartsWith("oxide.ext.");
 	}
 
+	public static bool IsCarbon(ITypeDescriptor type)
+	{
+		var name = type?.DefinitionAssembly()?.Name?.Value;
+		return name == CompatManager.Common.Name?.Value || name == OxideAssembly.Name?.Value || name == CompatManager.SDK.Name?.Value;
+	}
+
 	private static System.Reflection.Assembly _newtonsoft;
 
 	private static System.Reflection.Assembly Newtonsoft

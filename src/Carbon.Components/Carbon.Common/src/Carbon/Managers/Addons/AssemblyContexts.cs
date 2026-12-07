@@ -68,6 +68,7 @@ public static class AssemblyContexts
 		AssemblyFixResult fix;
 		try
 		{
+			raw = UnnestFromModule(file, raw);
 			fix = ModFix.FixAssembly(raw, new AssemblyFixOptions { References = { Defines.GetManagedFolder(), Defines.GetLibFolder(), Defines.GetPackagesFolder(), Defines.GetExtensionsFolder(), Defines.GetManagedModulesFolder() } });
 		}
 		catch (Exception ex)
@@ -94,6 +95,62 @@ public static class AssemblyContexts
 		}
 
 		return fix.Assembly;
+	}
+
+	public static byte[] UnnestFromModule(string file, byte[] raw)
+	{
+		if (!HasModuleNestedTypes(raw))
+		{
+			return raw;
+		}
+
+		using var module = Mono.Cecil.ModuleDefinition.ReadModule(new MemoryStream(raw));
+		var moduleType = module.GetType("<Module>");
+
+		foreach (var nested in moduleType.NestedTypes.ToArray())
+		{
+			moduleType.NestedTypes.Remove(nested);
+
+			var visibility = nested.IsNestedPublic ? Mono.Cecil.TypeAttributes.Public : Mono.Cecil.TypeAttributes.NotPublic;
+			nested.Attributes = (nested.Attributes & ~Mono.Cecil.TypeAttributes.VisibilityMask) | visibility;
+
+			while (module.Types.Any(x => x.Namespace == nested.Namespace && x.Name == nested.Name))
+			{
+				nested.Name += "_";
+			}
+
+			module.Types.Add(nested);
+		}
+
+		Logger.Debug($"'{Path.GetFileName(file)}' nests types in <Module>: moved them to the top level to load on Ferrite");
+
+		using var output = new MemoryStream();
+		module.Write(output);
+		return output.ToArray();
+	}
+
+	private static bool HasModuleNestedTypes(byte[] raw)
+	{
+		try
+		{
+			using var reader = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(raw));
+			var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(reader);
+
+			foreach (var handle in metadata.TypeDefinitions)
+			{
+				var declaring = metadata.GetTypeDefinition(handle).GetDeclaringType();
+				if (!declaring.IsNil && System.Reflection.Metadata.Ecma335.MetadataTokens.GetRowNumber(declaring) == 1)
+				{
+					return true;
+				}
+			}
+		}
+		catch
+		{
+			// Not readable as metadata: ModFix reports it
+		}
+
+		return false;
 	}
 
 	public static Assembly LoadShared(string path)

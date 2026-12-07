@@ -33,6 +33,9 @@ public class ExtensionManager : AddonManager
 		Defines.GetExtensionsFolder(),
 		Defines.GetManagedFolder(),
 		Defines.GetLibFolder(),
+#if FERRITE
+		Defines.GetRustPatchedFolder(),
+#endif
 		Defines.GetRustManagedFolder()
 	};
 
@@ -205,6 +208,14 @@ public class ExtensionManager : AddonManager
 		var bytes = memoryStream.ToArray();
 		result = _loader.Load(file, requester, _directories, AddonType.Extension)?.Assembly;
 
+		if (result == null)
+		{
+			Logger.Error($"Failed loading extension '{file}': its assembly couldn't be loaded");
+
+			Dispose();
+			return null;
+		}
+
 		ExtensionAssemblyCache[result.FullName] = result;
 
 		var isProfiled = MonoProfiler.TryStartProfileFor(MonoProfilerConfig.ProfileTypes.Extension, result, Path.GetFileNameWithoutExtension(file));
@@ -246,7 +257,7 @@ public class ExtensionManager : AddonManager
 
 		if (extension == null)
 		{
-			Logger.Error($"Failed loading extension '{file}'");
+			Logger.Error($"Failed loading extension '{file}': it has no {nameof(ICarbonExtension)} entry point");
 
 			Dispose();
 			return null;

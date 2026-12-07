@@ -48,7 +48,10 @@ public sealed class Entrypoint
 		}
 		catch (Exception ex)
 		{
-			Logger.Error("Failed Entrypoint.Startup! Report to developers.", ex.InnerException);
+			Logger.Error("Failed Entrypoint.Startup! Report to developers.", ex.InnerException ?? ex);
+#if FERRITE
+			Environment.ExitCode = 1;
+#endif
 		}
 	}
 }

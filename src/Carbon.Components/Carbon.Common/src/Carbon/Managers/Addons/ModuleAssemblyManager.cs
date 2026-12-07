@@ -28,6 +28,9 @@ public class ModuleAssemblyManager : AddonManager
 		Defines.GetExtensionsFolder(),
 		Defines.GetManagedFolder(),
 		Defines.GetLibFolder(),
+#if FERRITE
+		Defines.GetRustPatchedFolder(),
+#endif
 		Defines.GetRustManagedFolder()
 	};
 

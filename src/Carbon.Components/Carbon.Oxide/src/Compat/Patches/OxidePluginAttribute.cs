@@ -18,7 +18,7 @@ public class OxidePluginAttribute : BaseOxidePatch
 
         foreach (TypeDefinition type in assembly.GetAllTypes())
         {
-            if (!type.IsBaseType(x => x.Name == "RustPlugin" && x.DefinitionAssembly().Name == "Carbon.Common")) continue;
+            if (!type.IsBaseType(x => x.Name == "RustPlugin" && OxideHelpers.IsCarbon(x))) continue;
             {
                 if (type.Name.ToString().IndexOfAny(Path.GetInvalidPathChars()) >= 0)
                 {
@@ -27,7 +27,7 @@ public class OxidePluginAttribute : BaseOxidePatch
                     type.Name = newName;
                 }
 
-                CustomAttribute infoAttr = type.CustomAttributes.FirstOrDefault(x => x.Constructor.DeclaringType.FullName == "InfoAttribute" && x.Constructor.DeclaringType.DefinitionAssembly().Name == "Carbon.Common");
+                CustomAttribute infoAttr = type.CustomAttributes.FirstOrDefault(x => x.Constructor.DeclaringType.FullName == "InfoAttribute" && OxideHelpers.IsCarbon(x.Constructor.DeclaringType));
 
                 if (infoAttr != null)
                 {

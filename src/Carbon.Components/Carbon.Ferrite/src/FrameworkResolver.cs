@@ -3,57 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using Ferrite;
 
 namespace Carbon.Loader;
 
-public sealed class FerriteEntrypoint : IHarmonyModHooks
-{
-	private static bool _started;
-
-	public void OnLoaded(OnHarmonyModLoadedArgs args)
-	{
-		if (_started)
-		{
-			return;
-		}
-
-		_started = true;
-
-		try
-		{
-			var root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-			var managed = Path.Combine(root, "carbon", "managed");
-			var preloader = Path.Combine(managed, "Carbon.Preloader.dll");
-
-			if (!File.Exists(preloader))
-			{
-				Debug.LogError($"[Carbon] Carbon isn't installed: '{preloader}' is missing. Extract Carbon's Ferrite build into '{root}'.");
-				return;
-			}
-
-			FrameworkResolver.Install(managed);
-
-			if (Environment.GetCommandLineArgs().Any(x => x.Equals("-carbon.disable", StringComparison.OrdinalIgnoreCase)))
-			{
-				Debug.LogWarning("[Carbon] Disabled with -carbon.disable");
-				return;
-			}
-
-			var entrypoint = Assembly.LoadFrom(preloader).GetType("Doorstop.Entrypoint", true);
-			entrypoint.GetMethod("Start", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
-		}
-		catch (Exception ex)
-		{
-			Debug.LogError($"[Carbon] Failed starting Carbon: {(ex as TargetInvocationException)?.InnerException ?? ex}");
-		}
-	}
-
-	public void OnUnloaded(OnHarmonyModUnloadedArgs args)
-	{
-	}
-}
-
+// Carbon's assemblies aren't on the trusted platform assemblies: resolves them from carbon/managed
 public static class FrameworkResolver
 {
 	private static readonly object Lock = new();
@@ -62,7 +15,8 @@ public static class FrameworkResolver
 	private static readonly HashSet<string> Resolving = new(StringComparer.OrdinalIgnoreCase);
 	private static bool _installed;
 
-	public static void Install(string managedFolder)
+	// serverFolder: the server's bin, for the prepare process, where it isn't on the trusted platform assemblies
+	public static void Install(string managedFolder, string serverFolder = null)
 	{
 		lock (Lock)
 		{
@@ -72,6 +26,14 @@ public static class FrameworkResolver
 			}
 
 			_installed = true;
+
+			if (serverFolder != null && Directory.Exists(serverFolder))
+			{
+				foreach (var file in Directory.EnumerateFiles(serverFolder, "*.dll"))
+				{
+					Files.TryAdd(Path.GetFileNameWithoutExtension(file), file);
+				}
+			}
 
 			string[] folders =
 			[

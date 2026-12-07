@@ -8,8 +8,8 @@ Unity one: `-p:CarbonFerrite=true` targets `net11.0` for any CPU, defines `FERRI
 - `tools/build/win/update_ferrite.bat` (or `linux/update_ferrite.sh`) downloads the server's `bin/` into `rust/ferrite`
   and publicizes it. The Steam branch is `new-engine` (public).
 - `tools/build/win/test_server.bat -ferrite` (the `Test Server (Ferrite, …)` launch profiles on `Carbon.Ferrite`) builds
-  Carbon for Ferrite, deploys it into a `new-engine` server under `.tmp/servers/new-engine` and starts it, starting it
-  again when Carbon installed into Rust's assemblies and quit.
+  Carbon for Ferrite and `RustCarbonDedicated` (NativeAOT), deploys them into a `new-engine` server under
+  `.tmp/servers/new-engine` and starts it through `RustCarbonDedicated`.
 - `build_debug_ferrite`, `build_release_ferrite`, `build_minimal_ferrite` build through `src/Carbon.Ferrite.slnf` into
   `release/.tmp/<Config>.Ferrite` and archive as `Carbon.<OS>.<Config>.Ferrite`. `-vanilla` combines.
 - Shared code uses `Engine.X` for a qualified engine type (`UnityEngine` or `Ferrite`, `src/.msbuild/EngineGlobalUsings.cs`)
@@ -17,17 +17,19 @@ Unity one: `-p:CarbonFerrite=true` targets `net11.0` for any CPU, defines `FERRI
 
 ## Install and boot
 
-The archive holds `carbon/` and `HarmonyMods/Carbon.Ferrite.dll`. Rust's mod loader runs that DLL before the server
-starts; it resolves Carbon from `carbon/managed` and runs `Carbon.Preloader` as Doorstop does on Unity.
+The archive holds `carbon/` and `RustCarbonDedicated(.exe)`. Start the server with `RustCarbonDedicated` for Carbon,
+or with `RustDedicated` for vanilla, from the same install, with the same arguments. Carbon never writes to the server's
+files outside `carbon/`.
 
-Ferrite can't replace a loaded assembly, so Carbon.Startup writes to Rust's files on disk what it patches in memory under
-Doorstop (publicizing, the `Init_Tier0` call, package fields, modifiers) and keeps Rust's copies in
-`carbon/ferrite/original`. Each patched file carries an `AssemblyMetadata("Carbon.Install", …)` fingerprint. When it
-doesn't match (first install, a Rust update, a Carbon change to what's patched) Carbon patches the files and quits so the
-host restarts the server on them; `-carbon.noquit` keeps it running without Carbon instead. `-carbon.disable` starts
-Rust without Carbon; the patched files stay valid.
+`RustCarbonDedicated` first runs `carbon/managed/Carbon.Ferrite.dll` in a process of its own: it self-updates Carbon and
+writes what Carbon.Startup patches in memory under Doorstop (publicizing, the `Init_Tier0` call, package fields,
+modifiers) to `carbon/ferrite/patched`. It then hosts the server's runtime in-process, as `RustDedicated` does. The
+server's trusted platform assemblies point to the patched copies, and `Carbon.Ferrite.dll` runs as a startup hook. Carbon
+starts on the first launch. `-carbon.disable` starts the server vanilla. See [FERRITE-LAUNCHER.md](FERRITE-LAUNCHER.md)
+for the design.
 
-To remove Carbon, delete `carbon/` and `HarmonyMods/Carbon.Ferrite.dll` and verify the game files in Steam.
+To remove Carbon, delete `carbon/` and `RustCarbonDedicated(.exe)`. Installs from before the launcher are migrated
+automatically: Rust's files are restored and `HarmonyMods/Carbon.Ferrite.dll` is removed.
 
 ## Plugins and extensions
 

@@ -48,10 +48,12 @@ set "SERVER=%ROOT%\.tmp\servers\%BRANCH%"
 set "RELEASE=%ROOT%\release\.tmp\Debug"
 set "FLAVOR="
 set "CARBON_DLL=carbon\managed\Carbon.dll"
+set "EXE=RustDedicated.exe"
 if "%FERRITE%"=="1" (
 	set "RELEASE=%ROOT%\release\.tmp\Debug.Ferrite"
 	set "FLAVOR=-ferrite"
-	set "CARBON_DLL=HarmonyMods\Carbon.Ferrite.dll"
+	set "CARBON_DLL=RustCarbonDedicated.exe"
+	set "EXE=RustCarbonDedicated.exe"
 )
 
 echo ---------------------------------------------------------------------------
@@ -113,11 +115,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $env:SERV
 
 echo ** Starting the server
 pushd "%SERVER%"
-set "RUNS=0"
-:start
-set /a RUNS+=1
-if "%FERRITE%"=="1" call :stamp BEFORE
-"%SERVER%\RustDedicated.exe" -nographics -batchmode -logs -silent-crashes ^
+"%SERVER%\%EXE%" -nographics -batchmode -logs -silent-crashes ^
 	-server.hostname "Carbon Test Server" ^
 	-server.identity "carbon" ^
 	-server.level "%LEVEL%" ^
@@ -133,20 +131,6 @@ if "%FERRITE%"=="1" call :stamp BEFORE
 	-logfile "carbon_log.txt"
 set "EXIT_CODE=%ERRORLEVEL%"
 
-:: On Ferrite, Carbon patches Rust's assemblies on disk when they don't match it (first deploy, a Rust or Carbon
-:: update) and quits so the server starts again on them
-if "%FERRITE%"=="1" if %RUNS% LSS 2 (
-	call :stamp AFTER
-	if not "!BEFORE!"=="!AFTER!" (
-		echo ** Carbon installed into Rust's assemblies, starting the server again
-		goto start
-	)
-)
 popd
 
 endlocal & exit /b %EXIT_CODE%
-
-:stamp
-set "%~1="
-for /f %%T in ('powershell -NoProfile -Command "(Get-Item (Join-Path $env:SERVER 'bin\Assembly-CSharp.dll') -ErrorAction SilentlyContinue).LastWriteTimeUtc.Ticks"') do set "%~1=%%T"
-exit /b 0
