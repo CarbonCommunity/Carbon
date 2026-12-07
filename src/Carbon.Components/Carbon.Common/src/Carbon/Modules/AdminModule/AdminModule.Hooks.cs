@@ -57,12 +57,13 @@ public partial class AdminModule
 	[Conditional("!MINIMAL")]
 	private void OnPlayerDisconnected(BasePlayer player)
 	{
-		Tab.OptionChart.Cache.ClearPlayerViewer(player.userID);
-
-		if (PlayersTab.BlindedPlayers.Contains(player))
+		if (player == null)
 		{
-			PlayersTab.BlindedPlayers.Remove(player);
+			return;
 		}
+
+		Tab.OptionChart.Cache?.ClearPlayerViewer(player.userID);
+		PlayersTab.BlindedPlayers?.Remove(player);
 	}
 
 	[Conditional("!MINIMAL")]

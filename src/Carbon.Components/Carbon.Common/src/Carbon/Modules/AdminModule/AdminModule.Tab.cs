@@ -604,7 +604,7 @@ public partial class AdminModule
 
 				public void ClearPlayerViewer(ulong player)
 				{
-					ViewingPool.RemoveAll(x => x == player);
+					ViewingPool?.RemoveAll(x => x == player);
 				}
 				public bool HasPlayerReceivedData(ulong player)
 				{
