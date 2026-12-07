@@ -80,6 +80,27 @@ Directories.Delete(Path(Home, "release", ".tmp", output, "profiler"));
 
 if (ferrite)
 {
+	// NativeAOT can't cross-compile between OSes: published here on the target's OS, by CI's launcher job otherwise
+	var launcher = isUnix ? "RustCarbonDedicated" : "RustCarbonDedicated.exe";
+	var launcherRid = isUnix ? "linux-x64" : "win-x64";
+	var launcherProject = Path(Home, "src", "Carbon.Launcher", "Carbon.Launcher.csproj");
+	var launcherBuild = Path(Home, "src", "Carbon.Launcher", "bin", "Release", "net11.0", launcherRid, "publish", launcher);
+
+	if (string.IsNullOrEmpty(GetVariable("CARBON_LAUNCHER_PREBUILT")) && isUnix == !OperatingSystem.IsWindows())
+	{
+		DotNet.Run("publish", launcherProject, "--runtime", launcherRid, "--configuration", "Release", "--verbosity", buildVerbosity);
+	}
+
+	Directories.Delete(Path(Home, "release", ".tmp", output, "HarmonyMods"));
+
+	if (!Files.Exists(launcherBuild))
+	{
+		Error($"No {launcher} at '{launcherBuild}': publish src/Carbon.Launcher for {launcherRid} on {(isUnix ? "Linux" : "Windows")}");
+		Environment.Exit(1);
+	}
+
+	Files.Copy(launcherBuild, Path(Home, "release", ".tmp", output, launcher));
+
 	var archive = Path(Home, "release", $"Carbon.{tos}.{finalTarget}{flavor}.{(isUnix ? "tar.gz" : "zip")}");
 	if (!noArchive)
 	{

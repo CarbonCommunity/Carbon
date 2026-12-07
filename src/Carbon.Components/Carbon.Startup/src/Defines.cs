@@ -45,7 +45,8 @@ public class Defines
 		try
 		{
 #if FERRITE
-			root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+			// carbon/managed/Carbon.Startup.dll; also runs outside the server process
+			root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(Defines).Assembly.Location)!, "..", ".."));
 #else
 			root = Path.GetFullPath(Path.Combine("."));
 #endif

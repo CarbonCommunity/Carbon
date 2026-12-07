@@ -19,10 +19,10 @@ public class OxideTypeRef : BaseOxidePatch
     public static List<string> PluginToBaseHookable = new()
 	{
         "System.Void Oxide.Core.Libraries.Permission::RegisterPermission(System.String, Oxide.Core.Plugins.Plugin)",
-        "System.Void Carbon.Plugins.Lang::RegisterMessages(System.Collections.Generic.Dictionary`2<System.String, System.String>, Oxide.Core.Plugins.Plugin, System.String)",
-        //"System.String Carbon.Plugins.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)",
-        "System.Void Carbon.Plugins.CommandLibrary::RemoveConsoleCommand(System.String, Oxide.Core.Plugins.Plugin)",
-        "System.Collections.Generic.Dictionary`2<System.String, System.String> Carbon.Plugins.Lang::GetMessages(System.String, Oxide.Core.Plugins.Plugin)"
+        "System.Void Oxide.Core.Libraries.Lang::RegisterMessages(System.Collections.Generic.Dictionary`2<System.String, System.String>, Oxide.Core.Plugins.Plugin, System.String)",
+        //"System.String Oxide.Core.Libraries.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)",
+        "System.Void Oxide.Game.Rust.Libraries.Command::RemoveConsoleCommand(System.String, Oxide.Core.Plugins.Plugin)",
+        "System.Collections.Generic.Dictionary`2<System.String, System.String> Oxide.Core.Libraries.Lang::GetMessages(System.String, Oxide.Core.Plugins.Plugin)"
     };
 
     public override void Apply(ModuleDefinition assembly, ReferenceImporter importer, ref BaseConverter.Context context)
@@ -63,7 +63,7 @@ public class OxideTypeRef : BaseOxidePatch
 	            }
 
 	            if (fullName ==
-	                "System.String Carbon.Plugins.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)")
+	                "System.String Oxide.Core.Libraries.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)")
 	            {
 		            memberReference.Signature = importer.ImportMethod(AccessTools.Method(typeof(OxideCompat), "GetMessage1")).Signature;
 		            memberReference.Parent = importer.ImportType(typeof(OxideCompat));

@@ -87,15 +87,14 @@ public sealed class Entrypoint
 		Logger.Log($" Initialized Carbon.Startup {typeof(Entrypoint).Assembly.GetName().Version}");
 
 #if FERRITE
+		// RustCarbonDedicated's prepare process (docs/FERRITE-LAUNCHER.md)
 		ReadPackageManifests();
 
-		if (!FerriteInstall.EnsureInstalled())
+		if (!FerriteInstall.Prepare())
 		{
-			FerriteRestart();
+			Environment.ExitCode = 1;
 			return;
 		}
-
-		Carbon.Components.Modifier.CollectAll(Defines.GetModifierFolder());
 
 		PerformFileTasks();
 		return;
@@ -250,22 +249,35 @@ public sealed class Entrypoint
 	}
 
 #if FERRITE
-	private static void FerriteRestart()
+	// In the server process (Carbon.Ferrite's startup hook): collects the modifiers for plugins, as Patch.Init does under Doorstop
+	public static void Attach()
 	{
-		if (Environment.GetCommandLineArgs().Any(x => x.Equals("-carbon.noquit", StringComparison.OrdinalIgnoreCase)))
-		{
-			Logger.Error(" Carbon isn't running this session: restart the server to start it.");
-			return;
-		}
+		Config.Init(Defines.GetConfigFile());
+		ReadPackageManifests();
+		Carbon.Components.Modifier.CollectAll(Defines.GetModifierFolder());
+	}
 
-		Logger.Error(" Quitting so the server starts again with Carbon (-carbon.noquit to carry on without it).");
-		Ferrite.Application.Quit();
+	// On Ferrite, Carbon changes nothing outside carbon/ so the install stays vanilla
+	private static bool MayChange(params string[] paths)
+	{
+		var root = Path.GetFullPath(Defines.GetRootFolder()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+		return paths.All(path => Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase));
+	}
+#else
+	private static bool MayChange(params string[] paths)
+	{
+		return true;
 	}
 #endif
 	public static void PerformCleanup()
 	{
 		foreach (var path in Delete)
 		{
+			if (!MayChange(path))
+			{
+				continue;
+			}
+
 			try
 			{
 				if (!File.Exists(path))
@@ -292,6 +304,11 @@ public sealed class Entrypoint
 	{
 		foreach (var fileWildcard in WildcardMove)
 		{
+			if (!MayChange(fileWildcard.Key.directory, fileWildcard.Value) || !Directory.Exists(fileWildcard.Key.directory))
+			{
+				continue;
+			}
+
 			var files = Directory.GetFiles(fileWildcard.Key.directory);
 
 			foreach (var file in files)
@@ -334,6 +351,11 @@ public sealed class Entrypoint
 				continue;
 			}
 
+			if (!MayChange(folder.Value))
+			{
+				continue;
+			}
+
 			var target = new DirectoryInfo(folder.Value);
 
 			if (target.GetFiles().Any())
@@ -356,7 +378,7 @@ public sealed class Entrypoint
 	{
 		foreach (var folder in Move)
 		{
-			if (!Directory.Exists(folder.Key))
+			if (!MayChange(folder.Key, folder.Value) || !Directory.Exists(folder.Key))
 			{
 				continue;
 			}
@@ -382,7 +404,7 @@ public sealed class Entrypoint
 		{
 			try
 			{
-				if (!File.Exists(file.Key)) continue;
+				if (!File.Exists(file.Key) || !MayChange(file.Key, file.Value)) continue;
 
 				File.Move(file.Key, file.Value);
 			}

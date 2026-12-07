@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<!-- RustCarbonDedicated (docs/FERRITE-LAUNCHER.md): NativeAOT, publish on the target's OS with -r win-x64 or linux-x64 -->
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net11.0</TargetFramework>
+		<LangVersion>preview</LangVersion>
+		<AssemblyName>RustCarbonDedicated</AssemblyName>
+		<RootNamespace>Carbon.Launcher</RootNamespace>
+		<Product>Carbon.Launcher</Product>
+		<ApplicationIcon>carbon.ico</ApplicationIcon>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+		<PublishAot>true</PublishAot>
+		<InvariantGlobalization>true</InvariantGlobalization>
+		<UseSystemResourceKeys>true</UseSystemResourceKeys>
+		<OptimizationPreference>Size</OptimizationPreference>
+		<StripSymbols>true</StripSymbols>
+		<DebugType>none</DebugType>
+		<EventSourceSupport>false</EventSourceSupport>
+	</PropertyGroup>
+</Project>

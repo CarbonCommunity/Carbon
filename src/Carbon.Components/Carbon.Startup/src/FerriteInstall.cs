@@ -11,66 +11,58 @@ using Logger = Doorstop.Utility.Logger;
 
 namespace Carbon.Startup.Core;
 
-// Ferrite can't replace a loaded assembly, so what Startup patches in memory under Doorstop is written to Rust's files
+// Patches Rust's assemblies into carbon/ferrite/patched, which RustCarbonDedicated loads instead of bin (docs/FERRITE-LAUNCHER.md)
 public static class FerriteInstall
 {
 	public const string MarkerKey = "Carbon.Install";
 
-	public const int PatchVersion = 4;
+	public const int PatchVersion = 5;
 
 	public static string StateFolder => Path.Combine(Defines.GetRootFolder(), "ferrite");
-	public static string OriginalsFolder => Path.Combine(StateFolder, "original");
-	public static string ReplacedFolder => Path.Combine(StateFolder, "replaced");
+	public static string PatchedFolder => Path.Combine(StateFolder, "patched");
 
-	public static bool EnsureInstalled()
+	// Backups from when Carbon patched bin in place
+	private static string LegacyOriginalsFolder => Path.Combine(StateFolder, "original");
+	private static string LegacyReplacedFolder => Path.Combine(StateFolder, "replaced");
+
+	public static bool Prepare()
 	{
 		var bin = Defines.GetRustManagedFolder();
-		var targets = GetTargets(bin);
-		var dependents = GetDependents(bin, targets);
-		var fingerprint = ComputeFingerprint(bin, targets.Concat(dependents).ToList());
 
-		var stale = new List<string>();
-		foreach (var file in targets.Concat(dependents))
+		if (!RestoreLegacyInstall(bin))
 		{
-			string marker = null;
-			try
-			{
-				marker = Patch.ReadAssemblyMetadata(Path.Combine(bin, file), MarkerKey);
-			}
-			catch (Exception ex)
-			{
-				Logger.Error($" Failed reading '{file}'", ex);
-			}
-
-			if (marker == fingerprint)
-			{
-				continue;
-			}
-
-			if (marker == null)
-			{
-				Directory.CreateDirectory(OriginalsFolder);
-				File.Copy(Path.Combine(bin, file), Path.Combine(OriginalsFolder, file), true);
-			}
-			else if (!File.Exists(Path.Combine(OriginalsFolder, file)))
-			{
-				Logger.Error($" '{file}' was patched by another Carbon install and Rust's copy of it is gone. Verify the game files in Steam (or reinstall the server), then restart.");
-				return false;
-			}
-
-			stale.Add(file);
+			return false;
 		}
 
+		var targets = GetTargets(bin);
+		var dependents = GetDependents(bin, targets);
+		var files = targets.Concat(dependents).ToList();
+
+		foreach (var file in files)
+		{
+			if (Patch.ReadAssemblyMetadata(Path.Combine(bin, file), MarkerKey) != null)
+			{
+				Logger.Error($" Rust's '{file}' was patched by an older Carbon and its original is gone. Verify the game files in Steam (or reinstall the server), then start again.");
+				return false;
+			}
+		}
+
+		var fingerprint = ComputeFingerprint(bin, files);
+
+		Directory.CreateDirectory(PatchedFolder);
+		RemoveUnwanted(files);
+
+		var stale = files.Where(file => ReadMarker(Path.Combine(PatchedFolder, file)) != fingerprint).ToList();
 		if (stale.Count == 0)
 		{
-			Logger.Log($" Rust's assemblies are installed for this Carbon ({fingerprint[..12]})");
+			Logger.Log($" Rust's assemblies are patched for this Carbon ({fingerprint[..12]})");
 			return true;
 		}
 
-		Logger.Log($" Installing Carbon into Rust's assemblies on disk: {string.Join(", ", stale)}");
+		Logger.Log($" Patching Rust's assemblies into carbon/ferrite/patched: {string.Join(", ", stale)}");
 
 		var failed = false;
-		Patch.InputDirectory = OriginalsFolder;
+		Patch.InputDirectory = null;
 		Patch.Init(Defines.GetModifierFolder(), Defines.GetManagedFolder(), bin);
 		try
 		{
@@ -82,7 +74,7 @@ public static class FerriteInstall
 					if (dependents.Contains(file))
 					{
 						patch = new Patch(bin, file);
-						patch.assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(Path.Combine(OriginalsFolder, file))), patch.readerParameters);
+						patch.assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(Path.Combine(bin, file))), patch.readerParameters);
 						Patch.RaiseOverrideAccess(patch.assembly);
 					}
 					else
@@ -96,32 +88,116 @@ public static class FerriteInstall
 
 					patch.SetAssemblyMetadata(MarkerKey, fingerprint);
 					patch.UpdateBuffer();
-					Replace(Path.Combine(bin, file), patch.processed);
+					Write(Path.Combine(PatchedFolder, file), patch.processed);
 					patch.Dispose();
 				}
 				catch (Exception ex)
 				{
 					failed = true;
-					Logger.Error($" Failed installing into '{file}'", ex);
+					Logger.Error($" Failed patching '{file}'", ex);
+
+					TryDelete(Path.Combine(PatchedFolder, file));
 				}
 			}
 		}
 		finally
 		{
-			Patch.InputDirectory = null;
 			Patch.Uninit();
 		}
 
 		if (failed)
 		{
-			Logger.Error(" Carbon couldn't be installed into Rust's assemblies (see above).");
-		}
-		else
-		{
-			Logger.Log(" Installed. Restart the server: it is running on the files as they were.");
+			Logger.Error(" Carbon couldn't patch Rust's assemblies (see above).");
+			return false;
 		}
 
-		return false;
+		Logger.Log(" Patched.");
+		return true;
+	}
+
+	private static string ReadMarker(string file)
+	{
+		if (!File.Exists(file))
+		{
+			return null;
+		}
+
+		try
+		{
+			return Patch.ReadAssemblyMetadata(file, MarkerKey);
+		}
+		catch (Exception ex)
+		{
+			Logger.Debug($" Failed reading '{file}' ({ex.Message})");
+			return null;
+		}
+	}
+
+	// The launcher loads every assembly in the folder, so stale ones must go
+	private static void RemoveUnwanted(List<string> files)
+	{
+		foreach (var path in Directory.GetFiles(PatchedFolder))
+		{
+			if (!files.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
+			{
+				Logger.Log($" Removed '{Path.GetFileName(path)}' from carbon/ferrite/patched");
+				TryDelete(path);
+			}
+		}
+	}
+
+	// Undoes the old in-place install: restores bin from the backups and removes the Harmony mod
+	private static bool RestoreLegacyInstall(string bin)
+	{
+		var harmonyMod = Path.Combine(Defines.GetRustRootFolder(), "HarmonyMods", "Carbon.Ferrite.dll");
+		if (File.Exists(harmonyMod))
+		{
+			Logger.Log(" Removed HarmonyMods/Carbon.Ferrite.dll: RustCarbonDedicated starts Carbon now");
+			TryDelete(harmonyMod);
+		}
+
+		if (!Directory.Exists(LegacyOriginalsFolder))
+		{
+			return true;
+		}
+
+		foreach (var original in Directory.GetFiles(LegacyOriginalsFolder, "*.dll"))
+		{
+			var file = Path.GetFileName(original);
+			var installed = Path.Combine(bin, file);
+
+			try
+			{
+				if (File.Exists(installed) && Patch.ReadAssemblyMetadata(installed, MarkerKey) == null)
+				{
+					// Already replaced by a Rust update or file check
+					continue;
+				}
+
+				File.Copy(original, installed, true);
+				Logger.Log($" Restored Rust's '{file}'");
+			}
+			catch (Exception ex)
+			{
+				Logger.Error($" Failed restoring Rust's '{file}' from '{LegacyOriginalsFolder}'", ex);
+				return false;
+			}
+		}
+
+		try
+		{
+			Directory.Delete(LegacyOriginalsFolder, true);
+			if (Directory.Exists(LegacyReplacedFolder))
+			{
+				Directory.Delete(LegacyReplacedFolder, true);
+			}
+		}
+		catch (Exception ex)
+		{
+			Logger.Debug($" Failed removing the old install's backups ({ex.Message})");
+		}
+
+		return true;
 	}
 
 	private static List<string> GetTargets(string bin)
@@ -133,6 +209,7 @@ public static class FerriteInstall
 			.ToList();
 	}
 
+	// Assemblies overriding publicized members must be publicized too, or their types fail to load
 	private static List<string> GetDependents(string bin, List<string> targets)
 	{
 		var targetNames = new HashSet<string>(targets.Select(Path.GetFileNameWithoutExtension), StringComparer.OrdinalIgnoreCase);
@@ -152,9 +229,7 @@ public static class FerriteInstall
 
 			try
 			{
-				var source = Patch.ReadAssemblyMetadata(path, MarkerKey) != null && File.Exists(Path.Combine(OriginalsFolder, file)) ? Path.Combine(OriginalsFolder, file) : path;
-
-				using var assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(source)), new ReaderParameters { AssemblyResolver = resolver });
+				using var assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(path)), new ReaderParameters { AssemblyResolver = resolver });
 				if (assembly.MainModule.AssemblyReferences.Any(x => targetNames.Contains(x.Name)) && Patch.RaiseOverrideAccess(assembly) > 0)
 				{
 					dependents.Add(file);
@@ -172,13 +247,17 @@ public static class FerriteInstall
 		return dependents;
 	}
 
-	private static string ComputeFingerprint(string bin, List<string> targets)
+	private static string ComputeFingerprint(string bin, List<string> files)
 	{
 		var builder = new StringBuilder();
 		builder.AppendLine($"patch:{PatchVersion}");
-		builder.AppendLine($"targets:{string.Join(",", targets)}");
 		builder.AppendLine($"ignores:{string.Join(",", Config.Singleton.Publicizer.PublicizerMemberIgnores.Distinct().OrderBy(x => x, StringComparer.Ordinal))}");
 		builder.AppendLine($"bootstrap:{File.Exists(Path.Combine(Defines.GetManagedFolder(), "Carbon.Bootstrap.dll"))}");
+
+		foreach (var file in files.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+		{
+			builder.AppendLine($"source:{file}:{Hash(Path.Combine(bin, file))}");
+		}
 
 		foreach (var (targetType, fieldName, fieldType) in Patch.InjectedFields.OrderBy(x => x.TargetType).ThenBy(x => x.FieldName))
 		{
@@ -190,7 +269,7 @@ public static class FerriteInstall
 		{
 			foreach (var file in Directory.GetFiles(modifiers).OrderBy(x => x, StringComparer.Ordinal))
 			{
-				builder.AppendLine($"modifier:{Path.GetFileName(file)}:{Convert.ToBase64String(SHA256.HashData(File.ReadAllBytes(file)))}");
+				builder.AppendLine($"modifier:{Path.GetFileName(file)}:{Hash(file)}");
 			}
 		}
 
@@ -207,34 +286,31 @@ public static class FerriteInstall
 		return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(inputs))).ToLowerInvariant();
 	}
 
-	private static void Replace(string path, byte[] contents)
+	private static string Hash(string file)
 	{
-		var temporary = path + ".carbon";
+		using var stream = File.OpenRead(file);
+		return Convert.ToBase64String(SHA256.HashData(stream));
+	}
+
+	private static void Write(string path, byte[] contents)
+	{
+		var temporary = path + ".tmp";
 		File.WriteAllBytes(temporary, contents);
+		File.Move(temporary, path, true);
+	}
 
-		Directory.CreateDirectory(ReplacedFolder);
-		var replaced = Path.Combine(ReplacedFolder, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmss}");
-
-		File.Move(path, replaced);
+	private static void TryDelete(string path)
+	{
 		try
 		{
-			File.Move(temporary, path);
-		}
-		catch
-		{
-			File.Move(replaced, path);
-			throw;
-		}
-
-		foreach (var old in Directory.GetFiles(ReplacedFolder, Path.GetFileName(path) + ".*").Where(x => x != replaced))
-		{
-			try
+			if (File.Exists(path))
 			{
-				File.Delete(old);
+				File.Delete(path);
 			}
-			catch
-			{
-			}
+		}
+		catch (Exception ex)
+		{
+			Logger.Error($" Failed removing '{path}'", ex);
 		}
 	}
 }

@@ -18,7 +18,7 @@ public class OxideEntrypoint : BaseOxidePatch
     {
 	    if (context.NoEntrypoint) return;
         Guid guid = Guid.NewGuid();
-        IEnumerable<TypeDefinition> entryPoints = asm.GetAllTypes().Where(x=>x.BaseType?.FullName == "Oxide.Core.Extensions.Extension" && x.BaseType.DefinitionAssembly().Name == "Carbon.Common");
+        IEnumerable<TypeDefinition> entryPoints = asm.GetAllTypes().Where(x=>x.BaseType?.FullName == "Oxide.Core.Extensions.Extension" && OxideHelpers.IsCarbon(x.BaseType));
 
         if (!entryPoints.Any())
         {

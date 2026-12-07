@@ -222,9 +222,48 @@ jobs:
             echo "version=$MAJOR.$VER_SUFFIX" >> $GITHUB_OUTPUT
           fi
 
+  # RustCarbonDedicated is NativeAOT, which can't cross-compile between OSes; Ubuntu 22.04 keeps Linux on glibc 2.35
+  launcher:
+    name: Launcher
+    needs: configure
+    if: needs.configure.outputs.ferrite == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-22.04
+            rid: linux-x64
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+          ref: ${{ inputs.CHECKOUT_REF || inputs.GIT_BRANCH }}
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Publish RustCarbonDedicated
+        shell: bash
+        run: dotnet publish src/Carbon.Launcher/Carbon.Launcher.csproj --runtime ${{ matrix.rid }} --configuration Release
+
+      - name: Upload RustCarbonDedicated
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-${{ matrix.rid }}
+          path: src/Carbon.Launcher/bin/Release/net11.0/${{ matrix.rid }}/publish/RustCarbonDedicated*
+          if-no-files-found: error
+
   build:
     name: Build
-    needs: configure
+    needs: [ "configure", "launcher" ]
+    # launcher is skipped without Ferrite
+    if: ${{ !cancelled() && needs.configure.result == 'success' && (needs.launcher.result == 'success' || needs.launcher.result == 'skipped') }}
     runs-on: ubuntu-24.04
     continue-on-error: false
 
@@ -403,6 +442,23 @@ jobs:
           
           echo "Binary Verification Passed: Statically linked and exports $(echo "$SYMBOLS" | wc -l) functions."
 
+      - name: Download RustCarbonDedicated (Ferrite) (Cond)
+        if: needs.configure.outputs.ferrite == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: launcher-*
+          path: src/Carbon.Launcher/bin/artifacts
+
+      - name: Place RustCarbonDedicated (Ferrite) (Cond)
+        if: needs.configure.outputs.ferrite == 'true'
+        shell: bash
+        run: |
+          for rid in win-x64 linux-x64; do
+            mkdir -p src/Carbon.Launcher/bin/Release/net11.0/$rid/publish
+            cp src/Carbon.Launcher/bin/artifacts/launcher-$rid/* src/Carbon.Launcher/bin/Release/net11.0/$rid/publish/
+          done
+          chmod +x src/Carbon.Launcher/bin/Release/net11.0/linux-x64/publish/RustCarbonDedicated
+
       - name: Pre-build Carbon Runner
         run: dotnet build src/Carbon.Tools/Carbon.Runner/Carbon.Runner.csproj -c Debug -o ./runner-bin
 
@@ -428,6 +484,7 @@ jobs:
           ARG: ${{ matrix.build_arg }}
           MODE: ${{ needs.configure.outputs.cs_mode }}
           FERRITE: ${{ needs.configure.outputs.ferrite }}
+          CARBON_LAUNCHER_PREBUILT: ${{ needs.configure.outputs.ferrite }}
         run: |
           # Every configuration ships in two flavors: Carbon, and "Carbon Vanilla" without Oxide (*.Vanilla archives),
           # and on branches with Ferrite again for Rust's .NET 11 server (*.Ferrite and *.Ferrite.Vanilla archives)
