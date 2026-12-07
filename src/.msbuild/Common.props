@@ -13,7 +13,7 @@
 		<FileAlignment>512</FileAlignment>
 		<ImplicitUsings>disable</ImplicitUsings>
 		<LangVersion>preview</LangVersion>
-		<Platforms>x64</Platforms>
+		<Platforms>x64;Ferrite</Platforms>
 		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 		<TargetFramework>net48</TargetFramework>
 		<GenerateAssemblyInfo>true</GenerateAssemblyInfo>
@@ -23,7 +23,7 @@
 
 	<PropertyGroup Condition="'$(CarbonFerrite)' == 'true'">
 		<TargetFramework>net11.0</TargetFramework>
-		<Platforms>x64;AnyCPU</Platforms>
+		<Platforms>x64;AnyCPU;Ferrite</Platforms>
 		<PlatformTarget>AnyCPU</PlatformTarget>
 		<Prefer32Bit>false</Prefer32Bit>
 		<GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
