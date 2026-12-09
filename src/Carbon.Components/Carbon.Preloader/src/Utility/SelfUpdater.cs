@@ -2,6 +2,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Carbon.Core;
 using Carbon.Extensions;
@@ -14,10 +15,18 @@ public static class SelfUpdater
 	private const string Repository = "CarbonCommunity/Carbon";
 	private const string CarbonVersionsEndpoint = "https://api.carbonmod.gg/releases";
 
+	private const int ConnectTimeout = 10;
+	private const int VersionsMaxTime = 20;
+	private const int PatchMaxTime = 300;
+
+	private static string CurlTimeouts(int maxTime) => $"--connect-timeout {ConnectTimeout} --max-time {maxTime}";
+
 	private static OsType Platform;
 	private static ReleaseType Release;
 	private static string Target;
+	private static string Flavor;
 	private static bool IsMinimal;
+	private static string BuildTag;
 	private static Version LocalCarbonProtocol;
 	private static Version LocalRustProtocol;
 	private static readonly string[] Files =
@@ -25,7 +34,8 @@ public static class SelfUpdater
 		"carbon/managed",
 		"carbon/native"
 	];
-	private static string Tag => Release switch
+	// Release tag the build was published under, falls back to the channel's default tag (i.e. local builds)
+	private static string Tag => BuildTag ?? Release switch
 	{
 		ReleaseType.Edge => "edge_build",
 		ReleaseType.Experimental => "experimental_build",
@@ -40,8 +50,8 @@ public static class SelfUpdater
 	};
 	private static string File => Platform switch
 	{
-		OsType.Windows => $"Carbon.Windows.{Target}.zip",
-		OsType.Linux => $"Carbon.Linux.{Target}.tar.gz",
+		OsType.Windows => $"Carbon.Windows.{Target}{Flavor}.zip",
+		OsType.Linux => $"Carbon.Linux.{Target}{Flavor}.tar.gz",
 		_ => throw new ArgumentOutOfRangeException()
 	};
 	private static string LocalProtocolFile => Path.Combine(Defines.GetRootFolder(), ".protocol");
@@ -91,6 +101,21 @@ public static class SelfUpdater
 #else
 		"Release";
 #endif
+
+		// Stay on the same flavor when self-updating
+		Flavor =
+#if FERRITE
+			".Ferrite" +
+#endif
+#if VANILLA
+			".Vanilla";
+#else
+			string.Empty;
+#endif
+
+		BuildTag = typeof(SelfUpdater).Assembly.GetCustomAttributes(typeof(AssemblyMetadataAttribute), false)
+			.Cast<AssemblyMetadataAttribute>()
+			.FirstOrDefault(x => x.Key == "CarbonTag" && !string.IsNullOrEmpty(x.Value))?.Value;
 
 		if (System.IO.File.Exists(LocalProtocolFile))
 		{
@@ -143,14 +168,18 @@ public static class SelfUpdater
 			Logger.Log($" Carbon {Target} is out of date and now self-updating - {Release} [{Tag}] on {Platform} [{Versions.CurrentVersion} -> {version.Version}]");
 		}
 
+		if (!OsEx.ExecuteProcess("curl", $"-s {CurlTimeouts(PatchMaxTime)} -H \"Cache-Control: no-store, no-cache, must-revalidate, max-age=0\" -H \"Pragma: no-cache\" -fSL -o \"{Path.Combine(Defines.GetTempFolder(), "patch.zip")}\" \"{url}\""))
+		{
+			Logger.Error($"Failed downloading Carbon update from '{url}', skipping self-update.", null);
+			return;
+		}
+
 #if PROD
 		if (!hasVersionOverride)
 		{
 			WriteLocalProtocol(currentRustProtocol, version.Protocol);
 		}
 #endif
-
-		OsEx.ExecuteProcess("curl", $"-s -H \"Cache-Control: no-store, no-cache, must-revalidate, max-age=0\" -H \"Pragma: no-cache\" -fSL -o \"{Path.Combine(Defines.GetTempFolder(), "patch.zip")}\" \"{url}\"");
 
 		var count = 0;
 
@@ -301,9 +330,15 @@ public static class SelfUpdater
 	internal static bool GetCarbonVersions()
 	{
 		var tempPath = Path.Combine(Defines.GetTempFolder(), "versions.json");
-		var gotVersions = OsEx.ExecuteProcess("curl", $"-s -H \"Cache-Control: no-store, no-cache, must-revalidate, max-age=0\" -H \"Pragma: no-cache\" -fSL -o \"{tempPath}\" \"{CarbonVersionsEndpoint}\"");
+		var gotVersions = OsEx.ExecuteProcess("curl", $"-s {CurlTimeouts(VersionsMaxTime)} -H \"Cache-Control: no-store, no-cache, must-revalidate, max-age=0\" -H \"Pragma: no-cache\" -fSL -o \"{tempPath}\" \"{CarbonVersionsEndpoint}\"");
 
-		return gotVersions && Versions.Init(System.IO.File.ReadAllText(tempPath));
+		if (!gotVersions)
+		{
+			Logger.Log($" Unable to fetch Carbon versions from '{CarbonVersionsEndpoint}', skipping self-update check.");
+			return false;
+		}
+
+		return Versions.Init(System.IO.File.ReadAllText(tempPath));
 	}
 
 	internal static string GithubReleaseUrl()

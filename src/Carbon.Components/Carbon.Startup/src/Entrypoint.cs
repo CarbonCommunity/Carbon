@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security;
+using Carbon;
 using Carbon.Startup.Core;
 using Carbon.Startup.Extensions;
 using Carbon.Publicizer;
@@ -32,33 +33,17 @@ public sealed class Entrypoint
 		Path.GetFullPath(Path.Combine(Defines.GetLibFolder(), "Microsoft.CodeAnalysis.CSharp.dll")),
 		Path.GetFullPath(Path.Combine(Defines.GetLibFolder(), "System.Diagnostics.DiagnosticSource.dll"))
 	];
-	private static readonly string[] Delete =
+	private static readonly List<string> Delete =
 	[
 		Path.Combine(Defines.GetRustManagedFolder(), "x64"),
 		Path.Combine(Defines.GetRustManagedFolder(), "x86"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.Common.dll"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.Core.dll"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.CSharp.dll"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.MySql.dll"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.References.dll"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.Rust.dll"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.SQLite.dll"),
-		Path.Combine(Defines.GetRustManagedFolder(), "Oxide.Unity.dll"),
 		Path.Combine(Defines.GetLibFolder(), "UniTask.dll"),
 		Path.Combine(Defines.GetManagedFolder(), "Carbon.UniTask.dll"),
 	];
 
-	private static readonly Dictionary<(string directory, string filter), string> WildcardMove = new()
-	{
-		[(Defines.GetRustManagedFolder(), "Oxide.Ext.")] = Path.Combine(Defines.GetExtensionsFolder())
-	};
-	private static readonly Dictionary<string, string> CopyTargetEmpty = new()
-	{
-		[Path.Combine(Defines.GetRustRootFolder(), "oxide", "config")] = Path.Combine(Defines.GetRootFolder(), "configs"),
-		[Path.Combine(Defines.GetRustRootFolder(), "oxide", "data")] = Path.Combine(Defines.GetRootFolder(), "data"),
-		[Path.Combine(Defines.GetRustRootFolder(), "oxide", "plugins")] = Path.Combine(Defines.GetRootFolder(), "plugins"),
-		[Path.Combine(Defines.GetRustRootFolder(), "oxide", "lang")] = Path.Combine(Defines.GetRootFolder(), "lang")
-	};
+	// Filled by package manifests (see PackageManifests)
+	private static readonly Dictionary<(string directory, string filter), string> WildcardMove = new();
+	private static readonly Dictionary<string, string> CopyTargetEmpty = new();
 	private static readonly Dictionary<string, string> Move = new()
 	{
 		[Path.Combine(Defines.GetRootFolder(), "harmony")] = Path.Combine(Defines.GetRustRootFolder(), "HarmonyMods")
@@ -101,6 +86,20 @@ public sealed class Entrypoint
 
 		Logger.Log($" Initialized Carbon.Startup {typeof(Entrypoint).Assembly.GetName().Version}");
 
+#if FERRITE
+		// RustCarbonDedicated's prepare process (docs/FERRITE-LAUNCHER.md)
+		ReadPackageManifests();
+
+		if (!FerriteInstall.Prepare())
+		{
+			Environment.ExitCode = 1;
+			return;
+		}
+
+		PerformFileTasks();
+		return;
+#endif
+
 		foreach (string file in PreloadPostUpdate)
 		{
 			try
@@ -114,8 +113,59 @@ public sealed class Entrypoint
 			}
 		}
 
+		PreloadPackages();
+		ReadPackageManifests();
 		PerformPatch();
 		PerformStartup();
+	}
+
+	/// <summary>
+	/// Packages live outside Mono's search path, yet Rust types reference them through injected fields
+	/// long before Carbon.Bootstrap attaches its resolver. Loading them up front lets Mono bind those references.
+	/// </summary>
+	public static void PreloadPackages()
+	{
+		if (!Directory.Exists(PackageManifests.Folder))
+		{
+			return;
+		}
+
+		foreach (var file in Directory.GetFiles(PackageManifests.Folder, "*.dll"))
+		{
+			try
+			{
+				var assembly = Assembly.LoadFile(Path.GetFullPath(file));
+				Logger.Log($" Preloaded package {assembly.GetName().Name} {assembly.GetName().Version}");
+			}
+			catch (Exception e)
+			{
+				Logger.Log($"Unable to preload package '{file}' ({e?.Message})");
+			}
+		}
+	}
+
+	/// <summary>Merges the startup tasks and field injections declared by packages.</summary>
+	public static void ReadPackageManifests()
+	{
+		PackageManifests.Read();
+
+		foreach (var task in PackageManifests.Tasks)
+		{
+			switch (task.Action)
+			{
+				case StartupAction.Delete:
+					Delete.Add(task.Path);
+					break;
+				case StartupAction.MoveMatching:
+					WildcardMove[(task.Path, task.Filter)] = task.Target;
+					break;
+				case StartupAction.CopyIfEmpty:
+					CopyTargetEmpty[task.Path] = task.Target;
+					break;
+			}
+		}
+
+		Carbon.Publicizer.Patch.InjectedFields.AddRange(PackageManifests.Fields);
 	}
 
 	public static void PerformPatch()
@@ -137,7 +187,7 @@ public sealed class Entrypoint
 
 		Carbon.Publicizer.Patch.onBufferUpdate = arg =>
 		{
-			API.Assembly.PatchedAssemblies.AssemblyCache[Path.GetFileNameWithoutExtension(arg.path)] = arg.buffer;
+			Carbon.PatchedAssemblies.AssemblyCache[Path.GetFileNameWithoutExtension(arg.path)] = arg.buffer;
 		};
 		Carbon.Publicizer.Patch.Init(Defines.GetModifierFolder(), Defines.GetManagedFolder(), Defines.GetRustManagedFolder());
 		foreach (var file in patchableFiles)
@@ -179,6 +229,11 @@ public sealed class Entrypoint
 		}
 		Carbon.Publicizer.Patch.Uninit();
 
+		PerformFileTasks();
+	}
+
+	public static void PerformFileTasks()
+	{
 		try
 		{
 			PerformMove();
@@ -192,10 +247,37 @@ public sealed class Entrypoint
 			Logger.Error("Preloader fatal failure", ex);
 		}
 	}
+
+#if FERRITE
+	// In the server process (Carbon.Ferrite's startup hook): collects the modifiers for plugins, as Patch.Init does under Doorstop
+	public static void Attach()
+	{
+		Config.Init(Defines.GetConfigFile());
+		ReadPackageManifests();
+		Carbon.Components.Modifier.CollectAll(Defines.GetModifierFolder());
+	}
+
+	// On Ferrite, Carbon changes nothing outside carbon/ so the install stays vanilla
+	private static bool MayChange(params string[] paths)
+	{
+		var root = Path.GetFullPath(Defines.GetRootFolder()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+		return paths.All(path => Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase));
+	}
+#else
+	private static bool MayChange(params string[] paths)
+	{
+		return true;
+	}
+#endif
 	public static void PerformCleanup()
 	{
 		foreach (var path in Delete)
 		{
+			if (!MayChange(path))
+			{
+				continue;
+			}
+
 			try
 			{
 				if (!File.Exists(path))
@@ -222,6 +304,11 @@ public sealed class Entrypoint
 	{
 		foreach (var fileWildcard in WildcardMove)
 		{
+			if (!MayChange(fileWildcard.Key.directory, fileWildcard.Value) || !Directory.Exists(fileWildcard.Key.directory))
+			{
+				continue;
+			}
+
 			var files = Directory.GetFiles(fileWildcard.Key.directory);
 
 			foreach (var file in files)
@@ -250,16 +337,21 @@ public sealed class Entrypoint
 			return;
 		}
 
-		if (!Directory.Exists(Path.Combine(Defines.GetRustRootFolder(), "oxide")))
+		if (!CopyTargetEmpty.Keys.Any(Directory.Exists))
 		{
 			return;
 		}
 
-		Logger.Log($" Fresh Carbon installation detected. Migrating Oxide directories.");
+		Logger.Log($" Fresh Carbon installation detected. Migrating existing directories.");
 
 		foreach (var folder in CopyTargetEmpty)
 		{
 			if (!Directory.Exists(folder.Key))
+			{
+				continue;
+			}
+
+			if (!MayChange(folder.Value))
 			{
 				continue;
 			}
@@ -273,7 +365,7 @@ public sealed class Entrypoint
 
 			try
 			{
-				Logger.Log($" Copied oxide/{Path.GetFileName(folder.Key)} -> carbon/{Path.GetFileName(folder.Value)}");
+				Logger.Log($" Copied {folder.Key} -> carbon/{Path.GetFileName(folder.Value)}");
 				OsEx.Copy(folder.Key, folder.Value);
 			}
 			catch (Exception e)
@@ -286,7 +378,7 @@ public sealed class Entrypoint
 	{
 		foreach (var folder in Move)
 		{
-			if (!Directory.Exists(folder.Key))
+			if (!MayChange(folder.Key, folder.Value) || !Directory.Exists(folder.Key))
 			{
 				continue;
 			}
@@ -312,7 +404,7 @@ public sealed class Entrypoint
 		{
 			try
 			{
-				if (!File.Exists(file.Key)) continue;
+				if (!File.Exists(file.Key) || !MayChange(file.Key, file.Value)) continue;
 
 				File.Move(file.Key, file.Value);
 			}

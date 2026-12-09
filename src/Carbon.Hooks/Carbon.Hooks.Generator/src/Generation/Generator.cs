@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,7 +15,8 @@ internal sealed partial class Generator(GeneratorOptions options)
 	{
 		"ConsumptionAmountField [AutoTurret]",
 		"SplashThresholdField [SprayCanSpray]",
-		"IOnPlayerChat[patch]"
+		"IOnPlayerChat[patch]",
+		"IOnPlayerChat[patch2]"
 	};
 
 	private readonly HookValidator _validator = new(options.ValidationMode);
@@ -215,7 +216,7 @@ internal sealed partial class Generator(GeneratorOptions options)
 		Helper.Parameters.Clear();
 		body.AppendLine($"""[MetadataAttribute.Category("{hook.HookCategory}")]""");
 		body.AppendLine($"""[MetadataAttribute.Assembly("{hook.AssemblyName}")]""");
-		body.AppendLine($"public class {className} : API.Hooks.Patch {{");
+		body.AppendLine($"public class {className} : Carbon.Hooks.Patch {{");
 
 		if (!HookPolicies.TryGeneratePolicyBody(body, hook))
 		{
@@ -271,10 +272,19 @@ internal sealed partial class Generator(GeneratorOptions options)
 			}
 		}
 
-		var useExitLeave = (targetMethod.GetMethodBody()?.ExceptionHandlingClauses.Count ?? 0) > 0
-			&& targetMethod.ReturnType == typeof(void)
-			&& (hook.ReturnBehavior == ReturnBehavior.ExitWhenNonNull || hook.ReturnBehavior == ReturnBehavior.ExitWhenValidType);
+		// .NET refuses a ret inside a protected region
+		var hasHandlers = (targetMethod.GetMethodBody()?.ExceptionHandlingClauses.Count ?? 0) > 0;
+		var exits = hook.ReturnBehavior == ReturnBehavior.ExitWhenNonNull || hook.ReturnBehavior == ReturnBehavior.ExitWhenValidType;
+		var useExitLeave = hasHandlers && exits && targetMethod.ReturnType == typeof(void);
+		var useExitLeaveValue = hasHandlers && exits && targetMethod.ReturnType != typeof(void) && !targetMethod.ReturnType.IsByRef && !targetMethod.ReturnType.IsPointer;
 		Helper.PendingExitLeaveLabel = useExitLeave ? "lastLabel" : null;
+		Helper.PendingExitLeaveValue = useExitLeaveValue;
+
+		if (useExitLeaveValue)
+		{
+			body.AppendLine("Label exitLabel = Generator.DefineLabel();");
+			body.AppendLine($"LocalBuilder exitValue = Generator.DeclareLocal(typeof({Tools.TypeNameSanitizerEx(targetMethod.ReturnType.FullName ?? targetMethod.ReturnType.ToString())}));");
+		}
 
 		body.AppendLine("int x = 0;");
 		body.AppendLine("foreach (CodeInstruction instruction in Instructions) {");
@@ -292,7 +302,15 @@ internal sealed partial class Generator(GeneratorOptions options)
 
 		body.AppendLine(string.Empty);
 		body.AppendLine("yield return instruction;");
-		body.AppendLine("} } } } }");
+		body.AppendLine("}");
+
+		if (useExitLeaveValue)
+		{
+			body.AppendLine("yield return new CodeInstruction(OpCodes.Ldloc, exitValue).WithLabels(exitLabel);");
+			body.AppendLine("yield return new CodeInstruction(OpCodes.Ret);");
+		}
+
+		body.AppendLine("} } } }");
 		body.AppendLine();
 		return true;
 	}

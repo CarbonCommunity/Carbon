@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
+	<PropertyGroup>
+		<Product>Carbon.Ferrite</Product>
+		<OutputType>Library</OutputType>
+		<CarbonSkipReferences>true</CarbonSkipReferences>
+		<RootNamespace>Carbon.Loader</RootNamespace>
+	</PropertyGroup>
+
+	<Import Project="$(SolutionDir)\.msbuild\Common.props" />
+
+	<!-- RustCarbonDedicated runs this as the prepare app, then as the server's startup hook (docs/FERRITE-LAUNCHER.md) -->
+	<PropertyGroup Condition="'$(CarbonFerrite)' == 'true'">
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net11.0</TargetFramework>
+		<PlatformTarget>AnyCPU</PlatformTarget>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<UseAppHost>false</UseAppHost>
+		<GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+		<!-- The server's app-local ICU is only configured in its own runtimeconfig -->
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(CarbonFerrite)' != 'true'">
+		<Compile Remove="@(Compile)" />
+	</ItemGroup>
+
+	<Target Name="CustomRelease" AfterTargets="Build" DependsOnTargets="PrepareRelease" Condition="'$(CarbonFerrite)' == 'true'">
+		<Copy SourceFiles="$(OutputPath)$(Product).dll;$(OutputPath)$(Product).runtimeconfig.json" DestinationFolder="$(c_managed)" />
+	</Target>
+</Project>

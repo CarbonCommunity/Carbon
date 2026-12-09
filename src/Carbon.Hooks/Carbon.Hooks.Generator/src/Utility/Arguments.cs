@@ -53,6 +53,9 @@ internal class CommandLineArguments
 	[Option("old-managed", Required = false, HelpText = "Managed folder of the previous game build, used to re-anchor drifted injection indexes")]
 	public string? OldManagedFolder { get; set; }
 
+	[Option("trust-old-baseline", Default = false, HelpText = "Re-anchor from --old-managed even where it doesn't match a hook's recorded hash (porting an OPJ that is in use on that build, e.g. Unity to Ferrite)")]
+	public bool TrustOldBaseline { get; set; }
+
 	[Option("check-output", Required = false, HelpText = "Optional path to write a JSON validation report")]
 	public string? CheckOutput { get; set; }
 }

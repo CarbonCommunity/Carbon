@@ -1,4 +1,8 @@
-﻿using Application = UnityEngine.Application;
+﻿#if FERRITE
+using Application = Ferrite.Application;
+#else
+using Application = UnityEngine.Application;
+#endif
 
 namespace Carbon.Core;
 

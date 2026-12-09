@@ -91,7 +91,7 @@ public partial class AdminModule
 			tab.AddName(column, $"Player Information", TextAnchor.MiddleLeft);
 			tab.AddInput(column, "Name", _ => player.displayName, (_, args) =>
 			{
-				player.AsIPlayer().Rename(args.Select(x => x as string).ToString(" "));
+				player.Rename(args.Select(x => x as string).ToString(" "));
 			});
 			tab.AddInput(column, "Steam ID", _ => player.UserIDString, null);
 			tab.AddInput(column, "Net ID", _ => $"{player.net?.ID}", null);
@@ -156,7 +156,7 @@ public partial class AdminModule
 						date = new DateTime(date.Year, date.Month, date.Day, now.Hour, now.Minute, now.Second, DateTimeKind.Utc);
 						var then = now - date;
 
-						player.AsIPlayer().Ban(m.Get<string>("reason"), then);
+						player.Ban(m.Get<string>("reason"), then);
 					});
 				}), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
 				{
@@ -337,7 +337,7 @@ public partial class AdminModule
 				foreach (var craft in queue)
 				{
 					tab.AddInputButton(column,
-						$"{craft.blueprint.targetItem.displayName.english} (x{craft.amount}, {TimeEx.Format(craft.endTime - UnityEngine.Time.realtimeSinceStartup)})",
+						$"{craft.blueprint.targetItem.displayName.english} (x{craft.amount}, {TimeEx.Format(craft.endTime - Engine.Time.realtimeSinceStartup)})",
 						0.1f,
 						new Tab.OptionInput(null,
 							_ =>

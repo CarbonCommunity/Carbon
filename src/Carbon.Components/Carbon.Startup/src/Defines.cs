@@ -44,7 +44,12 @@ public class Defines
 
 		try
 		{
+#if FERRITE
+			// carbon/managed/Carbon.Startup.dll; also runs outside the server process
+			root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(Defines).Assembly.Location)!, "..", ".."));
+#else
 			root = Path.GetFullPath(Path.Combine("."));
+#endif
 		}
 		catch (Exception ex)
 		{
@@ -265,7 +270,11 @@ public class Defines
 	public static string GetRustManagedFolder()
 	{
 		_initializeCommandLine();
+#if FERRITE
+		var folder = Path.Combine(GetRustRootFolder(), "bin");
+#else
 		var folder = Path.Combine(Path.Combine(GetRustRootFolder(), "RustDedicated_Data", "Managed"));
+#endif
 
 		return folder;
 	}

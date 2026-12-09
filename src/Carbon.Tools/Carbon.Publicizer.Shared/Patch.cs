@@ -23,6 +23,11 @@ public class Patch : IDisposable
 	public static string CarbonManagedDirectory;
 	public static string RustManagedDirectory;
 
+	public static bool IsFerrite;
+
+	/// <summary>Fields packages want added to Rust types (target type, field name, field type).</summary>
+	public static List<(string TargetType, string FieldName, TypeReference FieldType)> InjectedFields { get; } = new();
+
 	public static AssemblyDefinition bootstrap;
 	public static AssemblyDefinition common;
 	public static AssemblyDefinition facepunchSystem;
@@ -35,6 +40,7 @@ public class Patch : IDisposable
 		CarbonModifierDirectory = carbonModifierDir;
 		CarbonManagedDirectory = carbonManagedDir;
 		RustManagedDirectory = rustManagedDir;
+		IsFerrite = !string.IsNullOrEmpty(rustManagedDir) && File.Exists(Path.Combine(rustManagedDir, "Ferrite.Engine.dll"));
 
 		if (!string.IsNullOrEmpty(carbonManagedDir))
 		{
@@ -98,27 +104,22 @@ public class Patch : IDisposable
 			parameters.AssemblyResolver = this;
 			parameters.InMemory = true;
 
-			var directories = GetSearchDirectories();
+			// Cecil's defaults ("." and "bin") come first and are indexed recursively, so they can shadow
+			// the directories added for the target (e.g. a Unity server's facades under the working directory
+			// winning over Ferrite's .NET runtime): search the added directories first
+			var directories = GetSearchDirectories().OrderBy(IsDefaultSearchDirectory);
 			foreach (var directory in directories)
 			{
-				if (!Directory.Exists(directory))
+				if (!GetDirectoryIndex(directory).TryGetValue(name.Name, out var file))
 				{
 					continue;
 				}
-				var files = Directory.GetFiles(directory, "*.dll", SearchOption.AllDirectories);
-				foreach (var file in files)
+
+				try
 				{
-					var fileName = Path.GetFileNameWithoutExtension(file);
-					if (fileName.Equals(name.Name, StringComparison.OrdinalIgnoreCase))
-					{
-						try
-						{
-							assembly = AssemblyDefinition.ReadAssembly(file, parameters);
-						}
-						catch { }
-						break;
-					}
+					assembly = AssemblyDefinition.ReadAssembly(file, parameters);
 				}
+				catch { }
 
 				if (assembly != null)
 				{
@@ -128,6 +129,36 @@ public class Patch : IDisposable
 
 			_cache [name.FullName] = assembly;
 			return assembly;
+		}
+
+		private static bool IsDefaultSearchDirectory(string directory)
+		{
+			return directory is "." or "bin";
+		}
+
+		private readonly Dictionary<string, Dictionary<string, string>> _directoryIndex = new(StringComparer.OrdinalIgnoreCase);
+
+		private Dictionary<string, string> GetDirectoryIndex(string directory)
+		{
+			if (_directoryIndex.TryGetValue(directory, out var index))
+			{
+				return index;
+			}
+
+			index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			if (Directory.Exists(directory))
+			{
+				foreach (var file in Directory.GetFiles(directory, "*.dll", SearchOption.AllDirectories))
+				{
+					var fileName = Path.GetFileNameWithoutExtension(file);
+					if (!index.ContainsKey(fileName))
+					{
+						index[fileName] = file;
+					}
+				}
+			}
+
+			return _directoryIndex[directory] = index;
 		}
 
 		public void RegisterAssembly (AssemblyDefinition assembly)
@@ -162,14 +193,23 @@ public class Patch : IDisposable
 		{
 			AssemblyResolver = new();
 			AssemblyResolver.AddSearchDirectory(RustManagedDirectory);
+
+			var runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location);
+			if (IsFerrite && !string.IsNullOrEmpty(runtimeDirectory))
+			{
+				AssemblyResolver.AddSearchDirectory(runtimeDirectory);
+			}
 		}
 
 		readerParameters = new ReaderParameters { AssemblyResolver = AssemblyResolver };
 	}
 
+	public static string InputDirectory;
+
 	public virtual bool Execute()
 	{
-		assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(GetFullPath())), readerParameters);
+		var input = string.IsNullOrEmpty(InputDirectory) ? GetFullPath() : Path.Combine(InputDirectory, fileName);
+		assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(input)), readerParameters);
 
 		if (!ShouldPublicize)
 		{
@@ -180,6 +220,48 @@ public class Patch : IDisposable
 		Publicize();
 		Publicized.Add(this);
 		return true;
+	}
+
+	public void SetAssemblyMetadata(string key, string value)
+	{
+		var module = assembly.MainModule;
+		var attributes = assembly.CustomAttributes;
+
+		for (var i = attributes.Count - 1; i >= 0; i--)
+		{
+			var existing = attributes[i];
+			if (existing.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute"
+			    && existing.ConstructorArguments.Count == 2 && (string)existing.ConstructorArguments[0].Value == key)
+			{
+				attributes.RemoveAt(i);
+			}
+		}
+
+		var attributeType = new TypeReference("System.Reflection", "AssemblyMetadataAttribute", module, module.TypeSystem.CoreLibrary);
+		var constructor = new MethodReference(".ctor", module.TypeSystem.Void, attributeType) { HasThis = true };
+		constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
+		constructor.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
+
+		var attribute = new CustomAttribute(module.ImportReference(constructor));
+		attribute.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, key));
+		attribute.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, value));
+		attributes.Add(attribute);
+	}
+
+	public static string ReadAssemblyMetadata(string file, string key)
+	{
+		using var definition = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(file)));
+
+		foreach (var attribute in definition.CustomAttributes)
+		{
+			if (attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute"
+			    && attribute.ConstructorArguments.Count == 2 && (string)attribute.ConstructorArguments[0].Value == key)
+			{
+				return attribute.ConstructorArguments[1].Value as string;
+			}
+		}
+
+		return null;
 	}
 
 	public void UpdateBuffer()
@@ -234,6 +316,78 @@ public class Patch : IDisposable
 		{
 			Publicize(type);
 		}
+
+		RaiseOverrideAccess(assembly);
+	}
+
+	private static int RaiseOverrideAccess(TypeDefinition type)
+	{
+		var raised = 0;
+		foreach (var method in type.Methods)
+		{
+			if (!method.IsVirtual || method.IsNewSlot || method.IsPublic)
+			{
+				continue;
+			}
+
+			MethodDefinition baseMethod = null;
+			try
+			{
+				var baseType = type.BaseType?.Resolve();
+				while (baseType != null && baseMethod == null)
+				{
+					baseMethod = baseType.Methods.FirstOrDefault(x => x.IsVirtual && x.Name == method.Name && x.Parameters.Count == method.Parameters.Count
+						&& x.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(method.Parameters.Select(p => p.ParameterType.FullName)));
+					baseType = baseType.BaseType?.Resolve();
+				}
+			}
+			catch
+			{
+			}
+
+			if (baseMethod != null && WillBePublic(baseMethod))
+			{
+				method.IsPublic = true;
+				raised++;
+			}
+		}
+
+		return raised;
+	}
+
+	public static int RaiseOverrideAccess(AssemblyDefinition assembly)
+	{
+		var raised = 0;
+		foreach (var type in assembly.MainModule.GetTypes())
+		{
+			raised += RaiseOverrideAccess(type);
+		}
+
+		return raised;
+	}
+
+	public static bool WillBePublic(MethodDefinition method)
+	{
+		if (method.IsPublic)
+		{
+			return true;
+		}
+
+		var file = method.Module.Assembly.Name.Name + ".dll";
+		if (!Config.Singleton.Publicizer.PublicizedAssemblies.Any(x => file.StartsWith(x, StringComparison.OrdinalIgnoreCase)))
+		{
+			return false;
+		}
+
+		for (var type = method.DeclaringType; type != null; type = type.DeclaringType)
+		{
+			if (Config.Singleton.Publicizer.IsMemberIgnored(type.Name))
+			{
+				return false;
+			}
+		}
+
+		return !Config.Singleton.Publicizer.IsMemberIgnored($"{method.DeclaringType.Name}.{method.Name}");
 	}
 
 	private static void Publicize(TypeDefinition type)
@@ -279,7 +433,7 @@ public class Patch : IDisposable
 				var hasSerializeFieldAttribute = false;
 				foreach (var attribute in field.CustomAttributes)
 				{
-					if (attribute.AttributeType.FullName != "UnityEngine.SerializeField") continue;
+					if (attribute.AttributeType.FullName is not ("UnityEngine.SerializeField" or "Ferrite.SerializeField")) continue;
 					hasSerializeFieldAttribute = true;
 					break;
 				}

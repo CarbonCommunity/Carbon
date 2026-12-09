@@ -264,7 +264,11 @@ public class Defines
 	public static string GetRustManagedFolder()
 	{
 		_initializeCommandLine();
+#if FERRITE
+		var folder = Path.Combine(GetRustRootFolder(), "bin");
+#else
 		var folder = Path.Combine(Path.Combine(GetRustRootFolder(), "RustDedicated_Data", "Managed"));
+#endif
 
 		return folder;
 	}

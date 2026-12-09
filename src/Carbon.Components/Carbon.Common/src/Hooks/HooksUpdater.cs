@@ -1,11 +1,23 @@
-namespace Carbon.Hooks;
+﻿namespace Carbon.Hooks;
 
+/// <summary>
+/// Downloads the latest hook assemblies from the Carbon CDN.
+/// </summary>
 public sealed class Updater
 {
+	/// <summary>Files (relative to the server root) refreshed by the updater. Packages can append their own.</summary>
+	public static List<string> RemoteFiles { get; } =
+	[
+		"carbon/managed/hooks/Carbon.Hooks.Community.dll"
+	];
+
 	private static string BuildUrl(string file, string protocol = null)
 	{
 		var suffix = Community.Runtime.Analytics.Platform == "linux" ? "unix" : null;
-		var target = Community.Runtime.Analytics.Branch == "Release" ? "release" : "debug";
+		var target = Community.Runtime.Analytics.Branch == "release" ? "release" : "debug";
+#if FERRITE
+		target += "_ferrite";
+#endif
 		return $"https://cdn.carbonmod.gg/hooks/server/{target}{suffix}/{(protocol is null ? $"{file}" : $"{protocol}/{file}")}";
 	}
 
@@ -22,11 +34,7 @@ public sealed class Updater
 			// FIXME: the update process is triggering carbon init process twice
 			// when more than one file is listed here to be downloaded [and] one of
 			// them fails with 404.
-			IReadOnlyList<string> files =
-			[
-				"carbon/managed/hooks/Carbon.Hooks.Community.dll",
-				"carbon/managed/hooks/Carbon.Hooks.Oxide.dll"
-			];
+			var files = RemoteFiles.ToArray();
 
 			List<Task<bool>> tasks = [];
 			foreach (var file in files)

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-	<ItemGroup>
-		<!-- System libs -->
+	<ItemGroup Condition="'$(CarbonFerrite)' != 'true'">
 		<Reference Include="System.Core" />
 		<Reference Include="System.Data" />
 		<Reference Include="System.Drawing" />
@@ -12,22 +11,31 @@
 		<Reference Include="System.Xml.Serialization" />
 		<Reference Include="System.Xml" />
 		<Reference Include="System" />
+	</ItemGroup>
 
+	<ItemGroup Condition="'$(CarbonFerrite)' != 'true'">
 		<PackageReference Include="Lib.Harmony" Version="2.4.3" />
+		<PackageReference Include="Mono.Data.Sqlite" Version="1.0.61" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
+		<PackageReference Include="Mono.Cecil" Version="0.11.6" />
+		<PackageReference Include="Roslynator.CSharp" Version="4.15.0" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(CarbonFerrite)' == 'true'">
+		<PackageReference Include="JetBrains.Annotations" Version="2024.3.0" PrivateAssets="all" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<PackageReference Include="SharpCompress" Version="0.32.2" />
 		<PackageReference Include="ZstdSharp.Port" Version="0.8.0" />
-		<PackageReference Include="Mono.Data.Sqlite" Version="1.0.61" />
 		<PackageReference Include="AsmResolver.DotNet" Version="5.5.1" />
 
 		<!-- Carbon API -->
 		<ProjectReference Include="$(SolutionDir)\Carbon.Components\Carbon.SDK\Carbon.SDK.csproj" Private="false" Condition="!$(Product.Contains('Carbon.SDK')) and !$(Product.Contains('Carbon.Compiler'))" />
 
 		<!-- Compilation -->
-		<PackageReference Include="Roslynator.CSharp" Version="4.15.0" />
 		<PackageReference Include="ICSharpCode.Decompiler" Version="9.0.0.7889" />
-		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
-		<PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
-		<PackageReference Include="Mono.Cecil" Version="0.11.6" />
 		<PackageReference Update="Microsoft.Unity.Analyzers" Version="1.19.0">
 			<PrivateAssets>all</PrivateAssets>
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>

@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
+<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
 	<Import Project="$(SolutionDir)\.msbuild\Common.props" />
 	<Import Project="$(SolutionDir)\.msbuild\ReferencesRust.props" />
 
@@ -8,7 +8,7 @@
 		<Optimize>false</Optimize>
 	</PropertyGroup>
 	<ItemGroup>
-	  <Reference Include="System.IO.Compression" />
+	  <Reference Include="System.IO.Compression" Condition="'$(CarbonFerrite)' != 'true'" />
 	</ItemGroup>
 
 	<Target Name="CustomRelease" AfterTargets="Build" DependsOnTargets="PrepareRelease">

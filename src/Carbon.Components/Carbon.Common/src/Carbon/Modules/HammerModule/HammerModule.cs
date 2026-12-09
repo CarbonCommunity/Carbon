@@ -1,7 +1,5 @@
 ﻿using Facepunch;
 using Newtonsoft.Json;
-using Oxide.Game.Rust.Cui;
-using Timer = Oxide.Plugins.Timer;
 
 namespace Carbon.Modules;
 
@@ -1000,7 +998,7 @@ public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, Hamm
 				player.serverInput.SwallowButton(BUTTON.RELOAD);
 			}
 
-			var delta = UnityEngine.Time.deltaTime * MoveLerp;
+			var delta = Engine.Time.deltaTime * MoveLerp;
 			transform.position = Vector3.Lerp(transform.position, hit.point, delta);
 			transform.localRotation = Quaternion.Slerp(transform.localRotation, (Quaternion.FromToRotation(Vector3.up, hit.normal) * Quaternion.Euler(rotation)) * Quaternion.Euler(player.eyes.GetLookRotation().eulerAngles.WithX(0)), delta);
 			entity.SendNetworkUpdate_Position();
@@ -1020,7 +1018,7 @@ public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, Hamm
 				var currentTime = 0f;
 				while (entity.IsValid() && currentTime <= transitionTime)
 				{
-					currentTime += UnityEngine.Time.deltaTime;
+					currentTime += Engine.Time.deltaTime;
 					var delta = currentTime.Scale(0f, transitionTime, 0f, 1f);
 					transform.position = Vector3.Lerp(transform.position, targetPosition, delta);
 					transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, delta);

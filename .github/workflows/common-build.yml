@@ -49,6 +49,7 @@ jobs:
       prerelease: ${{ steps.config.outputs.prerelease }}
       major_ver: ${{ steps.config.outputs.major_ver }}
       release_name: ${{ steps.config.outputs.release_name }}
+      ferrite: ${{ steps.config.outputs.ferrite }}
       version: ${{ steps.config-iden.outputs.version }}
       date: ${{ steps.config-iden.outputs.date }}
       clock: ${{ steps.config-iden.outputs.clock }}
@@ -76,15 +77,17 @@ jobs:
           CREATE_GIT_TAG="false"
           GIT_TAG_SUFFIX=""
           PRERELEASE="true"
-          MAJOR_VER="2.1"
+          MAJOR_VER="3.1"
           RELEASE_NAME="Edge"
+          # Also build Carbon for Ferrite (Rust's .NET 11 server, Steam branch new-engine): *.Ferrite archives
+          FERRITE="false"
 
           case "$REF" in
             "main")
               API_ID="edge"
               BUILD_DEFINE="EDGE"
               TAG_NAME="edge_build"
-              MAJOR_VER="2.1"
+              MAJOR_VER="3.1"
               RELEASE_NAME="Edge"
               ;;
             "carbon_3.0")
@@ -93,6 +96,7 @@ jobs:
               TAG_NAME="edge_3.0_build"
               MAJOR_VER="3.0"
               RELEASE_NAME="Edge (3.0)"
+              FERRITE="true"
               ;;
             "experimental")
               API_ID="experimental"
@@ -101,7 +105,7 @@ jobs:
               UPDATE_ARG="release"
               NATIVE_MODE="both"
               CS_MODE="full"
-              MAJOR_VER="2.9"
+              MAJOR_VER="3.9"
               RELEASE_NAME="Experimental"
               ;;
             "production")
@@ -113,7 +117,7 @@ jobs:
               RUN_NUGET="true"
               CREATE_GIT_TAG="true"
               PRERELEASE="false"
-              MAJOR_VER="2.0"
+              MAJOR_VER="3.0"
               RELEASE_NAME="Production"
               ;;
             "rust_beta/aux01")
@@ -121,7 +125,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX01"
               TAG_NAME="rustbeta_aux01_build"
               UPDATE_ARG="aux01"
-              MAJOR_VER="2.5"
+              MAJOR_VER="3.5"
               RELEASE_NAME="Rust (Aux01)"
               ;;
             "rust_beta/aux02")
@@ -129,7 +133,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX02"
               TAG_NAME="rustbeta_aux02_build"
               UPDATE_ARG="aux02"
-              MAJOR_VER="2.6"
+              MAJOR_VER="3.6"
               RELEASE_NAME="Rust (Aux02)"
               ;;
             "rust_beta/aux03")
@@ -137,7 +141,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX03"
               TAG_NAME="rustbeta_aux03_build"
               UPDATE_ARG="aux03"
-              MAJOR_VER="2.7"
+              MAJOR_VER="3.7"
               RELEASE_NAME="Rust (Aux03)"
               ;;
             "rust_beta/aux04")
@@ -145,7 +149,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX04"
               TAG_NAME="rustbeta_aux04_build"
               UPDATE_ARG="aux04"
-              MAJOR_VER="2.8"
+              MAJOR_VER="3.8"
               RELEASE_NAME="Rust (Aux04)"
               ;;
             "rust_beta/staging")
@@ -153,7 +157,7 @@ jobs:
               BUILD_DEFINE="RUST_STAGING"
               TAG_NAME="rustbeta_staging_build"
               UPDATE_ARG="staging"
-              MAJOR_VER="2.3"
+              MAJOR_VER="3.3"
               RELEASE_NAME="Rust (Staging)"
               ;;
             "rust_beta/release")
@@ -165,7 +169,7 @@ jobs:
               CS_MODE="full"
               CREATE_GIT_TAG="true"
               GIT_TAG_SUFFIX="-beta"
-              MAJOR_VER="2.4"
+              MAJOR_VER="3.4"
               RELEASE_NAME="Rust (Release)"
               ;;
             *)
@@ -191,6 +195,7 @@ jobs:
           echo "prerelease=$PRERELEASE" >> $GITHUB_OUTPUT
           echo "major_ver=$MAJOR_VER" >> $GITHUB_OUTPUT
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
+          echo "ferrite=$FERRITE" >> $GITHUB_OUTPUT
 
       - name: Configure Identity
         id: config-iden
@@ -217,9 +222,48 @@ jobs:
             echo "version=$MAJOR.$VER_SUFFIX" >> $GITHUB_OUTPUT
           fi
 
+  # RustCarbonDedicated is NativeAOT, which can't cross-compile between OSes; Ubuntu 22.04 keeps Linux on glibc 2.35
+  launcher:
+    name: Launcher
+    needs: configure
+    if: needs.configure.outputs.ferrite == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-22.04
+            rid: linux-x64
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+          ref: ${{ inputs.CHECKOUT_REF || inputs.GIT_BRANCH }}
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Publish RustCarbonDedicated
+        shell: bash
+        run: dotnet publish src/Carbon.Launcher/Carbon.Launcher.csproj --runtime ${{ matrix.rid }} --configuration Release
+
+      - name: Upload RustCarbonDedicated
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-${{ matrix.rid }}
+          path: src/Carbon.Launcher/bin/Release/net11.0/${{ matrix.rid }}/publish/RustCarbonDedicated*
+          if-no-files-found: error
+
   build:
     name: Build
-    needs: configure
+    needs: [ "configure", "launcher" ]
+    # launcher is skipped without Ferrite
+    if: ${{ !cancelled() && needs.configure.result == 'success' && (needs.launcher.result == 'success' || needs.launcher.result == 'skipped') }}
     runs-on: ubuntu-24.04
     continue-on-error: false
 
@@ -272,11 +316,12 @@ jobs:
 
           echo "ref=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
-      - name: Setup .NET 10 SDK
+      - name: Setup .NET 10 and 11 SDKs
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
             10.0.x
+            11.0.x
 
       - name: Generate Rust Hash
         id: rust-hash
@@ -397,6 +442,23 @@ jobs:
           
           echo "Binary Verification Passed: Statically linked and exports $(echo "$SYMBOLS" | wc -l) functions."
 
+      - name: Download RustCarbonDedicated (Ferrite) (Cond)
+        if: needs.configure.outputs.ferrite == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: launcher-*
+          path: src/Carbon.Launcher/bin/artifacts
+
+      - name: Place RustCarbonDedicated (Ferrite) (Cond)
+        if: needs.configure.outputs.ferrite == 'true'
+        shell: bash
+        run: |
+          for rid in win-x64 linux-x64; do
+            mkdir -p src/Carbon.Launcher/bin/Release/net11.0/$rid/publish
+            cp src/Carbon.Launcher/bin/artifacts/launcher-$rid/* src/Carbon.Launcher/bin/Release/net11.0/$rid/publish/
+          done
+          chmod +x src/Carbon.Launcher/bin/Release/net11.0/linux-x64/publish/RustCarbonDedicated
+
       - name: Pre-build Carbon Runner
         run: dotnet build src/Carbon.Tools/Carbon.Runner/Carbon.Runner.csproj -c Debug -o ./runner-bin
 
@@ -409,6 +471,10 @@ jobs:
           UPDATE_ARG: ${{ needs.configure.outputs.update_arg }}
         run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs $UPDATE_ARG
 
+      - name: Carbon Update CS (Ferrite) (Cond)
+        if: needs.configure.outputs.ferrite == 'true'
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update_ferrite.cs
+
       - name: Carbon Build
         shell: bash
         env:
@@ -417,19 +483,33 @@ jobs:
           TAG: ${{ needs.configure.outputs.tag_name }}
           ARG: ${{ matrix.build_arg }}
           MODE: ${{ needs.configure.outputs.cs_mode }}
+          FERRITE: ${{ needs.configure.outputs.ferrite }}
+          CARBON_LAUNCHER_PREBUILT: ${{ needs.configure.outputs.ferrite }}
         run: |
+          # Every configuration ships in two flavors: Carbon, and "Carbon Vanilla" without Oxide (*.Vanilla archives),
+          # and on branches with Ferrite again for Rust's .NET 11 server (*.Ferrite and *.Ferrite.Vanilla archives)
+          build() {
+            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean
+            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -vanilla
+
+            if [[ "$FERRITE" == "true" ]]; then
+              dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -ferrite
+              dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -ferrite -vanilla
+            fi
+          }
+
           # Debug Build
           if [[ "$MODE" == "debug" || "$MODE" == "full" ]]; then
-            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs Debug$ARG $DEFINE $TAG -noclean
+            build Debug
           fi
-          
+
           # Release Build
           if [[ "$MODE" == "release" || "$MODE" == "full" ]]; then
-            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs Release$ARG $DEFINE $TAG -noclean
+            build Release
           fi
-          
+
           # Minimal is always built
-          dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs Minimal$ARG $DEFINE $TAG -noclean
+          build Minimal
 
       - name: Carbon Nuget Publish (Cond)
         if: needs.configure.outputs.run_nuget == 'true' && matrix.group == 'Windows' && github.event_name != 'pull_request'
@@ -467,6 +547,69 @@ jobs:
       - name: Git Clone
         uses: actions/checkout@v6
 
+      - name: 📝 Generate Changeset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.configure.outputs.tag_name }}
+          TAG_REPO: ${{ github.repository }}
+          SOURCE_REPO: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+          NEW_SHA: ${{ needs.build.outputs.commit_sha }}
+          RELEASE_BODY: ${{ inputs.RELEASE_BODY }}
+        run: |
+          printf '%s\n' "$RELEASE_BODY" > release_body.md
+
+          PREV_SHA=$(gh api "repos/$TAG_REPO/commits/$TAG" --jq .sha 2>/dev/null || true)
+
+          if [ -z "$PREV_SHA" ]; then
+            echo "No previous '$TAG' release found, skipping changeset"
+            exit 0
+          fi
+
+          {
+            echo
+            echo "### Changes since previous build"
+          } >> release_body.md
+
+          if [ "$PREV_SHA" == "$NEW_SHA" ]; then
+            echo "No new commits since the previous build (\`${PREV_SHA:0:7}\`)." >> release_body.md
+            exit 0
+          fi
+
+          if ! gh api "repos/$SOURCE_REPO/compare/$PREV_SHA...$NEW_SHA" > compare.json; then
+            echo "::warning::Could not compare $PREV_SHA...$NEW_SHA"
+            echo "Could not compare against the previous build (\`${PREV_SHA:0:7}\`)." >> release_body.md
+            exit 0
+          fi
+
+          TOTAL=$(jq '.total_commits' compare.json)
+          SHOWN=$(jq '.commits | length' compare.json)
+
+          {
+            echo "[\`${PREV_SHA:0:7}...${NEW_SHA:0:7}\`](https://github.com/$SOURCE_REPO/compare/$PREV_SHA...$NEW_SHA) — $TOTAL commit(s)"
+            echo
+
+            # Newest first, merge commits left out (their changes are listed through the merged commits)
+            jq -r '.commits | map(select((.parents | length) == 1)) | reverse | .[]
+              | "- \(.commit.message | split("\n")[0]) ([`\(.sha[0:7])`](\(.html_url)))"
+                + (if .author.login then " — @\(.author.login)" else " — \(.commit.author.name)" end)' compare.json
+
+            if [ "$TOTAL" -gt "$SHOWN" ]; then
+              echo "- _…and $((TOTAL - SHOWN)) more, see the full comparison above._"
+            fi
+
+            CONTRIBUTORS=$(jq -r '[.commits[] | select((.parents | length) == 1)
+              | if .author.login then "@\(.author.login)" else .commit.author.name end] | unique | join(", ")' compare.json)
+
+            if [ -n "$CONTRIBUTORS" ]; then
+              echo
+              echo "### Contributors"
+              echo "$CONTRIBUTORS"
+            fi
+          } >> release_body.md
+
+          cat release_body.md
+
       - name: 🗑️ Delete existing release tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -496,7 +639,7 @@ jobs:
           tag_name: ${{ needs.configure.outputs.tag_name }}
           target_commitish: ${{ needs.build.outputs.commit_sha }}
           name: "${{ needs.configure.outputs.release_name }} Build — v${{ needs.build.outputs.version }}"
-          body: ${{ inputs.RELEASE_BODY }}
+          body_path: release_body.md
           files: |
             release/*.tar.gz
             release/*.zip

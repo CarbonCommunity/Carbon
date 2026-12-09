@@ -71,7 +71,7 @@ public partial class MonoProfiler
 		{
 			if (Status == StatusTypes.Running)
 			{
-				UnityEngine.Debug.LogWarning("Timeline is already recording.");
+				Engine.Debug.LogWarning("Timeline is already recording.");
 				return this;
 			}
 
@@ -88,7 +88,7 @@ public partial class MonoProfiler
 			_timeSinceStart = DateTime.Now;
 			Status = StatusTypes.Running;
 
-			UnityEngine.Debug.LogWarning("Started timeline recording..");
+			Engine.Debug.LogWarning("Started timeline recording..");
 
 			Recurse(this);
 
@@ -119,7 +119,7 @@ public partial class MonoProfiler
 				OnSample?.Invoke(snapshot);
 			}
 
-			UnityEngine.Debug.LogWarning($"Ended timeline recording.{(discard ? " Discarded." : string.Empty)}");
+			Engine.Debug.LogWarning($"Ended timeline recording.{(discard ? " Discarded." : string.Empty)}");
 
 			if (discard)
 			{

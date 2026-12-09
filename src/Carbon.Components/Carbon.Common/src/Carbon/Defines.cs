@@ -212,6 +212,18 @@ public class Defines
 
 		return folder;
 	}
+	/// <summary>
+	/// carbon/managed/packages: optional component packages (e.g. compatibility layers).
+	/// They load before Carbon.dll and are referenced by the plugin compiler.
+	/// </summary>
+	public static string GetPackagesFolder()
+	{
+		_initializeCommandLine();
+		var folder = Path.Combine(GetManagedFolder(), "packages");
+		Directory.CreateDirectory(folder);
+
+		return folder;
+	}
 	public static string GetHooksFolder()
 	{
 		_initializeCommandLine();
@@ -262,9 +274,36 @@ public class Defines
 	public static string GetRustManagedFolder()
 	{
 		_initializeCommandLine();
+#if FERRITE
+		// Not where Assembly-CSharp loads from: that may be GetRustPatchedFolder
+		var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
+#else
 		var folder = Path.GetFullPath(Path.Combine(Path.Combine(Application.dataPath, "Managed")));
+#endif
 
 		return folder;
+	}
+#if FERRITE
+	// Carbon's patched copies of Rust's assemblies, loaded in place of bin's
+	public static string GetRustPatchedFolder()
+	{
+		var folder = Path.Combine(GetRootFolder(), "ferrite", "patched");
+		Directory.CreateDirectory(folder);
+
+		return folder;
+	}
+#endif
+	// Where a Rust assembly loads from: the patched copy on Ferrite, when there is one
+	public static string GetRustAssemblyFile(string fileName)
+	{
+#if FERRITE
+		var patched = Path.Combine(GetRustPatchedFolder(), fileName);
+		if (File.Exists(patched))
+		{
+			return patched;
+		}
+#endif
+		return Path.Combine(GetRustManagedFolder(), fileName);
 	}
 	public static string GetRustIdentityFolder()
 	{
