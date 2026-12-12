@@ -7,7 +7,13 @@ on:
       protocol:
         description: 'Carbon Protocol'
         required: true
-        default: '2026.MM.DD.0'
+        default: '2027.MM.DD.0'
+        type: string
+
+      ferrite_protocol:
+        description: 'Carbon Ferrite Protocol (CarbonFerriteProtocol, empty uses the Carbon Protocol)'
+        required: false
+        default: ''
         type: string
 
       carbon_branch:
@@ -25,7 +31,6 @@ on:
           - rust_beta/aux02
           - rust_beta/aux03
           - rust_beta/aux04
-          - carbon_3.0
 
       rust_branch:
         description: 'Rust Branch'
@@ -41,6 +46,12 @@ on:
           - aux03
           - aux04
 
+      ferrite_branch:
+        description: 'Ferrite Rust Branch'
+        required: true
+        default: 'new-engine'
+        type: string
+
       debug:
         description: 'Debug Hooks'
         required: true
@@ -54,7 +65,7 @@ on:
         type: boolean
 
       ferrite:
-        description: 'Ferrite Hooks (Rust.Ferrite.opj, Steam branch new-engine)'
+        description: 'Ferrite Hooks'
         required: true
         default: 'true'
         type: boolean
@@ -68,10 +79,13 @@ on:
 env:
   DISCORD_HOOK_WH: ${{ secrets.DISCORD_HOOK_WH }}
   PROTOCOL: ${{ inputs.protocol }}
+  FERRITE_PROTOCOL: ${{ inputs.ferrite_protocol || inputs.protocol }}
   RUST_BRANCH: ${{ inputs.rust_branch }}
   DEBUG_BUILD: ${{ inputs.debug }}
   RELEASE_BUILD: ${{ inputs.release }}
   FERRITE_BUILD: ${{ inputs.ferrite }}
+  FERRITE_BRANCH: ${{ inputs.ferrite_branch }}
+  FERRITE_OXIDE_HOOKS: ${{ format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.ferrite_branch) }}
   CARBON_BRANCH: ${{ inputs.carbon_branch }}
   OXIDE_HOOKS: ${{ inputs.oxide_hooks_override || format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.rust_branch) }}
   ACTION_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -137,12 +151,12 @@ jobs:
 
           if %DEBUG_BUILD% EQU true (
               echo Ferrite debug build is enabled.
-              call "%ROOT%\build_ferrite.bat" Debug %PROTOCOL% || exit /b 1
+              call "%ROOT%\build_ferrite.bat" Debug %FERRITE_PROTOCOL% %FERRITE_BRANCH% %FERRITE_OXIDE_HOOKS% || exit /b 1
           )
 
           if %RELEASE_BUILD% EQU true (
               echo Ferrite release build is enabled.
-              call "%ROOT%\build_ferrite.bat" Release %PROTOCOL% || exit /b 1
+              call "%ROOT%\build_ferrite.bat" Release %FERRITE_PROTOCOL% %FERRITE_BRANCH% %FERRITE_OXIDE_HOOKS% || exit /b 1
           )
 
       - name: ⬆️ Artifacts - Upload
@@ -198,7 +212,9 @@ jobs:
 
             $commands = [Collections.Generic.List[string]]::new()
             foreach ($target in $targets) {
-              $remote = "$env:SFTP_ROOT/server/$target/$env:PROTOCOL"
+              # Ferrite targets are built under their own protocol
+              $protocol = if ($target -like '*_ferrite*') { $env:FERRITE_PROTOCOL } else { $env:PROTOCOL }
+              $remote = "$env:SFTP_ROOT/server/$target/$protocol"
 
               # mkdir isn't recursive, the '-' prefix ignores folders that already exist. Start at the target's own
               # folder: a new target (e.g. debug_ferrite) doesn't have one yet
@@ -208,7 +224,7 @@ jobs:
               }
 
               foreach ($dll in 'Carbon.Hooks.Community.dll', 'Carbon.Hooks.Oxide.dll') {
-                $file = "src/Carbon.Hooks/Carbon.Hooks.Generator/ftp/server/$target/$env:PROTOCOL/carbon/managed/hooks/$dll"
+                $file = "src/Carbon.Hooks/Carbon.Hooks.Generator/ftp/server/$target/$protocol/carbon/managed/hooks/$dll"
                 if (-not (Test-Path $file)) { throw "Missing build output: $file" }
                 $commands.Add("put `"$file`" `"$remote/carbon/managed/hooks/$dll`"")
               }

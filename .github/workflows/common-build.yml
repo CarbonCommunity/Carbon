@@ -49,7 +49,7 @@ jobs:
       prerelease: ${{ steps.config.outputs.prerelease }}
       major_ver: ${{ steps.config.outputs.major_ver }}
       release_name: ${{ steps.config.outputs.release_name }}
-      ferrite: ${{ steps.config.outputs.ferrite }}
+      ferrite: ${{ steps.config-ferrite.outputs.ferrite }}
       version: ${{ steps.config-iden.outputs.version }}
       date: ${{ steps.config-iden.outputs.date }}
       clock: ${{ steps.config-iden.outputs.clock }}
@@ -79,8 +79,9 @@ jobs:
           PRERELEASE="true"
           MAJOR_VER="3.1"
           RELEASE_NAME="Edge"
-          # Also build Carbon for Ferrite (Rust's .NET 11 server, Steam branch new-engine): *.Ferrite archives
-          FERRITE="false"
+          # Every release also builds Carbon for Ferrite (Rust's .NET 11 server, Steam branch new-engine): *.Ferrite archives.
+          # Turned off below for branches that don't have Ferrite support yet
+          FERRITE="true"
 
           case "$REF" in
             "main")
@@ -89,14 +90,6 @@ jobs:
               TAG_NAME="edge_build"
               MAJOR_VER="3.1"
               RELEASE_NAME="Edge"
-              ;;
-            "carbon_3.0")
-              API_ID="carbon3"
-              BUILD_DEFINE="EDGE"
-              TAG_NAME="edge_3.0_build"
-              MAJOR_VER="3.0"
-              RELEASE_NAME="Edge (3.0)"
-              FERRITE="true"
               ;;
             "experimental")
               API_ID="experimental"
@@ -195,6 +188,28 @@ jobs:
           echo "prerelease=$PRERELEASE" >> $GITHUB_OUTPUT
           echo "major_ver=$MAJOR_VER" >> $GITHUB_OUTPUT
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
+          echo "ferrite=$FERRITE" >> $GITHUB_OUTPUT
+
+      - name: Git Clone (Ferrite Check)
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+          ref: ${{ inputs.CHECKOUT_REF || inputs.GIT_BRANCH }}
+          sparse-checkout: |
+            tools/build/runners
+            src/Carbon.Launcher
+
+      - name: Configure Ferrite
+        id: config-ferrite
+        shell: bash
+        env:
+          FERRITE: ${{ steps.config.outputs.ferrite }}
+        run: |
+          if [[ "$FERRITE" == "true" ]] && { [ ! -f tools/build/runners/update_ferrite.cs ] || [ ! -d src/Carbon.Launcher ]; }; then
+            echo "::warning::${{ inputs.GIT_BRANCH }} has no Ferrite support (update_ferrite.cs / Carbon.Launcher), skipping the Ferrite build."
+            FERRITE="false"
+          fi
+
           echo "ferrite=$FERRITE" >> $GITHUB_OUTPUT
 
       - name: Configure Identity
@@ -487,7 +502,7 @@ jobs:
           CARBON_LAUNCHER_PREBUILT: ${{ needs.configure.outputs.ferrite }}
         run: |
           # Every configuration ships in two flavors: Carbon, and "Carbon Vanilla" without Oxide (*.Vanilla archives),
-          # and on branches with Ferrite again for Rust's .NET 11 server (*.Ferrite and *.Ferrite.Vanilla archives)
+          # and again for Ferrite, Rust's .NET 11 server (*.Ferrite and *.Ferrite.Vanilla archives)
           build() {
             dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean
             dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -vanilla

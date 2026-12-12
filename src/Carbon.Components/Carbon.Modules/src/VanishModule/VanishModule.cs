@@ -411,7 +411,7 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 			gameObject.transform.localPosition = Vector3.zero;
 			gameObject.transform.localRotation = Quaternion.identity;
 
-			var playerCollider = player.colliderValue.Get();
+			var playerCollider = player.playerCollider;
 			var vanishCollider = gameObject.AddComponent<CapsuleCollider>();
 			vanishCollider.center = playerCollider.center;
 			vanishCollider.radius = playerCollider.radius;
