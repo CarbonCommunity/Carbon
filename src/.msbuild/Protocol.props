@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 	<PropertyGroup>
-		<CarbonProtocol>2027.01.07.0</CarbonProtocol>
-		<CarbonFerriteProtocol>2027.01.07.1</CarbonFerriteProtocol>
+		<CarbonProtocol>2026.12.03.2</CarbonProtocol>
+		<CarbonFerriteProtocol>2026.12.03.3</CarbonFerriteProtocol>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(CarbonFerrite)' == 'true'">
