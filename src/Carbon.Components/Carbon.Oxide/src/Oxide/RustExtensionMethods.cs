@@ -1,5 +1,4 @@
-﻿#if !FERRITE
-using System;
+﻿using System;
 
 [Obsolete("[Oxide] EncryptedValue<T> was removed from Rust, use the plain value instead. This shim will be removed on 2027-07-01")]
 public struct EncryptedValue<T>
@@ -28,4 +27,3 @@ namespace Oxide.Plugins
 		public static ListDictionary<NetworkableId, BaseNetworkable> Get(this ListDictionary<NetworkableId, BaseNetworkable> list) => list;
 	}
 }
-#endif

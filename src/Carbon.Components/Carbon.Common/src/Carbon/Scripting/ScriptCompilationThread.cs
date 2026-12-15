@@ -83,9 +83,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 	[
 		Defines.GetLibFolder(),
 		Defines.GetManagedFolder(),
-#if FERRITE
-		Defines.GetRustPatchedFolder(),
-#endif
 		Defines.GetRustManagedFolder(),
 		Defines.GetManagedModulesFolder(),
 		Defines.GetPackagesFolder(),

@@ -275,7 +275,7 @@ public class Defines
 	{
 		_initializeCommandLine();
 #if FERRITE
-		// Not where Assembly-CSharp loads from: that may be GetRustPatchedFolder
+		// Not where Assembly-CSharp loads from: that may be Ferrite's patched copy (GetRustPatchedFile)
 		var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
 #else
 		var folder = Path.GetFullPath(Path.Combine(Path.Combine(Application.dataPath, "Managed")));
@@ -284,21 +284,49 @@ public class Defines
 		return folder;
 	}
 #if FERRITE
-	// Carbon's patched copies of Rust's assemblies, loaded in place of bin's
-	public static string GetRustPatchedFolder()
+	// Ferrite's copy of a Rust assembly Carbon's preloader patched (local/preload/patched/<name>.<key>.dll), or null
+	public static string GetRustPatchedFile(string fileName)
 	{
-		var folder = Path.Combine(GetRootFolder(), "ferrite", "patched");
-		Directory.CreateDirectory(folder);
+		var name = fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(fileName) : fileName;
+		if (!Ferrite.Mods.PatchedAssemblies.Names.Contains(name, StringComparer.OrdinalIgnoreCase))
+		{
+			return null;
+		}
 
-		return folder;
+		var loaded = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => !x.IsDynamic && string.Equals(x.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
+		if (!string.IsNullOrEmpty(loaded?.Location))
+		{
+			return loaded.Location;
+		}
+
+		var folder = Path.Combine(GetRustRootFolder(), "local", "preload", "patched");
+		if (!Directory.Exists(folder))
+		{
+			return null;
+		}
+
+		return Directory.GetFiles(folder, $"{name}.*.dll")
+			.Where(x => string.Equals(Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(x)), name, StringComparison.OrdinalIgnoreCase))
+			.OrderByDescending(File.GetLastWriteTimeUtc)
+			.FirstOrDefault();
+	}
+
+	public static IEnumerable<string> GetRustPatchedFiles()
+	{
+		foreach (var name in Ferrite.Mods.PatchedAssemblies.Names)
+		{
+			if (GetRustPatchedFile(name) is { } file)
+			{
+				yield return file;
+			}
+		}
 	}
 #endif
-	// Where a Rust assembly loads from: the patched copy on Ferrite, when there is one
+	// Where a Rust assembly loads from: Ferrite's patched copy, when there is one
 	public static string GetRustAssemblyFile(string fileName)
 	{
 #if FERRITE
-		var patched = Path.Combine(GetRustPatchedFolder(), fileName);
-		if (File.Exists(patched))
+		if (GetRustPatchedFile(fileName) is { } patched)
 		{
 			return patched;
 		}

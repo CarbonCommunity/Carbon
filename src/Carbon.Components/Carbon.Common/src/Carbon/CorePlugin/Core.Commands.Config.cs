@@ -277,6 +277,17 @@ public partial class CorePlugin
 
 		var tag = arg.GetString(0, "edge").Replace("_build", string.Empty);
 		var config = arg.GetString(1, "Debug");
+#if FERRITE
+		if (!tag.EndsWith("_ferrite"))
+		{
+			tag += "_ferrite";
+		}
+
+		if (!config.Contains(".Ferrite"))
+		{
+			config += ".Ferrite";
+		}
+#endif
 		var os =
 #if UNIX
 			"Linux";

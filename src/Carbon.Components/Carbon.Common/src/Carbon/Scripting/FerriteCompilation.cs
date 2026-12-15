@@ -38,7 +38,10 @@ public static class FerriteCompilation
 		var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location);
 		AddFolder(files, runtime);
 		// Patched copies first: the first file of a name wins
-		AddFolder(files, Carbon.Core.Defines.GetRustPatchedFolder());
+		foreach (var file in Carbon.Core.Defines.GetRustPatchedFiles())
+		{
+			files.TryAdd(Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(file)), file);
+		}
 		AddFolder(files, Carbon.Core.Defines.GetRustManagedFolder());
 
 		foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())

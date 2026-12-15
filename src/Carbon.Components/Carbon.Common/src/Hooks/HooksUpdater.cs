@@ -21,8 +21,22 @@ public sealed class Updater
 		return $"https://cdn.carbonmod.gg/hooks/server/{target}{suffix}/{(protocol is null ? $"{file}" : $"{protocol}/{file}")}";
 	}
 
+	/// <summary>False on builds that ship pinned hooks (PINNED_HOOKS): those always load the hooks they were released with.</summary>
+	public static bool Enabled =>
+#if PINNED_HOOKS
+		false;
+#else
+		true;
+#endif
+
 	public static void DoUpdate(Action<bool> callback = null)
 	{
+		if (!Enabled)
+		{
+			callback?.Invoke(true);
+			return;
+		}
+
 		FireAndForget(DoUpdateInternalAsync(callback));
 	}
 

@@ -87,16 +87,21 @@ public sealed class Entrypoint
 		Logger.Log($" Initialized Carbon.Startup {typeof(Entrypoint).Assembly.GetName().Version}");
 
 #if FERRITE
-		// RustCarbonDedicated's prepare process (docs/FERRITE-LAUNCHER.md)
-		ReadPackageManifests();
-
-		if (!FerriteInstall.Prepare())
+		var context = FerritePreload.Context;
+		if (context == null)
 		{
+			Logger.Error(" No Ferrite preload context: Carbon starts from preload/Carbon.Ferrite.dll");
 			Environment.ExitCode = 1;
 			return;
 		}
 
+		ReadPackageManifests();
 		PerformFileTasks();
+
+		if (!FerritePreload.Register(context))
+		{
+			Environment.ExitCode = 1;
+		}
 		return;
 #endif
 
@@ -249,14 +254,6 @@ public sealed class Entrypoint
 	}
 
 #if FERRITE
-	// In the server process (Carbon.Ferrite's startup hook): collects the modifiers for plugins, as Patch.Init does under Doorstop
-	public static void Attach()
-	{
-		Config.Init(Defines.GetConfigFile());
-		ReadPackageManifests();
-		Carbon.Components.Modifier.CollectAll(Defines.GetModifierFolder());
-	}
-
 	// On Ferrite, Carbon changes nothing outside carbon/ so the install stays vanilla
 	private static bool MayChange(params string[] paths)
 	{

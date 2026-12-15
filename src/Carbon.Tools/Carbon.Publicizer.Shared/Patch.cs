@@ -208,8 +208,11 @@ public class Patch : IDisposable
 
 	public virtual bool Execute()
 	{
-		var input = string.IsNullOrEmpty(InputDirectory) ? GetFullPath() : Path.Combine(InputDirectory, fileName);
-		assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(input)), readerParameters);
+		if (assembly == null)
+		{
+			var input = string.IsNullOrEmpty(InputDirectory) ? GetFullPath() : Path.Combine(InputDirectory, fileName);
+			assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(input)), readerParameters);
+		}
 
 		if (!ShouldPublicize)
 		{

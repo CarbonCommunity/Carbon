@@ -47,9 +47,9 @@ on:
           - aux04
 
       ferrite_branch:
-        description: 'Ferrite Rust Branch'
-        required: true
-        default: 'new-engine'
+        description: 'Ferrite Rust Branch (empty uses the counterpart of the Rust Branch: new-engine[-release|-staging])'
+        required: false
+        default: ''
         type: string
 
       debug:
@@ -83,9 +83,9 @@ env:
   RUST_BRANCH: ${{ inputs.rust_branch }}
   DEBUG_BUILD: ${{ inputs.debug }}
   RELEASE_BUILD: ${{ inputs.release }}
-  FERRITE_BUILD: ${{ inputs.ferrite }}
-  FERRITE_BRANCH: ${{ inputs.ferrite_branch }}
-  FERRITE_OXIDE_HOOKS: ${{ format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.ferrite_branch) }}
+  FERRITE_BUILD: ${{ inputs.ferrite && (inputs.ferrite_branch != '' || !startsWith(inputs.rust_branch, 'aux')) }}
+  FERRITE_BRANCH: ${{ inputs.ferrite_branch || (inputs.rust_branch == 'public' && 'new-engine') || format('new-engine-{0}', inputs.rust_branch) }}
+  FERRITE_OXIDE_HOOKS: ${{ format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.ferrite_branch || (inputs.rust_branch == 'public' && 'new-engine') || format('new-engine-{0}', inputs.rust_branch)) }}
   CARBON_BRANCH: ${{ inputs.carbon_branch }}
   OXIDE_HOOKS: ${{ inputs.oxide_hooks_override || format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.rust_branch) }}
   ACTION_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -138,7 +138,7 @@ jobs:
           )
 
       - name: Build Ferrite Hooks
-        if: ${{ inputs.ferrite }}
+        if: env.FERRITE_BUILD == 'true'
         shell: cmd
         run: |
           set ROOT=%GITHUB_WORKSPACE%\src\Carbon.Hooks\Carbon.Hooks.Generator\scripts
@@ -149,15 +149,24 @@ jobs:
               exit /b 0
           )
 
-          if %DEBUG_BUILD% EQU true (
-              echo Ferrite debug build is enabled.
-              call "%ROOT%\build_ferrite.bat" Debug %FERRITE_PROTOCOL% %FERRITE_BRANCH% %FERRITE_OXIDE_HOOKS% || exit /b 1
-          )
+          if %DEBUG_BUILD% EQU true call :build Debug || exit /b 1
+          if defined SKIPPED exit /b 0
+          if %RELEASE_BUILD% EQU true call :build Release || exit /b 1
+          exit /b 0
 
-          if %RELEASE_BUILD% EQU true (
-              echo Ferrite release build is enabled.
-              call "%ROOT%\build_ferrite.bat" Release %FERRITE_PROTOCOL% %FERRITE_BRANCH% %FERRITE_OXIDE_HOOKS% || exit /b 1
+          :build
+          echo Ferrite %1 build is enabled.
+          call "%ROOT%\build_ferrite.bat" %1 %FERRITE_PROTOCOL% %FERRITE_BRANCH% %FERRITE_OXIDE_HOOKS%
+          set RESULT=%ERRORLEVEL%
+          if %RESULT% EQU 3 echo ::warning::Rust's %FERRITE_BRANCH% branch has no Ferrite preloader yet, skipping Ferrite hooks.
+          if %RESULT% EQU 4 echo ::warning::%FERRITE_OXIDE_HOOKS% is not published yet, skipping Ferrite hooks.
+          if %RESULT% EQU 3 set SKIPPED=1
+          if %RESULT% EQU 4 set SKIPPED=1
+          if defined SKIPPED (
+              echo FERRITE_SKIPPED=true>>"%GITHUB_ENV%"
+              exit /b 0
           )
+          exit /b %RESULT%
 
       - name: ⬆️ Artifacts - Upload
         uses: actions/upload-artifact@v7
@@ -204,7 +213,7 @@ jobs:
             $targets = @()
             if ($env:DEBUG_BUILD -eq 'true') { $targets += 'debug', 'debugunix' }
             if ($env:RELEASE_BUILD -eq 'true') { $targets += 'release', 'releaseunix' }
-            if ($env:FERRITE_BUILD -eq 'true' -and (Test-Path 'src/Carbon.Hooks/Carbon.Hooks.Generator/scripts/build_ferrite.bat')) {
+            if ($env:FERRITE_BUILD -eq 'true' -and $env:FERRITE_SKIPPED -ne 'true' -and (Test-Path 'src/Carbon.Hooks/Carbon.Hooks.Generator/scripts/build_ferrite.bat')) {
               # Carbon.Hooks.Oxide downloads Ferrite hooks from '<target>_ferrite[unix]'
               if ($env:DEBUG_BUILD -eq 'true') { $targets += 'debug_ferrite', 'debug_ferriteunix' }
               if ($env:RELEASE_BUILD -eq 'true') { $targets += 'release_ferrite', 'release_ferriteunix' }

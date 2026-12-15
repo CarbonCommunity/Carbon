@@ -164,7 +164,7 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 
 		enabled = false;
 
-		if (Community.Runtime.Config.SelfUpdating.HookUpdates)
+		if (Updater.Enabled && Community.Runtime.Config.SelfUpdating.HookUpdates)
 		{
 			if (!Community.Runtime.Config.Logging.ReducedLogging)
 			{

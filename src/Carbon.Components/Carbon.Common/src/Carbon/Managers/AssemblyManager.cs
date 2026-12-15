@@ -101,6 +101,13 @@ public class AssemblyManager : FacepunchBehaviour
 			}
 		}
 
+#if FERRITE
+		if (Defines.GetRustPatchedFile(file) is { } patched)
+		{
+			return File.ReadAllBytes(patched);
+		}
+#endif
+
 		foreach(var extension in Extensions.Loaded.Values)
 		{
 			if (Path.GetFileName(extension.Key) != file)

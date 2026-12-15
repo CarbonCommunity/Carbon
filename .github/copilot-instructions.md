@@ -62,15 +62,20 @@ Carbon is split into mostly-independent **components** (`src/Carbon.Components`)
   - `Unix` variants define `UNIX`; otherwise `WIN` is defined.
   - `Minimal` defines `MINIMAL` (trimmed build).
   - Use the corresponding scripts in `tools/build/win` / `tools/build/linux`
-    (e.g. `build_debug.bat`, `build_release.sh`).
+    (e.g. `build_debug.bat`, `build_release.sh`). They (also `_noarchive`) build Carbon,
+    Carbon Vanilla and Carbon for Ferrite; `build.bat <Config> auto auto [-vanilla] [-ferrite]` builds a single one.
+- `bootstrap`, `update` (Unity and Ferrite assemblies) and `test_server` use the Rust branch matching the git branch
+  (`Carbon.Runner/RustBranches.cs`), or `main`'s when it has none. Pass a Steam branch to override it.
+  The `build_*` scripts take their release channel (define and tag) from it the same way.
 - **Conditional compilation:** guard platform/config-specific code with `#if WIN` / `#if UNIX`,
   `#if DEBUG`, and `#if MINIMAL` — these symbols are set per configuration.
 - Release/Minimal builds set `TreatWarningsAsErrors=true`. Keep code warning-clean for those configs.
 - **Flavors:** the default build ships `Carbon.Oxide.dll` to `carbon/managed/packages` and the generated Oxide hooks.
-  `-vanilla` on the build runner (or the `build_*_vanilla` scripts) passes `-p:CarbonVanilla=true` (defines `VANILLA`),
+  `-vanilla` on the build runner passes `-p:CarbonVanilla=true` (defines `VANILLA`),
   leaves both out, outputs to `release/.tmp/<Config>.Vanilla` and suffixes archives with `.Vanilla`.
-- **Ferrite:** `-ferrite` (or `build_*_ferrite`) passes `-p:CarbonFerrite=true` (defines `FERRITE`, `net11.0`) for Rust's
-  .NET 11 server. Use `Engine.X` for qualified engine types and `#if FERRITE` where Mono and .NET differ. See `docs/FERRITE.md`.
+- **Ferrite:** `-ferrite` passes `-p:CarbonFerrite=true` (defines `FERRITE`, `net11.0`) for Rust's
+  .NET 11 server. Use `Engine.X` for qualified engine types and `#if FERRITE` where Mono and .NET differ.
+  Ferrite builds are published in their own `*_ferrite_build` releases. See `docs/FERRITE.md`.
 
 ## Architecture (3.0)
 

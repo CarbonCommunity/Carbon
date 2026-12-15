@@ -1,23 +1,29 @@
 <Project ToolsVersion="14.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
     <PropertyGroup>
+        <RustServerRootPath>$(MSBuildThisFileDirectory)</RustServerRootPath>
+        <!-- Ferrite (.NET 11) servers keep Rust's assemblies in bin, Carbon's patched copies in local/preload/patched, and compile against the .NET framework -->
+        <RustFerrite Condition="'$(RustFerrite)' == '' And Exists('$(RustServerRootPath)bin/Ferrite.Engine.dll')">true</RustFerrite>
+        <RustPatchedManagedPath Condition="'$(RustFerrite)' != 'true'">$(RustServerRootPath)carbon/developer/patched_assemblies</RustPatchedManagedPath>
+        <RustPatchedManagedPath Condition="'$(RustFerrite)' == 'true'">$(RustServerRootPath)local/preload/patched</RustPatchedManagedPath>
+        <RustServerManagedPath Condition="'$(RustFerrite)' != 'true'">$(RustServerRootPath)RustDedicated_Data/Managed</RustServerManagedPath>
+        <RustServerManagedPath Condition="'$(RustFerrite)' == 'true'">$(RustServerRootPath)bin</RustServerManagedPath>
+        <CarbonManagedPath>$(RustServerRootPath)carbon/managed</CarbonManagedPath>
+        <CarbonManagedLibPath>$(CarbonManagedPath)/lib</CarbonManagedLibPath>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(RustFerrite)' != 'true'">
         <NoStandardLibraries>true</NoStandardLibraries>
         <NoStdLib>true</NoStdLib>
         <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
         <NoCompilerStandardLib>true</NoCompilerStandardLib>
-        <RustServerRootPath>$(MSBuildThisFileDirectory)</RustServerRootPath>
-        <RustPatchedManagedPath>$(RustServerRootPath)carbon/developer/patched_assemblies</RustPatchedManagedPath>
-        <RustServerManagedPath>$(RustServerRootPath)RustDedicated_Data/Managed</RustServerManagedPath>
-        <CarbonManagedPath>$(RustServerRootPath)carbon/managed</CarbonManagedPath>
-        <CarbonManagedLibPath>$(CarbonManagedPath)/lib</CarbonManagedLibPath>
     </PropertyGroup>
     <ItemGroup Condition="Exists('$(CarbonManagedPath)/Carbon.CompilerPolyfills.Generator.dll')">
         <Analyzer Include="$(CarbonManagedPath)/Carbon.CompilerPolyfills.Generator.dll" />
     </ItemGroup>
     <ItemGroup>
-		<Reference Include="$(RustServerManagedPath)/*">
+		<Reference Include="$(RustServerManagedPath)/*.dll">
           <Private>false</Private>
         </Reference>
-        <Reference Include="$(RustPatchedManagedPath)/*">
+        <Reference Include="$(RustPatchedManagedPath)/*.dll">
           <Private>false</Private>
         </Reference>
         <Reference Include="$(CarbonManagedPath)/Carbon.Proxy.dll">
@@ -32,7 +38,7 @@
         <Reference Include="$(CarbonManagedPath)/Carbon.Startup.dll">
             <Private>false</Private>
         </Reference>
-        <Reference Include="$(CarbonManagedPath)/Carbon.UniTask.dll">
+        <Reference Include="$(CarbonManagedPath)/Carbon.UniTask.dll" Condition="Exists('$(CarbonManagedPath)/Carbon.UniTask.dll')">
             <Private>false</Private>
         </Reference>
         <Reference Include="$(CarbonManagedPath)/Carbon.Profiler.dll">

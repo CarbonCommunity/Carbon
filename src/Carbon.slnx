@@ -108,6 +108,7 @@
 		<Project Path="Carbon.Tools/Carbon.CompilerPolyfills.Generator/Carbon.CompilerPolyfills.Generator.csproj">
 			<Platform Solution="*|Ferrite" Project="Any CPU" />
 		</Project>
+		<Project Path="Carbon.Tools/Carbon.CompilerPolyfills.Shared/Carbon.CompilerPolyfills.Shared.shproj" />
 		<Project Path="Carbon.Tools/Carbon.Generator.Shared/Carbon.Generator.Shared.shproj" />
 		<Project Path="Carbon.Tools/Carbon.Publicizer.Shared/Carbon.Publicizer.Shared.shproj" />
 		<Project Path="Carbon.Tools/Carbon.Publicizer/Carbon.Publicizer.csproj">
@@ -118,12 +119,28 @@
 			<Platform Solution="*|Ferrite" Project="Any CPU" />
 			<Build Solution="*|Ferrite" Project="false" />
 		</Project>
+		<Project Path="Carbon.Tools/Carbon.Runner/Carbon.Runner.csproj">
+			<BuildType Solution="DebugUnix|*" Project="Debug" />
+			<BuildType Solution="MinimalUnix|*" Project="Release" />
+			<BuildType Solution="Minimal|*" Project="Release" />
+			<BuildType Solution="ReleaseUnix|*" Project="Release" />
+			<Platform Project="Any CPU" />
+			<Build Project="false" />
+		</Project>
 		<Project Path="Carbon.Tools/Carbon.SourceGenerators/Carbon.SourceGenerators.csproj">
 			<BuildType Solution="DebugUnix|*" Project="Debug" />
 			<BuildType Solution="MinimalUnix|*" Project="Release" />
 			<BuildType Solution="Minimal|*" Project="Release" />
 			<BuildType Solution="ReleaseUnix|*" Project="Release" />
 			<Platform Solution="*|Ferrite" Project="Any CPU" />
+		</Project>
+		<Project Path="../tools/depot/DepotDownloader/DepotDownloader.csproj">
+			<BuildType Solution="DebugUnix|*" Project="Debug" />
+			<BuildType Solution="MinimalUnix|*" Project="Release" />
+			<BuildType Solution="Minimal|*" Project="Release" />
+			<BuildType Solution="ReleaseUnix|*" Project="Release" />
+			<Platform Project="Any CPU" />
+			<Build Project="false" />
 		</Project>
 	</Folder>
 	<Project Path="Carbon/Carbon.csproj">

@@ -1,35 +1,76 @@
 # Carbon for Ferrite
 
 Ferrite is Rust's .NET 11 server (no Mono, no `UnityEngine` assemblies). Carbon builds for it as a flavor alongside the
-Unity one: `-p:CarbonFerrite=true` targets `net11.0` for any CPU, defines `FERRITE` and references `rust/ferrite/bin`.
+Unity one: `-p:CarbonFerrite=true` targets `net11.0` for any CPU, defines `FERRITE` and references
+`rust/<windows|linux>_ferrite/bin`.
 
 ## Building
 
-- `tools/build/win/update_ferrite.bat` (or `linux/update_ferrite.sh`) downloads the server's `bin/` into `rust/ferrite`
-  and publicizes it. The Steam branch is `new-engine` (public).
+- `update` (`tools/build/{win,linux}`, also part of `setup`) downloads and publicizes Rust's Unity assemblies and those of
+  the matching Ferrite branch, the latter into `rust/windows_ferrite` and `rust/linux_ferrite`. The branches follow the git branch (see
+  [Releases](#releases)), or `main`'s when it has none. `update_staging` gets `staging` and `new-engine-staging`.
+  Pass a Ferrite branch (`update new-engine`) to only get that one, or `-unity` to leave Ferrite out.
 - `tools/build/win/test_server.bat -ferrite` (the `Test Server (Ferrite, …)` launch profiles on `Carbon.Ferrite`) builds
-  Carbon for Ferrite and `RustCarbonDedicated` (NativeAOT), deploys them into a `new-engine` server under
-  `.tmp/servers/new-engine` and starts it through `RustCarbonDedicated`.
-- `build_debug_ferrite`, `build_release_ferrite`, `build_minimal_ferrite` build through `src/Carbon.Ferrite.slnf` into
-  `release/.tmp/<Config>.Ferrite` and archive as `Carbon.<OS>.<Config>.Ferrite`. `-vanilla` combines.
+  Carbon for Ferrite, deploys it into a server under `.tmp/servers/<branch>` and starts it with `RustDedicated`.
+- `build_debug`, `build_release` and `build_minimal` (also `_noarchive`) build Carbon, Carbon Vanilla and Carbon for Ferrite, the last one only
+  when the Rust files have the preloader. `build.bat Debug auto auto -ferrite` only builds Ferrite.
+- Ferrite builds through `src/Carbon.Ferrite.slnf` into
+  `release/.tmp/<Config>.Ferrite` and archives as `Carbon.<OS>.<Config>.Ferrite`. `-vanilla` combines.
 - Shared code uses `Engine.X` for a qualified engine type (`UnityEngine` or `Ferrite`, `src/.msbuild/EngineGlobalUsings.cs`)
   and `#if FERRITE` where the runtimes differ.
 
+## Releases
+
+Carbon for Ferrite is published in its own release, next to the Unity one. Both come from the same workflow run, commit and
+version, and their notes link to each other. The Ferrite branch follows the Rust branch the Unity build uses
+(`common-build.yml`); Rust's `aux` branches have no counterpart and skip Ferrite.
+
+| Carbon branch | Rust branch | Unity release | Ferrite branch | Ferrite release |
+| --- | --- | --- | --- | --- |
+| `rust_beta/staging` | `staging` | `rustbeta_staging_build` | `new-engine-staging` | `rustbeta_staging_ferrite_build` |
+| `rust_beta/release` | `release` | `rustbeta_release_build` | `new-engine-release` | `rustbeta_release_ferrite_build` |
+| `production` | `release` | `production_build` | `new-engine-release` | `production_ferrite_build` |
+| `main` | `release` | `edge_build` | `new-engine-release` | `edge_ferrite_build` |
+| `experimental` | selected | `experimental_build` | follows the Rust branch | `experimental_ferrite_build` |
+
+`production` is built from `release` right before Rust moves it to `public`, whose Ferrite branch is `new-engine`.
+
+- Carbon starts from Ferrite's preloader (`Ferrite.Mods.Preload.dll`). While a Ferrite branch ships without it, `common-build.yml`
+  and `hook-build.yml` skip Ferrite with a warning; they check on every run, so it's built again once the branch has it.
+  `hook-build.yml` does the same while the branch's `.opj` file isn't published.
+- Ferrite builds self-update from their own tag, which `https://api.carbonmod.gg/releases` has to list.
+- `hook-build.yml` picks the Ferrite branch the same way, and needs `https://api.carbonmod.gg/oxide/<ferrite branch>.opj`.
+
 ## Install and boot
 
-The archive holds `carbon/` and `RustCarbonDedicated(.exe)`. Start the server with `RustCarbonDedicated` for Carbon,
-or with `RustDedicated` for vanilla, from the same install, with the same arguments. Carbon never writes to the server's
-files outside `carbon/`.
+The archive holds `carbon/` and `preload/Carbon.Ferrite.dll`. Extract it into the server's root and start the server with
+`RustDedicated` as usual. Carbon never writes to the server's own files: only to `carbon/` and its `preload/Carbon.Ferrite.dll`, and Ferrite keeps what it patches in
+`local/`.
 
-`RustCarbonDedicated` first runs `carbon/managed/Carbon.Ferrite.dll` in a process of its own: it self-updates Carbon and
-writes what Carbon.Startup patches in memory under Doorstop (publicizing, the `Init_Tier0` call, package fields,
-modifiers) to `carbon/ferrite/patched`. It then hosts the server's runtime in-process, as `RustDedicated` does. The
-server's trusted platform assemblies point to the patched copies, and `Carbon.Ferrite.dll` runs as a startup hook. Carbon
-starts on the first launch. `-carbon.disable` starts the server vanilla. See [FERRITE-LAUNCHER.md](FERRITE-LAUNCHER.md)
-for the design.
+Ferrite calls each [preloader](https://github.com/Facepunch/Ferrite/blob/master/docs/mods/preload.md) in `preload/` first
+thing in `Main`, before any of Rust's assemblies load: Ferrite's equivalent of Doorstop on Unity.
 
-To remove Carbon, delete `carbon/` and `RustCarbonDedicated(.exe)`. Installs from before the launcher are migrated
-automatically: Rust's files are restored and `HarmonyMods/Carbon.Ferrite.dll` is removed.
+1. `preload/Carbon.Ferrite.dll` (`[assembly: Ferrite.Mods.Preloader]`) installs a resolver for `carbon/managed` and calls
+   `Doorstop.Entrypoint.Start` in `Carbon.Preloader`, which self-updates and starts `Carbon.Startup`, as on Unity. It's kept
+   small. The self-updater replaces `carbon/managed`, `carbon/native` and this file. Files in use are renamed to
+   `*.update-old` and removed on the next start.
+2. `Carbon.Startup` (`FerritePreload`) runs the file tasks and registers its patches with `PreloadContext.PatchAssembly`:
+   the publicizer, the `Bootstrap.Init_Tier0` → `Carbon.Bootstrap.Initialize` call, package fields and modifiers for the
+   assemblies in `PublicizedAssemblies`, and the raised overrides for the assemblies that override a publicized member.
+   The cache key covers what Ferrite can't see: `Carbon.Startup`, `Carbon.Bootstrap`, the publicizer config, package
+   fields and modifiers.
+3. Ferrite applies the patches, keeps the results in `local/preload/patched/<name>.<key>.dll` (reused while nothing
+   changed) and loads them. Carbon starts from the patched `Bootstrap.Init_Tier0`, on the first launch.
+
+`Defines.GetRustAssemblyFile` and `GetRustPatchedFile` give plugin compilation and the extension and module resolvers
+Ferrite's patched copies before `bin`.
+
+- `-carbon.disable` (or Ferrite's `--no-preload`) starts the server without Carbon.
+- If Carbon fails while preloading, the server stops with exit code 70 rather than run half-patched.
+- To remove Carbon, delete `carbon/` and `preload/Carbon.Ferrite.dll`. You don't need to verify the game files.
+- Installs from older Carbons are cleaned up on the first start: the in-place install is restored from
+  `carbon/ferrite/original`, and `HarmonyMods/Carbon.Ferrite.dll`, `RustCarbonDedicated(.exe)` and `carbon/ferrite` are
+  removed.
 
 ## Plugins and extensions
 
@@ -73,3 +114,6 @@ samples are skipped. `--trust-old-baseline` re-anchors from the old build even w
 code a Simple base hook generates need the base hook's emitted instruction count, which the checker can't know; place
 those by hand. Generate with `--managed <ferrite bin> --output src/Carbon.Hooks/Carbon.Hooks.Oxide/src-ferrite` (Unity's generated hooks stay in `src`), build with
 `HOOKGEN`, and install every hook on a running server (`ferrite-cli --csharp`) to have .NET validate them.
+
+A build made with `PINNED_HOOKS` as well (`build.cs Debug "HOOKGEN%3BPINNED_HOOKS" <tag> -ferrite`) never downloads hooks: it
+always loads the ones it shipped with, whatever `SelfUpdating.HookUpdates` says.

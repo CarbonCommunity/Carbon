@@ -5,13 +5,12 @@ setlocal EnableDelayedExpansion
 :: and starts it on QAIsland. The server is downloaded with DepotDownloader on first run.
 ::
 :: Usage: test_server.bat [-ferrite] [-nobuild] [-hooks] [-update] [-branch <steam branch>] [-level <server.level>]
-::   -ferrite  Carbon for Ferrite on Rust's .NET 11 server (Steam branch new-engine)
+::   -ferrite  Carbon for Ferrite on Rust's .NET 11 server
 ::   -nobuild  skip the Carbon build, deploy what's already in release\.tmp\Debug
 ::   -hooks    regenerate Carbon.Hooks.Oxide from the local OPJ and build it (HOOKGEN)
 ::             instead of downloading the published protocol hooks
 ::   -update   re-download / validate the Rust server before starting
-::   -branch   Steam branch (default: new-engine with -ferrite, else derived from the git branch,
-::             rust_beta/<x> -> <x>, else staging)
+::   -branch   Steam branch (default: the one matching the git branch, else main's)
 ::   -level    server.level (default: QAIsland)
 
 :: shift (argument parsing below) also shifts %0, so take the script folder first
@@ -37,11 +36,14 @@ shift
 goto args
 :args_done
 
-if not defined BRANCH if "%FERRITE%"=="1" set "BRANCH=new-engine"
+set "BRANCH_ARGS="
+if "%FERRITE%"=="1" set "BRANCH_ARGS=-ferrite"
 if not defined BRANCH (
-	set "BRANCH=staging"
-	for /f "delims=" %%B in ('git -C "%ROOT%" rev-parse --abbrev-ref HEAD 2^>NUL') do set "GITBRANCH=%%B"
-	if /i "!GITBRANCH:~0,10!"=="rust_beta/" set "BRANCH=!GITBRANCH:~10!"
+	for /f "tokens=1,2 delims==" %%A in ('call "%SCRIPTS%_runner.bat" tools/build/runners/branch.cs %BRANCH_ARGS%') do if "%%A"=="rust-branch" set "BRANCH=%%B"
+)
+if not defined BRANCH (
+	echo ** Could not resolve the Steam branch, pass one with -branch
+	exit /b 1
 )
 
 set "SERVER=%ROOT%\.tmp\servers\%BRANCH%"
@@ -52,8 +54,7 @@ set "EXE=RustDedicated.exe"
 if "%FERRITE%"=="1" (
 	set "RELEASE=%ROOT%\release\.tmp\Debug.Ferrite"
 	set "FLAVOR=-ferrite"
-	set "CARBON_DLL=RustCarbonDedicated.exe"
-	set "EXE=RustCarbonDedicated.exe"
+	set "CARBON_DLL=preload\Carbon.Ferrite.dll"
 )
 
 echo ---------------------------------------------------------------------------
@@ -83,17 +84,17 @@ if "%BUILD%"=="1" (
 		if "%FERRITE%"=="1" (
 			set "OXIDE_SRC=!OXIDE_SRC!-ferrite"
 			set "OPJ=Rust.Ferrite.opj"
-			set "MANAGED=%ROOT%\rust\ferrite\bin"
+			set "MANAGED=%ROOT%\rust\windows_ferrite\bin"
 		)
 		del /q "!OXIDE_SRC!\*.cs" 2>NUL
 		dotnet run --project "!GEN!\src" -- --input "!GEN!\.rust\!OPJ!" ^
 			--managed "!MANAGED!" --output "!OXIDE_SRC!" || exit /b 1
 
 		echo ** Building Carbon [Debug, HOOKGEN] %FLAVOR%
-		call "%SCRIPTS%build.bat" Debug HOOKGEN edge_build -noarchive %FLAVOR% || exit /b 1
+		call "%SCRIPTS%build.bat" Debug HOOKGEN auto -noarchive %FLAVOR% || exit /b 1
 	) else (
 		echo ** Building Carbon [Debug] %FLAVOR%
-		call "%SCRIPTS%build_debug_noarchive.bat" %FLAVOR% || exit /b 1
+		call "%SCRIPTS%build.bat" Debug auto auto -noarchive %FLAVOR% || exit /b 1
 	)
 )
 

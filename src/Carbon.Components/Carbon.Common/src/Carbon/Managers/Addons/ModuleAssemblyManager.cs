@@ -28,9 +28,6 @@ public class ModuleAssemblyManager : AddonManager
 		Defines.GetExtensionsFolder(),
 		Defines.GetManagedFolder(),
 		Defines.GetLibFolder(),
-#if FERRITE
-		Defines.GetRustPatchedFolder(),
-#endif
 		Defines.GetRustManagedFolder()
 	};
 
@@ -54,6 +51,14 @@ public class ModuleAssemblyManager : AddonManager
 			{
 				return assembly;
 			}
+
+#if FERRITE
+			if (Defines.GetRustPatchedFile(name.Name) is { } patched)
+			{
+				Cache.Add(name.Name, assembly = AssemblyDefinition.ReadAssembly(patched, ReadingParameters));
+				return assembly;
+			}
+#endif
 
 			var found = false;
 			foreach(var directory in _references)

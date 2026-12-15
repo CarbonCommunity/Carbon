@@ -29,23 +29,39 @@ public static class SelfUpdater
 	private static string BuildTag;
 	private static Version LocalCarbonProtocol;
 	private static Version LocalRustProtocol;
+	/// <summary>Ferrite builds are published in their own releases, next to the Unity ones.</summary>
+	private const string TagSuffix =
+#if FERRITE
+		"_ferrite";
+#else
+		"";
+#endif
 	private static readonly string[] Files =
 	[
 		"carbon/managed",
-		"carbon/native"
+		"carbon/native",
+#if FERRITE
+		PreloadFile
+#endif
 	];
+#if FERRITE
+	private const string PreloadFile = "preload/Carbon.Ferrite.dll";
+#endif
+	private const string PendingSuffix = ".update-new";
+	private const string ReplacedSuffix = ".update-old";
 	// Release tag the build was published under, falls back to the channel's default tag (i.e. local builds)
-	private static string Tag => BuildTag ?? Release switch
+	private static string Tag => BuildTag ?? DefaultTag;
+	private static string DefaultTag => Release switch
 	{
-		ReleaseType.Edge => "edge_build",
-		ReleaseType.Experimental => "experimental_build",
-		ReleaseType.RustRelease => "rustbeta_release_build",
-		ReleaseType.RustStaging => "rustbeta_staging_build",
-		ReleaseType.RustAux01 => "rustbeta_aux01_build",
-		ReleaseType.RustAux02 => "rustbeta_aux02_build",
-		ReleaseType.RustAux03 => "rustbeta_aux03_build",
-		ReleaseType.RustAux04 => "rustbeta_aux04_build",
-		ReleaseType.Production => "production_build",
+		ReleaseType.Edge => $"edge{TagSuffix}_build",
+		ReleaseType.Experimental => $"experimental{TagSuffix}_build",
+		ReleaseType.RustRelease => $"rustbeta_release{TagSuffix}_build",
+		ReleaseType.RustStaging => $"rustbeta_staging{TagSuffix}_build",
+		ReleaseType.RustAux01 => $"rustbeta_aux01{TagSuffix}_build",
+		ReleaseType.RustAux02 => $"rustbeta_aux02{TagSuffix}_build",
+		ReleaseType.RustAux03 => $"rustbeta_aux03{TagSuffix}_build",
+		ReleaseType.RustAux04 => $"rustbeta_aux04{TagSuffix}_build",
+		ReleaseType.Production => $"production{TagSuffix}_build",
 		_ => throw new ArgumentOutOfRangeException()
 	};
 	private static string File => Platform switch
@@ -61,6 +77,8 @@ public static class SelfUpdater
 
 	internal static void Init()
 	{
+		CleanupReplacedFiles();
+
 		Platform = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) switch
 		{
 			true => OsType.Windows,
@@ -139,6 +157,7 @@ public static class SelfUpdater
 
 		if (version == null || string.IsNullOrEmpty(version.Version))
 		{
+			Logger.Log($" No published Carbon version found for tag '{Tag}', skipping self-update.");
 			return;
 		}
 
@@ -186,12 +205,10 @@ public static class SelfUpdater
 		try
 		{
 			var patchPath = Path.Combine(Defines.GetTempFolder(), "patch.zip");
-			var carbonRoot = Defines.GetRootFolder();
 
 			Console.Write(" Updating Carbon... ");
 
 #if UNIX
-
 			var archive = new TarGzReader(patchPath);
 			foreach (var entry in archive.Entries)
 			{
@@ -200,33 +217,12 @@ public static class SelfUpdater
 					continue;
 				}
 
-				var relativeFilePath = entry.Name.Replace("carbon/", string.Empty).Replace("carbon\\", string.Empty);
-				var destination = Path.Combine(carbonRoot, relativeFilePath);
-				var destDir = Path.GetDirectoryName(destination);
-				if (!string.IsNullOrEmpty(destDir))
+				if (UpdateFile(entry.Name, entry.Size, entry.Open))
 				{
-					Directory.CreateDirectory(destDir);
+					count++;
 				}
-
-				try
-				{
-					using (var fileStream = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
-					using (var entryStream = entry.Open())
-					{
-						entryStream.CopyTo(fileStream);
-					}
-					Console.Write($"{Environment.NewLine} - {relativeFilePath} ({entry.Size.Format().ToUpper()})");
-				}
-				catch
-				{
-					Console.Write($"{Environment.NewLine} File used by another process, skipping '{relativeFilePath}' ({entry.Size.Format().ToUpper()})");
-				}
-
-				count++;
 			}
-
 #else
-
 			using var archive = ZipFile.OpenRead(patchPath);
 			foreach (var entry in archive.Entries)
 			{
@@ -235,31 +231,11 @@ public static class SelfUpdater
 					continue;
 				}
 
-				var relativeFilePath = entry.FullName.Replace("carbon/", string.Empty).Replace("carbon\\", string.Empty);
-				var destination = Path.Combine(carbonRoot, relativeFilePath);
-				var destDir = Path.GetDirectoryName(destination);
-				if (!string.IsNullOrEmpty(destDir))
+				if (UpdateFile(entry.FullName, entry.Length, entry.Open))
 				{
-					Directory.CreateDirectory(destDir);
+					count++;
 				}
-
-				try
-				{
-					using (var fileStream = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
-					using (var entryStream = entry.Open())
-					{
-						entryStream.CopyTo(fileStream);
-					}
-					Console.Write($"{Environment.NewLine} - {relativeFilePath} ({entry.Length.Format().ToUpper()})");
-				}
-				catch
-				{
-					Console.Write($"{Environment.NewLine} File used by another process, skipping '{relativeFilePath}' ({entry.Length.Format().ToUpper()})");
-				}
-
-				count++;
 			}
-
 #endif
 
 			Console.WriteLine(string.Empty);
@@ -276,6 +252,102 @@ public static class SelfUpdater
 		else
 		{
 			Logger.Log($" Carbon {Target} finished self-updating {count:n0} files. You're now running the latest {Release} build.");
+		}
+	}
+
+	private static bool UpdateFile(string entryName, long size, Func<Stream> open)
+	{
+		var relativeFilePath = entryName.Replace("carbon/", string.Empty).Replace("carbon\\", string.Empty);
+		var root = Defines.GetRootFolder();
+#if FERRITE
+		if (entryName.Contains(PreloadFile))
+		{
+			relativeFilePath = PreloadFile;
+			root = Defines.GetRustRootFolder();
+		}
+#endif
+
+		try
+		{
+			using var stream = open();
+			ReplaceFile(Path.Combine(root, relativeFilePath), stream);
+			Console.Write($"{Environment.NewLine} - {relativeFilePath} ({size.Format().ToUpper()})");
+			return true;
+		}
+		catch (Exception ex)
+		{
+			Console.Write($"{Environment.NewLine} Failed updating '{relativeFilePath}', skipping ({ex.Message})");
+			return false;
+		}
+	}
+
+	/// <summary>Swaps the file out instead of writing into it, since assemblies that are in use can be renamed but not overwritten.</summary>
+	internal static void ReplaceFile(string destination, Stream content)
+	{
+		var pending = destination + PendingSuffix;
+		var replaced = destination + ReplacedSuffix;
+
+		Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+
+		using (var fileStream = new FileStream(pending, FileMode.Create, FileAccess.Write, FileShare.None))
+		{
+			content.CopyTo(fileStream);
+		}
+
+		if (!System.IO.File.Exists(destination))
+		{
+			System.IO.File.Move(pending, destination);
+			return;
+		}
+
+		System.IO.File.Delete(replaced);
+		System.IO.File.Move(destination, replaced);
+
+		try
+		{
+			System.IO.File.Move(pending, destination);
+		}
+		catch
+		{
+			System.IO.File.Move(replaced, destination);
+			throw;
+		}
+
+		TryDelete(replaced);
+	}
+
+	/// <summary>Removes what the previous update had to leave behind because it was in use.</summary>
+	private static void CleanupReplacedFiles()
+	{
+		string[] folders =
+		[
+			Path.Combine(Defines.GetRootFolder(), "managed"),
+			Path.Combine(Defines.GetRootFolder(), "native"),
+#if FERRITE
+			Path.Combine(Defines.GetRustRootFolder(), "preload")
+#endif
+		];
+
+		foreach (var folder in folders.Where(Directory.Exists))
+		{
+			foreach (var file in Directory.GetFiles(folder, "*.update-*", SearchOption.AllDirectories))
+			{
+				if (file.EndsWith(PendingSuffix) || file.EndsWith(ReplacedSuffix))
+				{
+					TryDelete(file);
+				}
+			}
+		}
+	}
+
+	private static void TryDelete(string file)
+	{
+		try
+		{
+			System.IO.File.Delete(file);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
 		}
 	}
 

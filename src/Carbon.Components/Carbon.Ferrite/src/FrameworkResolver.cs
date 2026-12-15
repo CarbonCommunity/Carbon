@@ -6,7 +6,7 @@ using System.Reflection;
 
 namespace Carbon.Loader;
 
-// Carbon's assemblies aren't on the trusted platform assemblies: resolves them from carbon/managed
+// The server doesn't know carbon/managed: resolves Carbon's assemblies from it
 public static class FrameworkResolver
 {
 	private static readonly object Lock = new();
@@ -15,8 +15,7 @@ public static class FrameworkResolver
 	private static readonly HashSet<string> Resolving = new(StringComparer.OrdinalIgnoreCase);
 	private static bool _installed;
 
-	// serverFolder: the server's bin, for the prepare process, where it isn't on the trusted platform assemblies
-	public static void Install(string managedFolder, string serverFolder = null)
+	public static void Install(string managedFolder)
 	{
 		lock (Lock)
 		{
@@ -26,14 +25,6 @@ public static class FrameworkResolver
 			}
 
 			_installed = true;
-
-			if (serverFolder != null && Directory.Exists(serverFolder))
-			{
-				foreach (var file in Directory.EnumerateFiles(serverFolder, "*.dll"))
-				{
-					Files.TryAdd(Path.GetFileNameWithoutExtension(file), file);
-				}
-			}
 
 			string[] folders =
 			[

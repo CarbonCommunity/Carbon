@@ -45,3 +45,4 @@ src/Carbon.Components/Carbon.Common/src/Carbon/Build.cs
 .gitdate
 .giturl
 .rndasm
+src/Carbon.Hooks/Carbon.Hooks.Generator/.rust/*.opj

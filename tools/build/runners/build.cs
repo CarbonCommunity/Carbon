@@ -1,4 +1,4 @@
-var target = GetArg(1, "Debug");
+﻿var target = GetArg(1, "Debug");
 var defines = GetArg(2);
 var tag = GetArg(3, "edge_build");
 var version = GetVariable("VERSION");
@@ -9,9 +9,32 @@ var noArchive = HasArg("-noarchive");
 // "Carbon Vanilla": leaves out the Oxide compatibility package and generated Oxide hooks
 var vanilla = HasArg("-vanilla");
 var ferrite = HasArg("-ferrite");
+
+// "auto" uses the release channel of the git branch
+if (defines == "auto")
+{
+	defines = Carbon.Runner.RustBranches.Define;
+}
+if (tag == "auto")
+{
+	tag = ferrite ? Carbon.Runner.RustBranches.FerriteTag : Carbon.Runner.RustBranches.Tag;
+}
+
 var flavor = (ferrite ? ".Ferrite" : string.Empty) + (vanilla ? ".Vanilla" : string.Empty);
 var solution = ferrite ? PathEnquotes(Home, "src", "Carbon.Ferrite.slnf") : PathEnquotes(Home, "src");
 var output = target + flavor;
+
+if (ferrite && !Files.Exists(Path(Home, "rust", isUnix ? "linux_ferrite" : "windows_ferrite", "bin", "Ferrite.Mods.Preload.dll")))
+{
+	if (HasArg("-optional"))
+	{
+		Warn("Skipping Carbon for Ferrite: its Rust files are missing or have no preloader (Ferrite.Mods.Preload.dll)");
+		Exit(0);
+	}
+
+	Error("The Rust files for Ferrite are missing or have no preloader (Ferrite.Mods.Preload.dll), which Carbon starts from. Run update for a Rust branch that has it");
+	Environment.Exit(1);
+}
 
 var noClean = !HasArg("-clean");
 var noRestore = HasArg("-norestore");
@@ -80,26 +103,13 @@ Directories.Delete(Path(Home, "release", ".tmp", output, "profiler"));
 
 if (ferrite)
 {
-	// NativeAOT can't cross-compile between OSes: published here on the target's OS, by CI's launcher job otherwise
-	var launcher = isUnix ? "RustCarbonDedicated" : "RustCarbonDedicated.exe";
-	var launcherRid = isUnix ? "linux-x64" : "win-x64";
-	var launcherProject = Path(Home, "src", "Carbon.Launcher", "Carbon.Launcher.csproj");
-	var launcherBuild = Path(Home, "src", "Carbon.Launcher", "bin", "Release", "net11.0", launcherRid, "publish", launcher);
-
-	if (string.IsNullOrEmpty(GetVariable("CARBON_LAUNCHER_PREBUILT")) && isUnix == !OperatingSystem.IsWindows())
-	{
-		DotNet.Run("publish", launcherProject, "--runtime", launcherRid, "--configuration", "Release", "--verbosity", buildVerbosity);
-	}
-
 	Directories.Delete(Path(Home, "release", ".tmp", output, "HarmonyMods"));
 
-	if (!Files.Exists(launcherBuild))
+	if (!Files.Exists(Path(Home, "release", ".tmp", output, "preload", "Carbon.Ferrite.dll")))
 	{
-		Error($"No {launcher} at '{launcherBuild}': publish src/Carbon.Launcher for {launcherRid} on {(isUnix ? "Linux" : "Windows")}");
+		Error("No preload/Carbon.Ferrite.dll in the Ferrite build");
 		Environment.Exit(1);
 	}
-
-	Files.Copy(launcherBuild, Path(Home, "release", ".tmp", output, launcher));
 
 	var archive = Path(Home, "release", $"Carbon.{tos}.{finalTarget}{flavor}.{(isUnix ? "tar.gz" : "zip")}");
 	if (!noArchive)
