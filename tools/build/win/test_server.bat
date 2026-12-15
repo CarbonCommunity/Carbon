@@ -79,15 +79,15 @@ if "%BUILD%"=="1" (
 		echo ** Generating Oxide hooks from the local OPJ
 		set "GEN=%ROOT%\src\Carbon.Hooks\Carbon.Hooks.Generator"
 		set "OXIDE_SRC=%ROOT%\src\Carbon.Hooks\Carbon.Hooks.Oxide\src"
-		set "OPJ=Rust.opj"
 		set "MANAGED=%ROOT%\rust\windows\RustDedicated_Data\Managed"
+		set "PORT_ARGS="
 		if "%FERRITE%"=="1" (
 			set "OXIDE_SRC=!OXIDE_SRC!-ferrite"
-			set "OPJ=Rust.Ferrite.opj"
+			set PORT_ARGS=--port-from "!MANAGED!"
 			set "MANAGED=%ROOT%\rust\windows_ferrite\bin"
 		)
 		del /q "!OXIDE_SRC!\*.cs" 2>NUL
-		dotnet run --project "!GEN!\src" -- --input "!GEN!\.rust\!OPJ!" ^
+		dotnet run --project "!GEN!\src" -- --input "!GEN!\.rust\Rust.opj" !PORT_ARGS! ^
 			--managed "!MANAGED!" --output "!OXIDE_SRC!" || exit /b 1
 
 		echo ** Building Carbon [Debug, HOOKGEN] %FLAVOR%

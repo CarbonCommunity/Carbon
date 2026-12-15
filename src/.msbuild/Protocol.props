@@ -2,10 +2,5 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 	<PropertyGroup>
 		<CarbonProtocol>2027.01.07.0</CarbonProtocol>
-		<CarbonFerriteProtocol>2027.01.07.1</CarbonFerriteProtocol>
-	</PropertyGroup>
-
-	<PropertyGroup Condition="'$(CarbonFerrite)' == 'true'">
-		<CarbonProtocol>$(CarbonFerriteProtocol)</CarbonProtocol>
 	</PropertyGroup>
 </Project>

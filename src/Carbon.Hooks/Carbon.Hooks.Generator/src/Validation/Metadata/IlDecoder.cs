@@ -23,6 +23,12 @@ internal sealed class IlInstruction
 	/// <summary>Position-independent comparison key ("opcode:operand").</summary>
 	public string AlignmentKey { get; set; } = string.Empty;
 
+	/// <summary><see cref="AlignmentKey" /> without the local slot, so renumbered locals still compare equal.</summary>
+	public string LocalAgnosticKey { get; set; } = string.Empty;
+
+	/// <summary>Local slot read or written by the instruction, -1 when it doesn't touch a local.</summary>
+	public int Local { get; set; } = -1;
+
 	/// <summary>True when the opcode is a branch (including unresolved targets).</summary>
 	public bool IsBranch { get; set; }
 
@@ -231,6 +237,8 @@ internal static class IlDecoder
 		{
 			var instruction = instructions[i];
 			instruction.AlignmentKey = BuildAlignmentKey(instruction);
+			instruction.Local = ReadLocal(instruction);
+			instruction.LocalAgnosticKey = instruction.Local < 0 ? instruction.AlignmentKey : instruction.Name.Split('.')[0];
 		}
 
 		return [.. instructions];
@@ -242,6 +250,17 @@ internal static class IlDecoder
 		return name.StartsWith("ldloc", StringComparison.Ordinal) || name.StartsWith("stloc", StringComparison.Ordinal)
 			? "V_" + index.ToString(CultureInfo.InvariantCulture)
 			: method.RenderArgumentOperand(index);
+	}
+
+	private static int ReadLocal(IlInstruction instruction)
+	{
+		if (!instruction.Name.StartsWith("ldloc", StringComparison.Ordinal) && !instruction.Name.StartsWith("stloc", StringComparison.Ordinal))
+		{
+			return -1;
+		}
+
+		var slot = instruction.Operand?["V_".Length..] ?? instruction.Name.Split('.')[^1];
+		return int.TryParse(slot, NumberStyles.None, CultureInfo.InvariantCulture, out var local) ? local : -1;
 	}
 
 	private static string BuildAlignmentKey(IlInstruction instruction)

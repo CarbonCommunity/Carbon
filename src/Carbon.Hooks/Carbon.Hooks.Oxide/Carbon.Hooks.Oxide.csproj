@@ -10,7 +10,7 @@
 
 	<Import Project="$(SolutionDir)\.msbuild\AssemblyName.props" />
 
-	<!-- Generated hooks: src from Rust.opj (Unity), src-ferrite from Rust.Ferrite.opj -->
+	<!-- Generated hooks: both from Rust.opj, src for Unity and src-ferrite fitted to Ferrite -->
 	<ItemGroup Condition="'$(CarbonFerrite)' == 'true'">
 		<Compile Remove="src\**" />
 	</ItemGroup>

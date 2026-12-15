@@ -29,8 +29,6 @@ on:
     secrets:
       VERSIONS_TOKEN:
         required: false
-      NUGET_API:
-        required: false
 
 jobs:
   configure:
@@ -530,11 +528,21 @@ jobs:
           # Minimal is always built
           build Minimal
 
-      - name: Carbon Nuget Publish (Cond)
+      - name: Carbon Nuget Pack (Cond)
         if: needs.configure.outputs.run_nuget == 'true' && matrix.group == 'Windows' && github.event_name != 'pull_request'
         shell: bash
-        run: |
-          dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/nuget.cs ${{ secrets.NUGET_API }} ${{ steps.step1.outputs.version }}
+        working-directory: src
+        env:
+          VERSION: ${{ steps.step1.outputs.version }}
+        run: dotnet pack -o .nugets -c Release "-p:PackageVersion=$VERSION" --no-build
+
+      - name: Artifact Nuget (Cond)
+        if: needs.configure.outputs.run_nuget == 'true' && matrix.group == 'Windows' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget
+          path: src/.nugets/Carbon.Community.*.nupkg
+          if-no-files-found: error
 
       - name: Register Version Tag (Cond)
         if: needs.configure.outputs.create_git_tag == 'true' && matrix.group == 'Linux' && github.event_name != 'pull_request'

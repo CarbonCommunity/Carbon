@@ -64,7 +64,7 @@ jobs:
               "$GITHUB_SERVER_URL/$TAG_REPO/releases/tag/$LINKED_RELEASE" >> release_body.md
           fi
 
-          PREV_SHA=$(gh api "repos/$TAG_REPO/commits/$TAG" --jq .sha 2>/dev/null || true)
+          PREV_SHA=$(gh api "repos/$TAG_REPO/commits/$TAG" --jq .sha 2>/dev/null) || PREV_SHA=""
 
           if [ -z "$PREV_SHA" ]; then
             echo "No previous '$TAG' release found, skipping changeset"

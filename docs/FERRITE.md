@@ -37,9 +37,9 @@ version, and their notes link to each other. The Ferrite branch follows the Rust
 
 - Carbon starts from Ferrite's preloader (`Ferrite.Mods.Preload.dll`). While a Ferrite branch ships without it, `common-build.yml`
   and `hook-build.yml` skip Ferrite with a warning; they check on every run, so it's built again once the branch has it.
-  `hook-build.yml` does the same while the branch's `.opj` file isn't published.
 - Ferrite builds self-update from their own tag, which `https://api.carbonmod.gg/releases` has to list.
-- `hook-build.yml` picks the Ferrite branch the same way, and needs `https://api.carbonmod.gg/oxide/<ferrite branch>.opj`.
+- `hook-build.yml` picks the Ferrite branch the same way. One run builds Unity's and Ferrite's hooks from the same
+  `.opj` file, under the same protocol.
 
 ## Install and boot
 
@@ -102,18 +102,23 @@ managed canvas (`Graphics.Canvas.cs`) on every platform.
 
 ## Oxide hooks
 
-`src/Carbon.Hooks/Carbon.Hooks.Generator/.rust/Rust.Ferrite.opj` is the Oxide project fitted to Ferrite's build. After a
-Rust update, check it against the new `bin/` with the previous build as the map:
+Unity and Ferrite share one list of hooks (`src/Carbon.Hooks/Carbon.Hooks.Generator/.rust/Rust.opj`, made for Unity) and one
+protocol. They're still two DLLs, as Ferrite's engine types are named differently. `build_ferrite.bat` generates Ferrite's
+by fitting the list to its build:
 
 ```
-Carbon.Hooks.Generator --input Rust.Ferrite.opj --managed <ferrite bin> --old-managed <previous bin> --check
+Carbon.Hooks.Generator --input Rust.opj --port-from <unity managed> --managed <ferrite bin> --output <Carbon.Hooks.Oxide>/src-ferrite
 ```
 
-`--old-managed` may be a Unity build: engine names and compiler-generated names compare equal, and Ferrite's profiler
-samples are skipped. `--trust-old-baseline` re-anchors from the old build even where its hash is stale. Hooks placed in
-code a Simple base hook generates need the base hook's emitted instruction count, which the checker can't know; place
-those by hand. Generate with `--managed <ferrite bin> --output src/Carbon.Hooks/Carbon.Hooks.Oxide/src-ferrite` (Unity's generated hooks stay in `src`), build with
-`HOOKGEN`, and install every hook on a running server (`ferrite-cli --csharp`) to have .NET validate them.
+`--port-from` has to be the Unity build the list is made for. Positions, jump targets, renumbered locals and engine type
+names are followed into Ferrite's build; hooks stacked on another hook move with it. A hook that can't be placed with
+confidence is left out with a warning instead of being patched into the wrong spot. To look at it without generating:
+
+```
+Carbon.Hooks.Generator --input Rust.opj --old-managed <unity managed> --managed <ferrite bin> --trust-old-baseline --check
+```
+
+To have .NET validate the hooks, build with `HOOKGEN` and install every hook on a running server (`ferrite-cli --csharp`).
 
 A build made with `PINNED_HOOKS` as well (`build.cs Debug "HOOKGEN%3BPINNED_HOOKS" <tag> -ferrite`) never downloads hooks: it
 always loads the ones it shipped with, whatever `SelfUpdating.HookUpdates` says.

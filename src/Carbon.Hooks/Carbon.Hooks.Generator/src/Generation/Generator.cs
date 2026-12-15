@@ -86,6 +86,26 @@ internal sealed partial class Generator(GeneratorOptions options)
 		return new HookGenerationReport(successfulResults, failedResults);
 	}
 
+	/// <summary>
+	///     How many instructions a Simple hook's generated transpiler puts in front of its injection
+	///     point, or -1 when it can't be told from the generated source.
+	/// </summary>
+	public int CountInsertedInstructions(HookDef hookDef)
+	{
+		const string insertedLine = "yield return new CodeInstruction(";
+		const string originalLine = "yield return instruction;";
+
+		var source = GenerateHookSafely(new HookWorkItem(null!, hookDef.Type, hookDef.Hook, 0)).Source;
+		var start = source.IndexOf("continue;", StringComparison.Ordinal);
+		var end = start < 0 ? -1 : source.IndexOf(originalLine, start, StringComparison.Ordinal);
+		if (end < 0 || source.Contains("original.InsertRange(", StringComparison.Ordinal))
+		{
+			return -1;
+		}
+
+		return source[start..end].Split(insertedLine).Length - 1;
+	}
+
 	private HookGenerationResult GenerateHookSafely(HookWorkItem workItem)
 	{
 		try
