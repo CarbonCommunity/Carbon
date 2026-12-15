@@ -531,15 +531,17 @@ jobs:
       - name: Carbon Nuget Pack (Cond)
         if: needs.configure.outputs.run_nuget == 'true' && matrix.group == 'Windows' && github.event_name != 'pull_request'
         shell: bash
-        run: |
-          dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/nuget.cs ${{ steps.step1.outputs.version }}
+        working-directory: src
+        env:
+          VERSION: ${{ steps.step1.outputs.version }}
+        run: dotnet pack -o .nugets -c Release "-p:PackageVersion=$VERSION" --no-build
 
       - name: Artifact Nuget (Cond)
         if: needs.configure.outputs.run_nuget == 'true' && matrix.group == 'Windows' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: nuget
-          path: src/.nugets/*.nupkg
+          path: src/.nugets/Carbon.Community.*.nupkg
           if-no-files-found: error
 
       - name: Register Version Tag (Cond)
