@@ -10,12 +10,6 @@ on:
         default: '2027.MM.DD.0'
         type: string
 
-      ferrite_protocol:
-        description: 'Carbon Ferrite Protocol (CarbonFerriteProtocol, empty uses the Carbon Protocol)'
-        required: false
-        default: ''
-        type: string
-
       carbon_branch:
         description: 'Carbon Branch'
         required: true
@@ -79,13 +73,11 @@ on:
 env:
   DISCORD_HOOK_WH: ${{ secrets.DISCORD_HOOK_WH }}
   PROTOCOL: ${{ inputs.protocol }}
-  FERRITE_PROTOCOL: ${{ inputs.ferrite_protocol || inputs.protocol }}
   RUST_BRANCH: ${{ inputs.rust_branch }}
   DEBUG_BUILD: ${{ inputs.debug }}
   RELEASE_BUILD: ${{ inputs.release }}
   FERRITE_BUILD: ${{ inputs.ferrite && (inputs.ferrite_branch != '' || !startsWith(inputs.rust_branch, 'aux')) }}
   FERRITE_BRANCH: ${{ inputs.ferrite_branch || (inputs.rust_branch == 'public' && 'new-engine') || format('new-engine-{0}', inputs.rust_branch) }}
-  FERRITE_OXIDE_HOOKS: ${{ format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.ferrite_branch || (inputs.rust_branch == 'public' && 'new-engine') || format('new-engine-{0}', inputs.rust_branch)) }}
   CARBON_BRANCH: ${{ inputs.carbon_branch }}
   OXIDE_HOOKS: ${{ inputs.oxide_hooks_override || format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.rust_branch) }}
   ACTION_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -156,12 +148,10 @@ jobs:
 
           :build
           echo Ferrite %1 build is enabled.
-          call "%ROOT%\build_ferrite.bat" %1 %FERRITE_PROTOCOL% %FERRITE_BRANCH% %FERRITE_OXIDE_HOOKS%
+          call "%ROOT%\build_ferrite.bat" %1 %PROTOCOL% %RUST_BRANCH% %OXIDE_HOOKS% %FERRITE_BRANCH%
           set RESULT=%ERRORLEVEL%
           if %RESULT% EQU 3 echo ::warning::Rust's %FERRITE_BRANCH% branch has no Ferrite preloader yet, skipping Ferrite hooks.
-          if %RESULT% EQU 4 echo ::warning::%FERRITE_OXIDE_HOOKS% is not published yet, skipping Ferrite hooks.
           if %RESULT% EQU 3 set SKIPPED=1
-          if %RESULT% EQU 4 set SKIPPED=1
           if defined SKIPPED (
               echo FERRITE_SKIPPED=true>>"%GITHUB_ENV%"
               exit /b 0
@@ -221,8 +211,7 @@ jobs:
 
             $commands = [Collections.Generic.List[string]]::new()
             foreach ($target in $targets) {
-              # Ferrite targets are built under their own protocol
-              $protocol = if ($target -like '*_ferrite*') { $env:FERRITE_PROTOCOL } else { $env:PROTOCOL }
+              $protocol = $env:PROTOCOL
               $remote = "$env:SFTP_ROOT/server/$target/$protocol"
 
               # mkdir isn't recursive, the '-' prefix ignores folders that already exist. Start at the target's own

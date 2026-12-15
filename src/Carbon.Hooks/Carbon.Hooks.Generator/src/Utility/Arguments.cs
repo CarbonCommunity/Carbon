@@ -56,6 +56,9 @@ internal class CommandLineArguments
 	[Option("trust-old-baseline", Default = false, HelpText = "Re-anchor from --old-managed even where it doesn't match a hook's recorded hash (porting an OPJ that is in use on that build, e.g. Unity to Ferrite)")]
 	public bool TrustOldBaseline { get; set; }
 
+	[Option("port-from", Required = false, HelpText = "Managed folder of the build the OPJ is made for (Unity); fits the hooks to --managed (Ferrite) before generating them")]
+	public string? PortFrom { get; set; }
+
 	[Option("check-output", Required = false, HelpText = "Optional path to write a JSON validation report")]
 	public string? CheckOutput { get; set; }
 }

@@ -13,14 +13,40 @@ internal sealed class IlAlignment
 	private readonly IlInstruction[] _old;
 	private readonly IlInstruction[] _new;
 	private readonly int[] _map;
+	private readonly bool _ignoreLocals;
 
-	public IlAlignment(IlInstruction[] oldInstructions, IlInstruction[] newInstructions)
+	public IlAlignment(IlInstruction[] oldInstructions, IlInstruction[] newInstructions, bool ignoreLocals = false)
 	{
+		_ignoreLocals = ignoreLocals;
 		_old = oldInstructions;
 		_new = newInstructions;
 		_map = new int[oldInstructions.Length];
 		Array.Fill(_map, -1);
 		Align(0, oldInstructions.Length, 0, newInstructions.Length);
+		MatchStretchedBranches();
+	}
+
+	/// <summary>
+	///     Branch keys hold a relative distance, so a branch over inserted code doesn't align by key;
+	///     match it when its neighbour and its target both line up.
+	/// </summary>
+	private void MatchStretchedBranches()
+	{
+		for (var i = 0; i < _old.Length; i++)
+		{
+			if (_map[i] >= 0 || !_old[i].IsBranch)
+			{
+				continue;
+			}
+
+			var candidate = i > 0 && _map[i - 1] >= 0 ? _map[i - 1] + 1 : i + 1 < _old.Length && _map[i + 1] >= 0 ? _map[i + 1] - 1 : -1;
+			if (candidate >= 0 && candidate < _new.Length && _new[candidate].IsBranch
+			    && _new[candidate].Name.Split('.')[0] == _old[i].Name.Split('.')[0]
+			    && Map(_old[i].BranchTarget) is >= 0 and var target && target == _new[candidate].BranchTarget)
+			{
+				_map[i] = candidate;
+			}
+		}
 	}
 
 	public bool IsIdentity
@@ -48,6 +74,26 @@ internal sealed class IlAlignment
 	public int Map(int oldIndex)
 	{
 		return oldIndex >= 0 && oldIndex < _map.Length ? _map[oldIndex] : -1;
+	}
+
+	/// <summary>
+	///     Maps a local slot of the old build to the slot the same code uses in the new build, or -1
+	///     when the aligned code doesn't agree on one. Needs an alignment that ignores locals.
+	/// </summary>
+	public int MapLocal(int oldLocal)
+	{
+		var votes = new Dictionary<int, int>();
+		for (var i = 0; i < _old.Length; i++)
+		{
+			if (_map[i] >= 0 && _old[i].Local == oldLocal && _new[_map[i]].Local >= 0)
+			{
+				var local = _new[_map[i]].Local;
+				votes[local] = votes.TryGetValue(local, out var count) ? count + 1 : 1;
+			}
+		}
+
+		var winner = votes.OrderByDescending(x => x.Value).FirstOrDefault();
+		return votes.Count > 0 && winner.Value * 10 >= votes.Values.Sum() * 8 ? winner.Key : -1;
 	}
 
 	/// <summary>
@@ -102,7 +148,7 @@ internal sealed class IlAlignment
 			}
 
 			compared++;
-			if (oldInside && newInside && _old[oldAt].AlignmentKey == _new[newAt].AlignmentKey)
+			if (oldInside && newInside && (_map[oldAt] == newAt || _old[oldAt].AlignmentKey == _new[newAt].AlignmentKey))
 			{
 				matched++;
 			}
@@ -139,8 +185,35 @@ internal sealed class IlAlignment
 			return true;
 		}
 
-		return key.StartsWith("ldstr:", StringComparison.Ordinal) && index + 1 < _new.Length
-		                                                          && _new[index + 1].AlignmentKey.Contains("Profiling.Profiler::BeginSample", StringComparison.Ordinal);
+		if (key.StartsWith("ldstr:", StringComparison.Ordinal) && index + 1 < _new.Length
+		                                                       && _new[index + 1].AlignmentKey.Contains("Profiling.Profiler::BeginSample", StringComparison.Ordinal))
+		{
+			return true;
+		}
+
+		return IsDelegateCache(index);
+	}
+
+	/// <summary>
+	///     Newer compilers cache static method group delegates: "ldsfld cache, dup, brtrue, pop" ahead
+	///     of the creation and "dup, stsfld cache" after it.
+	/// </summary>
+	private bool IsDelegateCache(int index)
+	{
+		bool At(int position, string key)
+		{
+			return position >= 0 && position < _new.Length && _new[position].AlignmentKey.StartsWith(key, StringComparison.Ordinal);
+		}
+
+		bool Cache(int position, string opCode)
+		{
+			return At(position, opCode) && _new[position].AlignmentKey.Contains("/<>O::", StringComparison.Ordinal);
+		}
+
+		return Cache(index, "ldsfld:") || Cache(index, "stsfld:")
+		       || (At(index, "dup") && (Cache(index - 1, "ldsfld:") || Cache(index + 1, "stsfld:")))
+		       || (At(index, "brtrue") && Cache(index - 2, "ldsfld:"))
+		       || (At(index, "pop") && Cache(index - 3, "ldsfld:"));
 	}
 
 	/// <summary>
@@ -179,17 +252,22 @@ internal sealed class IlAlignment
 		return 2.0 * common / (left.Length - 1 + right.Length - 1);
 	}
 
+	private string Key(IlInstruction instruction)
+	{
+		return _ignoreLocals ? instruction.LocalAgnosticKey : instruction.AlignmentKey;
+	}
+
 	private void Align(int oldStart, int oldEnd, int newStart, int newEnd)
 	{
 		while (true)
 		{
 			// Fast path: strip the common prefix and suffix first.
-			while (oldStart < oldEnd && newStart < newEnd && _old[oldStart].AlignmentKey == _new[newStart].AlignmentKey)
+			while (oldStart < oldEnd && newStart < newEnd && Key(_old[oldStart]) == Key(_new[newStart]))
 			{
 				_map[oldStart++] = newStart++;
 			}
 
-			while (oldEnd > oldStart && newEnd > newStart && _old[oldEnd - 1].AlignmentKey == _new[newEnd - 1].AlignmentKey)
+			while (oldEnd > oldStart && newEnd > newStart && Key(_old[oldEnd - 1]) == Key(_new[newEnd - 1]))
 			{
 				_map[--oldEnd] = --newEnd;
 			}
@@ -238,13 +316,13 @@ internal sealed class IlAlignment
 		}
 	}
 
-	private static Dictionary<string, int> CollectUnique(IlInstruction[] instructions, int start, int end)
+	private Dictionary<string, int> CollectUnique(IlInstruction[] instructions, int start, int end)
 	{
 		var counts = new Dictionary<string, int>(end - start);
 		var positions = new Dictionary<string, int>(end - start);
 		for (var i = start; i < end; i++)
 		{
-			var key = instructions[i].AlignmentKey;
+			var key = Key(instructions[i]);
 			counts[key] = counts.TryGetValue(key, out var count) ? count + 1 : 1;
 			positions[key] = i;
 		}

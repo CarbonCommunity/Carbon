@@ -12479,7 +12479,7 @@
         {
           "Type": "Simple",
           "Hook": {
-            "InjectionIndex": 20,
+            "InjectionIndex": 22,
             "ReturnBehavior": 4,
             "ArgumentBehavior": 4,
             "ArgumentString": "this, this.activeOtherPhoneController",
@@ -14645,8 +14645,9 @@
                 "Operand": 527
               },
               {
-                "OpCode": "ret",
-                "OpType": "None"
+                "OpCode": "leave",
+                "OpType": "Instruction",
+                "Operand": 619
               }
             ],
             "HookTypeName": "Modify",
@@ -23027,7 +23028,7 @@
         {
           "Type": "Simple",
           "Hook": {
-            "InjectionIndex": 19,
+            "InjectionIndex": 22,
             "ReturnBehavior": 1,
             "ArgumentBehavior": 4,
             "ArgumentString": "l0, l1",
