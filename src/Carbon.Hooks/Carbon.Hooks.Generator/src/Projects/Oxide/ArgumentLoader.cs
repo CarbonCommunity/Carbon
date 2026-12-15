@@ -135,7 +135,11 @@ internal static partial class Helper
 
 				try
 				{
-					LoadMember(ref instructions, hookMethod.DeclaringType.GetTypeInfo(), hookMethod, target, metadata);
+					// AddYieldInstruction already emitted the full member chain (and boxing) for the target path
+					if (target == null || RuntimeType == null)
+					{
+						LoadMember(ref instructions, hookMethod.DeclaringType.GetTypeInfo(), hookMethod, target, metadata);
+					}
 				}
 				catch (Exception)
 				{
@@ -195,11 +199,14 @@ internal static partial class Helper
 
 						LoadArgumentEx(ref instructions, parameter, hasThis, parameter.ParameterType, target);
 
+						// AddYieldInstruction already emitted the full member chain (and boxing) for the target path
+						var memberChainLoaded = target != null && RuntimeType != null;
+
 						try
 						{
 							var processType = TypeLookup();
 
-							if (!LoadMember(ref instructions, parameter.ParameterType.GetTypeInfo(), hookMethod, target, metadata))
+							if (!memberChainLoaded && !LoadMember(ref instructions, parameter.ParameterType.GetTypeInfo(), hookMethod, target, metadata))
 							{
 								var typeref = parameter.ParameterType.IsByRef
 									? parameter.ParameterType.GetElementType()

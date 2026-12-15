@@ -2,6 +2,6 @@
 {
 	public static class RustExtensionMethods
 	{
-		public static bool IsSteamId(this EncryptedValue<ulong> userID) => ((ulong)userID).IsSteamId();
+		public static bool IsSteamId(this ulong userID) => GlobalEx.IsSteamId(userID);
 	}
 }
