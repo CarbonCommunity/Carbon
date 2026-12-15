@@ -235,7 +235,7 @@ public static partial class WebControlPanel
 			if (playerEntity != null)
 			{
 				write.WriteObject(playerEntity.displayName);
-				write.WriteObject(playerEntity.userID.Get());
+				write.WriteObject(playerEntity.userID);
 				write.WriteObject((float)Math.Round(playerEntity.metabolism.hydration.value, 2));
 				write.WriteObject((float)Math.Round(playerEntity.metabolism.hydration.max, 2));
 				write.WriteObject((float)Math.Round(playerEntity.metabolism.calories.value, 2));

@@ -31,7 +31,7 @@ public static partial class WebControlPanel
 		var typeCount = read.Int32();
 		using var entities = Pool.Get<PooledList<MapEntity>>();
 		var allEntities = BaseNetworkable.serverEntities;
-		var values = allEntities.entityList.Get().Values;
+		var values = allEntities.entityList.Values;
 		var hasPlayerViewAccess = Account.HasPermission(read.Connection, PermissionTypes.PlayersView);
 		for (int i = 0; i < typeCount; i++)
 		{
