@@ -76,13 +76,10 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 
 	private static string GetRustAssemblyChecksum()
 	{
-		var file = typeof(ServerMgr).Assembly.Location;
 #if FERRITE
-		var original = Path.Combine(Carbon.Core.Defines.GetRootFolder(), "ferrite", "original", Path.GetFileName(file));
-		if (File.Exists(original))
-		{
-			file = original;
-		}
+		var file = Ferrite.Mods.PatchedAssemblies.OriginalFile(typeof(ServerMgr).Assembly) ?? typeof(ServerMgr).Assembly.Location;
+#else
+		var file = typeof(ServerMgr).Assembly.Location;
 #endif
 		return _rustAssemblyChecksum ??= BitConverter.ToUInt32(MD5.Create().ComputeHash(File.ReadAllBytes(file)), 0).ToString();
 	}
