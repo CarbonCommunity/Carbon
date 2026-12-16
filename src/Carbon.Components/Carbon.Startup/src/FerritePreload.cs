@@ -49,6 +49,8 @@ public static class FerritePreload
 		Patch.InputDirectory = null;
 		Patch.Init(Defines.GetModifierFolder(), Defines.GetManagedFolder(), bin);
 		context.GameStarting += Patch.Uninit;
+		context.GameStarting += FerriteBuildInfo.Apply;
+		context.GameStarting += AddHarmonyModReferences;
 
 		var cacheKey = ComputeCacheKey();
 
@@ -64,6 +66,14 @@ public static class FerritePreload
 
 		Logger.Log($" Registered {targets.Count + dependents.Count:n0} patches with Ferrite ({cacheKey[..12]}): {string.Join(", ", targets.Concat(dependents).Select(Path.GetFileNameWithoutExtension))}");
 		return true;
+	}
+
+	/// <summary>
+	/// Rust resolves the references of HarmonyMods beside its own Rust.Harmony.dll, which Carbon's patched copy is loaded away from.
+	/// </summary>
+	private static void AddHarmonyModReferences()
+	{
+		HarmonyLoader.AssemblyResolver.AddSearchDirectory(Defines.GetRustManagedFolder());
 	}
 
 	private static void PatchTarget(string bin, string file, AssemblyDefinition assembly)
