@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using Carbon.Core;
 using Carbon.Extensions;
 using Mono.Cecil;
+using Newtonsoft.Json;
 
 namespace Doorstop.Utility;
 
@@ -17,6 +18,7 @@ public static class SelfUpdater
 
 	private const int ConnectTimeout = 10;
 	private const int VersionsMaxTime = 20;
+	private const int GithubVersionMaxTime = 10;
 	private const int PatchMaxTime = 300;
 
 	private static string CurlTimeouts(int maxTime) => $"--connect-timeout {ConnectTimeout} --max-time {maxTime}";
@@ -153,9 +155,9 @@ public static class SelfUpdater
 	{
 		var versionOverride = GetVersionOverride();
 		var hasVersionOverride = !string.IsNullOrEmpty(versionOverride);
-		var version = Versions.GetVersion(Tag);
+		var version = hasVersionOverride ? null : GetPublishedVersion();
 
-		if (version == null || string.IsNullOrEmpty(version.Version))
+		if (!hasVersionOverride && version == null)
 		{
 			Logger.Log($" No published Carbon version found for tag '{Tag}', skipping self-update.");
 			return;
@@ -176,7 +178,7 @@ public static class SelfUpdater
 		}
 #endif
 
-		var url = versionOverride ?? GithubReleaseUrl();
+		var url = versionOverride ?? GithubReleaseUrl(File);
 
 		if (hasVersionOverride)
 		{
@@ -406,16 +408,48 @@ public static class SelfUpdater
 
 		if (!gotVersions)
 		{
-			Logger.Log($" Unable to fetch Carbon versions from '{CarbonVersionsEndpoint}', skipping self-update check.");
+			Logger.Log($" Unable to fetch Carbon versions from '{CarbonVersionsEndpoint}'.");
 			return false;
 		}
 
 		return Versions.Init(System.IO.File.ReadAllText(tempPath));
 	}
 
-	internal static string GithubReleaseUrl()
+	/// <summary>Latest version of this build's tag, from GitHub's release when Carbon's API is unreachable or doesn't list it.</summary>
+	internal static Versions.VersionValue GetPublishedVersion()
 	{
-		return $"http://github.com/{Repository}/releases/download/{Tag}/{File}";
+		var version = Versions.GetVersion(Tag);
+
+		return string.IsNullOrEmpty(version?.Version) ? GetGithubVersion() : version;
+	}
+
+	internal static Versions.VersionValue GetGithubVersion()
+	{
+		var tempPath = Path.Combine(Defines.GetTempFolder(), "version.info");
+		var url = GithubReleaseUrl($"Carbon.{Platform}.{Target}.info");
+
+		Logger.Log($" Carbon's API has no version for tag '{Tag}', checking GitHub..");
+
+		if (!OsEx.ExecuteProcess("curl", $"-s {CurlTimeouts(GithubVersionMaxTime)} -fSL -o \"{tempPath}\" \"{url}\""))
+		{
+			return null;
+		}
+
+		try
+		{
+			var version = JsonConvert.DeserializeObject<Versions.VersionValue>(System.IO.File.ReadAllText(tempPath));
+			return string.IsNullOrEmpty(version?.Version) ? null : version;
+		}
+		catch (Exception ex)
+		{
+			Logger.Error($" Failed reading the Carbon version from '{url}'", ex);
+			return null;
+		}
+	}
+
+	internal static string GithubReleaseUrl(string file)
+	{
+		return $"https://github.com/{Repository}/releases/download/{Tag}/{file}";
 	}
 
 	internal static string GetVersionOverride()

@@ -37,7 +37,8 @@ version, and their notes link to each other. The Ferrite branch follows the Rust
 
 - Carbon starts from Ferrite's preloader (`Ferrite.Mods.Preload.dll`). While a Ferrite branch ships without it, `common-build.yml`
   and `hook-build.yml` skip Ferrite with a warning; they check on every run, so it's built again once the branch has it.
-- Ferrite builds self-update from their own tag, which `https://api.carbonmod.gg/releases` has to list.
+- Ferrite builds self-update from their own tag, looked up on `https://api.carbonmod.gg/releases`,
+  or in the GitHub release's `.info` file when the API is unreachable or doesn't list the tag.
 - `hook-build.yml` picks the Ferrite branch the same way. One run builds Unity's and Ferrite's hooks from the same
   `.opj` file, under the same protocol.
 
