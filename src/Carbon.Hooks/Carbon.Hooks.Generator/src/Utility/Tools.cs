@@ -9,10 +9,12 @@ namespace Carbon.Utility;
 internal static class Tools
 {
 	private static readonly ConcurrentDictionary<string, Type> TypeCache = new();
+	private static readonly ConcurrentDictionary<string, int> MissingTypeCache = new();
 
 	internal static MethodInfo? MethodByNameEx(Type? typeName, string? methodName, string[]? methodArguments = null)
 	{
 		MethodInfo? retval;
+		var isOverloaded = false;
 
 		try // #1 basic fast reflection search
 		{
@@ -21,16 +23,14 @@ internal static class Tools
 				return null;
 			}
 
-			var count = AccessTools.GetDeclaredMethods(typeName).Count(method => method.Name == methodName);
-			if (count > 1)
+			isOverloaded = AccessTools.GetDeclaredMethods(typeName).Count(method => method.Name == methodName) > 1;
+			if (!isOverloaded)
 			{
-				throw new Exception();
-			}
-
-			retval = AccessTools.Method(typeName, methodName);
-			if (retval != null)
-			{
-				return retval;
+				retval = AccessTools.Method(typeName, methodName);
+				if (retval != null)
+				{
+					return retval;
+				}
 			}
 		}
 		catch (Exception)
@@ -45,10 +45,13 @@ internal static class Tools
 				return null;
 			}
 
-			retval = AccessTools.Method(typeName, methodName);
-			if (retval != null && retval.GetParameters().Length == (methodArguments?.Length ?? 0))
+			if (!isOverloaded || methodArguments is not { Length: > 0 })
 			{
-				return retval;
+				retval = AccessTools.Method(typeName, methodName);
+				if (retval != null && retval.GetParameters().Length == (methodArguments?.Length ?? 0))
+				{
+					return retval;
+				}
 			}
 		}
 		catch (Exception)
@@ -137,20 +140,19 @@ internal static class Tools
 			return retval;
 		}
 
-		retval = TypeByNameEx1(typeName);
-		if (retval != null)
+		var assemblyCount = AppDomain.CurrentDomain.GetAssemblies().Length;
+		if (MissingTypeCache.TryGetValue(typeName, out var missingAssemblyCount) && missingAssemblyCount == assemblyCount)
 		{
-			return retval;
+			return null;
 		}
 
-		retval = TypeByNameEx2(typeName);
-		if (retval != null)
+		retval = (typeName.Contains('/') ? null : TypeByNameEx1(typeName)) ?? TypeByNameEx2(typeName);
+		if (retval == null)
 		{
-			return retval;
+			MissingTypeCache[typeName] = assemblyCount;
 		}
 
-		// Match match = Regex.Match(typeName, @"^((?:[\.\w]+))(`\d)?(?:<([\.,\w]+)>)?");
-		return null;
+		return retval;
 	}
 
 	internal static Type? TypeByNameEx1(string typeName)
@@ -183,7 +185,7 @@ internal static class Tools
 
 		try
 		{
-			var retval = AccessTools.TypeByName(split[0]);
+			var retval = TypeByNameEx(split[0]);
 			for (var x = 1; x < split.Length; x++)
 			{
 				if (retval == null)

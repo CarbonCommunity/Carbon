@@ -6,6 +6,7 @@ namespace Carbon.Extensions;
 
 public static class AccessToolsEx
 {
+	private static readonly char[] genericBrackets = ['<', '['];
 	private static Dictionary<string, Type> searchCache = [];
 
 	public static Type TypeByName(string name)
@@ -14,82 +15,87 @@ public static class AccessToolsEx
 		{
 			return type;
 		}
-		return searchCache[name] = Type.GetType(name, throwOnError: false) ?? AccessTools.TypeByName(name) ?? SearchTypeByName(name);
+		return searchCache[name] = ResolveType(name);
 	}
 
-	private static Type SearchTypeByName(string name)
+	/// <summary>
+	/// Resolves a type from its reflection or Cecil-style name.
+	/// </summary>
+	private static Type ResolveType(string name)
+	{
+		var reflectionName = name.Replace('/', '+');
+
+		if (!IsConstructedGeneric(reflectionName))
+		{
+			return AccessTools.TypeByName(reflectionName);
+		}
+
+		return FindLoadedType(reflectionName) ?? ResolveConstructedGeneric(reflectionName);
+	}
+
+	private static bool IsConstructedGeneric(string name)
+	{
+		var arityIndex = name.IndexOf('`');
+		return arityIndex >= 0 && name[^1] is ('>' or ']') && name.IndexOfAny(genericBrackets, arityIndex) >= 0;
+	}
+
+	private static Type FindLoadedType(string name)
 	{
 		var type = Type.GetType(name, throwOnError: false);
 		if (type != null)
-			return type;
-
-		if (name.Contains('`'))
 		{
-			if (name.Contains("["))
+			return type;
+		}
+
+		foreach (var assembly in AllAssemblies())
+		{
+			type = assembly.GetType(name, throwOnError: false);
+			if (type != null)
 			{
-				name = name.Replace("[", "<").Replace("]", ">");
-			}
-
-			var bracketIndex = name.IndexOf('<');
-			if (bracketIndex < 0 || name[^1] != '>')
-			{
-				return FindTypeByFullName(name);
-			}
-
-			var genericTypeDefName = name[..bracketIndex];
-
-			using var genericArgs = Pool.Get<PooledList<string>>();
-			SplitGenericArguments(name.Substring(bracketIndex + 1, name.Length - bracketIndex - 2), genericArgs);
-
-			// Resolve each argument recursively so nested generics (e.g. List`1<Outer/Inner`1<T>>) work
-			var argTypes = genericArgs.Select(TypeByName).ToArray();
-
-			if (argTypes.Any(x => x == null))
-			{
-				Logger.Warn("AccessTools.TypeByName: Failed to resolve one or more generic arguments for " + name);
-				return null;
-			}
-
-			var genericDef = AccessTools.TypeByName(genericTypeDefName) ?? FindTypeByFullName(genericTypeDefName);
-			if (genericDef == null)
-			{
-				Logger.Warn("AccessTools.TypeByName: Could not find generic type definition " + genericTypeDefName);
-				return null;
-			}
-
-			if (!genericDef.IsGenericTypeDefinition)
-			{
-				genericDef = genericDef.GetGenericTypeDefinition();
-			}
-
-			try
-			{
-				return genericDef.MakeGenericType(argTypes);
-			}
-			catch (Exception ex)
-			{
-				Logger.Error("AccessTools.TypeByName: Failed to MakeGenericType for " + name + " - " + ex.Message);
+				return type;
 			}
 		}
 
-		var types = AccessTools.AllTypes();
-		type = types.FirstOrDefault(t => t.FullName == name);
-		if (type != null)
-			return type;
-
-		return types.FirstOrDefault(t => t.Name == name) ?? FindTypeByFullName(name);
+		return null;
 	}
 
-	private static Type FindTypeByFullName(string name)
+	private static Type ResolveConstructedGeneric(string name)
 	{
-		// Cecil-style nested type names use '/', reflection uses '+'
-		if (!name.Contains('/'))
+		name = name.Replace('[', '<').Replace(']', '>');
+
+		var bracketIndex = name.IndexOf('<', name.IndexOf('`'));
+
+		using var genericArgs = Pool.Get<PooledList<string>>();
+		SplitGenericArguments(name.Substring(bracketIndex + 1, name.Length - bracketIndex - 2), genericArgs);
+
+		var argTypes = genericArgs.Select(TypeByName).ToArray();
+		if (argTypes.Any(x => x == null))
 		{
+			Logger.Warn("AccessTools.TypeByName: Failed to resolve one or more generic arguments for " + name);
 			return null;
 		}
 
-		var reflectionName = name.Replace('/', '+');
-		return AccessTools.TypeByName(reflectionName) ?? AccessTools.AllTypes().FirstOrDefault(t => t.FullName == reflectionName);
+		var genericDef = TypeByName(name[..bracketIndex]);
+		if (genericDef == null)
+		{
+			Logger.Warn("AccessTools.TypeByName: Could not find generic type definition " + name[..bracketIndex]);
+			return null;
+		}
+
+		if (!genericDef.IsGenericTypeDefinition)
+		{
+			genericDef = genericDef.GetGenericTypeDefinition();
+		}
+
+		try
+		{
+			return genericDef.MakeGenericType(argTypes);
+		}
+		catch (Exception ex)
+		{
+			Logger.Error("AccessTools.TypeByName: Failed to MakeGenericType for " + name + " - " + ex.Message);
+			return null;
+		}
 	}
 
 	private static void SplitGenericArguments(string value, List<string> output)
