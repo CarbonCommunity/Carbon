@@ -3,7 +3,7 @@
 Carbon 3.0 is a restructure of the whole project. The headline changes:
 
 - **Two flavors.** *Carbon* (the default) ships the Oxide compatibility package and behaves like Carbon 2.x did. *Carbon Vanilla* is the standalone framework with no Oxide code in it.
-- **A native plugin API.** `Carbon.Plugins.Plugin` → `CarbonPlugin` own permissions, lang, timers, commands, config and web requests. The member names match what plugin developers already know (`permission`, `lang`, `timer`, `cmd`, `webrequest`, `Config`, `Puts`, `PrintToChat`, `[ChatCommand]`, `[Info]`…).
+- **A barebones core.** `VanillaPlugin` has hooks, commands and CUI. Everything Oxide (permissions, lang, timers, web requests, configs, data files) lives in the Oxide package. `CarbonPlugin` derives from `RustPlugin` and has all of it.
 - **No more processors.** The script/zip/dev-folder processors, `CarbonProcessor` and `ModuleProcessor` were replaced by `PluginSources`, `Scheduler` and `ModuleRegistry`.
 - **No more `API.*` namespace.** Contracts live in `Carbon.*` namespaces, and single-implementation interfaces became concrete, public classes.
 - **Extension points everywhere.** Everything Oxide-related plugs in through public hooks, so anyone can build their own packages the same way.
@@ -24,7 +24,7 @@ Carbon 3.0 is a restructure of the whole project. The headline changes:
 ### Runtime systems
 
 - `Services` (static, created at early boot): `Events`, `Commands`, `FileWatcher`, `Analytics`, `Downloads`, `Assemblies`.
-- `Community.Runtime`: `PluginSources`, `HookManager` (`PatchManager`), `Scheduler`, `Modules` (`ModuleRegistry`), `Permission`, `DataFileSystem`, `Core`, `Config`. The manager properties (`Events`, `CommandManager`, …) forward to `Services`.
+- `Community.Runtime`: `PluginSources`, `HookManager` (`PatchManager`), `Scheduler`, `Modules` (`ModuleRegistry`), `Core`, `Config`. The manager properties (`Events`, `CommandManager`, …) forward to `Services`.
 
 ## Extension points
 
@@ -40,38 +40,56 @@ Packages are assemblies in `carbon/managed/packages`. They implement `ICarbonCom
 | `CommandLibrary.CallerFactories` | Bind custom caller types in command methods. |
 | `LibraryLoader.Blacklist` | Keep assemblies from resolving. |
 | `HarmonyConverter.AdditionalPatches`, `HarmonyPatchProcessor.PatchWhitelist.string_blacklist` | Extend HarmonyMod conversion. |
-| `Permission.OnUserRefreshed`, `CarbonEvent.LibrariesInstalled` | React to the permission system. |
-| `Community.CreatePermission` / `InstallLibraries` / `InstallRuntime` (virtual) | Swap core implementations. |
-| `Plugin.CreateCommandLibrary` / `CreateLang` / `CreateTimers` / `CreateWebRequests` (virtual) | Per-plugin library implementations. |
+| `AccessControl.Current`, `CommandRuleAttribute` | Plug in a permission system. |
+| `Localisation.Translator` | Translate Carbon's own phrases. |
+| `CarbonEvent.LibrariesInstalled`, `Community.ServerInitializing`, `Scheduler.OnLateUpdate` | Set up and tick libraries. |
+| `CorePlugin.PlayerConnecting` / `PlayerLanguageChanged` / `ShuttingDown`, `PlayerEx.Renamed` | React to players and shutdown before plugins do. |
+| `Config.Extensions` | Keep your own sections in `carbon/config.json`. |
+| `ModLoader.DefaultPluginBaseType` | Base class of plugins made by `c.createplugin`. |
+| `Community.InstallLibraries` / `InstallRuntime` (virtual) | Swap core implementations. |
+| `VanillaPlugin.CreateCommandLibrary` (virtual) | Per-plugin command library. |
 | `[assembly: StartupTask]`, `[assembly: InjectField]` | Declare file tasks / Rust fields that `Carbon.Startup` applies before Rust loads. |
-| `AdminModule.PluginsTab.ExternalVendorFactory`, `ImageDatabaseModule.DefaultImages` | Admin panel integrations. |
+| `AdminModule.ExtraTabs`, `PlayersTab.PlayerOptions`, `CarbonTab.ConfigurationOptions`, `PluginsTab.ExternalVendorFactory` / `LangEditorFactory`, `ImageDatabaseModule.DefaultImages` | Admin panel integrations. |
+| `WebControlPanel.RpcTypes` | Web control panel calls. |
+
+## Plugin bases
+
+| Base | Where | What it has |
+| --- | --- | --- |
+| `Carbon.Plugins.Plugin` | `Carbon.Common` | Hooks, logging, Carbon CUI (`CuiHandler`, `CreateCUI`). |
+| `VanillaPlugin` : `Plugin` | `Carbon.Common` | Adds `cmd` and the command attributes. No Oxide. |
+| `Oxide.Core.Plugins.Plugin` : `Carbon.Plugins.Plugin` | `Carbon.Oxide` | Adds `permission`, `lang`, `timer`, `webrequest`, `cmd`, `Config`. |
+| `RustPlugin` : `CSharpPlugin` : `CSPlugin` | `Carbon.Oxide` | Adds `rust`, `server`, `player`, chat and console printing. |
+| `CarbonPlugin` : `RustPlugin` | `Carbon.Oxide` | Carbon's default base, fully Oxide-compatible. |
+
+Carbon itself has no permissions, lang, timers, web requests, plugin configs or data files. Those are Oxide's, and Carbon Vanilla leaves them to developers. What Carbon's own features need is minimal and replaceable:
+
+- `AccessControl.Current` decides who can use modules and the admin panel. Server owners only by default.
+- `Localisation.Translator` translates Carbon's built-in phrases. English text from the code by default.
+- `Community.Runtime.Scheduler` has `NextFrame`, `In` and `Every`.
 
 ## How Oxide compatibility works
 
-The Oxide package (`Carbon.Oxide`) contains the real Oxide-only API: `Interface`, `OxideMod`, `RustPlugin`, `CovalencePlugin`, covalence (`IPlayer`, …), the Rust/Server/Player libraries, Oxide extensions, MySql/SQLite, `Hash`, and so on.
+The Oxide package (`Carbon.Oxide`) contains the real Oxide API under its real names: `Interface`, `OxideMod`, the plugin bases, `Permission`, `Lang`, `Timer`, `WebRequests`, `Command`, `DynamicConfigFile`, `DataFileSystem`, covalence, extensions, MySql/SQLite, and so on. It also owns the permission and lang commands, the admin panel tabs for them, and the `Permissions` and `Language` sections of `carbon/config.json`.
 
-Types Carbon provides natively (`Plugin`, `Permission`, `Lang`, `Timer`, `DynamicConfigFile`, the CUI types, …) are **not** duplicated. `OxideTypeMap` maps their Oxide names to the native ones, and two things use that map:
+The CUI types are the exception. Carbon's CUI (`Carbon.Components`) is the base, and the types in `Oxide.Game.Rust.Cui` derive from it.
 
-- `OxideSourceTranslator` rewrites plugin sources before they compile:
-  - It turns `using Oxide.Game.Rust.Cui;` into aliases of the native types.
-  - It rewrites fully qualified names.
-  - It drops imports of namespaces that no longer exist.
-  - Oxide plugins end up using Carbon's types directly, so a `[PluginReference] Plugin x` binds to native plugins too.
-- The Oxide extension converter remaps precompiled Oxide extensions the same way.
+`OxideTypeMap` lists the names that need help resolving: the CUI types map to Carbon's, and names that exist in both worlds (`Plugin`, `VersionNumber`, `AutoPatchAttribute`) are pinned to Oxide's. `OxideSourceTranslator` applies it to plugin sources, the Oxide extension converter to precompiled extensions.
 
-`RustPlugin` derives from `CarbonPlugin`. `OxideCore` (a core plugin inside the package) re-emits Carbon's `OnPlayer*` hooks as Oxide's covalence `OnUser*` hooks.
+`OxideCore` (a core plugin inside the package) re-emits Carbon's `OnPlayer*` hooks as Oxide's covalence `OnUser*` hooks.
 
 ## Migrating
 
 ### Plugin developers (Carbon Vanilla)
 
-- Derive from `CarbonPlugin` in `namespace Carbon.Plugins`. The familiar members are all there.
-- Remove every `using Oxide.*;`. The types they brought in live in `Carbon.Plugins` (visible automatically inside `Carbon.Plugins`) and `Carbon.Components` (CUI types, `CuiHelper`).
-- Replace Oxide-only APIs:
+- Derive from `VanillaPlugin` in `namespace Carbon.Plugins`.
+- Remove every `using Oxide.*;`. The CUI types and `CuiHelper` are in `Carbon.Components`.
+- Bring your own permissions, localization, config and data storage. Assign your own `AccessControl.Current` to have modules and `[Access("name")]` commands use your permission system, or derive from `CommandRuleAttribute` for your own command attributes.
+- Replace Oxide APIs:
 
 | Oxide API | Carbon replacement |
 | --- | --- |
-| `Interface.Oxide.DataFileSystem` | `Community.Runtime.DataFileSystem` |
+| `timer.Once` / `timer.Every` | `Community.Runtime.Scheduler.In` / `Every` |
 | `Interface.CallHook` | `HookCaller.CallStaticHook(HookStringPool.GetOrAdd(name), …)` |
 | `server.Command` | `ConsoleSystem.Run(ConsoleSystem.Option.Server, …)` |
 | `plugins.Find` | `ModLoader.FindPlugin` |
@@ -82,7 +100,7 @@ Types Carbon provides natively (`Plugin`, `Permission`, `Lang`, `Timer`, `Dynami
 
 ### Plugin developers (Carbon)
 
-Nothing to do for regular Oxide plugins. CarbonPlugins that used Oxide types keep compiling through the translator. For new code, prefer the native API.
+Nothing to do for regular Oxide plugins. `CarbonPlugin` derives from `RustPlugin`, so both kinds have the same members. Code that went through Carbon's core plugin for them (`Community.Runtime.Core.timer`, `.permission`, …) should use its own members or `Interface.Oxide`.
 
 ### Server owners
 

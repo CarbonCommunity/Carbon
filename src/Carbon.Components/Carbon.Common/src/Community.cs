@@ -72,11 +72,14 @@ public partial class Community
 		}
 	}
 
+	/// <summary>Fired once, right before the server counts as initialized.</summary>
+	public event Action ServerInitializing;
+
 	public void MarkServerInitialized(bool wants)
 	{
 		if (wants && !IsServerInitialized)
 		{
-			TimerLibrary.ProcessTimers(int.MaxValue);
+			ServerInitializing?.Invoke();
 		}
 
 		IsServerInitialized = wants;

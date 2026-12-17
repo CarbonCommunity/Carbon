@@ -26,9 +26,6 @@ public sealed class Switches
 	[Switch(Name = "-carbon.modifierdir", Help = "Overrides the modifier directory of Carbon, aka the \"carbon/modifiers\" folder.")]
 	public static string GetModifierDir(string defaultValue = null) => CommandLineEx.GetArgumentResult("-carbon.modifierdir", defaultValue);
 
-	[Switch(Name = "-carbon.langdir", Help = "Overrides the lang directory of Carbon, aka the \"carbon/lang\" folder.")]
-	public static string GetLangDir(string defaultValue = null) => CommandLineEx.GetArgumentResult("-carbon.langdir", defaultValue);
-
 	[Switch(Name = "-carbon.extdir", Help = "Overrides the extensions directory of Carbon, aka the \"carbon/extensions\" folder.")]
 	public static string GetExtDir(string defaultValue = null) => CommandLineEx.GetArgumentResult("-carbon.extdir", defaultValue);
 
@@ -40,9 +37,6 @@ public sealed class Switches
 
 	[Switch(Name = "-carbon.profiledir", Help = "Overrides the mono profiler results directory of Carbon, aka the \"carbon/profiles\" folder.")]
 	public static string GetProfileDir(string defaultValue = null) => CommandLineEx.GetArgumentResult("-carbon.profiledir", defaultValue);
-
-	[Switch(Name = "-carbon.sqlpermsdb", Help = "Overrides the SQLite Permissions database path, aka the \"server/identity/carbon.perms.db\" file.")]
-	public static string GetSQLPermissionsDatabase(string defaultValue = null) => CommandLineEx.GetArgumentResult("-carbon.sqlpermsdb", defaultValue);
 
 	[Switch(Name = "-harmonydir", Help = "Overrides the directory of Rust's HarmonyMods folder.")]
 	public static string GetHarmonyDir(string defaultValue = null) => CommandLineEx.GetArgumentResult("-harmonydir", defaultValue);

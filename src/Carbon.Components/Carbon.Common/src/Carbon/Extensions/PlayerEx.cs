@@ -36,7 +36,10 @@ public static class PlayerEx
 		Ban(player.userID, player.displayName, reason, duration);
 	}
 
-	/// <summary>Renames a player everywhere: persistence, connection, network and permission data.</summary>
+	/// <summary>Fired after a player got renamed.</summary>
+	public static event Action<BasePlayer, string> Renamed;
+
+	/// <summary>Renames a player everywhere: persistence, connection and network.</summary>
 	public static void Rename(this BasePlayer player, string name)
 	{
 		name = string.IsNullOrEmpty(name?.Trim()) ? player.displayName : name;
@@ -52,7 +55,7 @@ public static class PlayerEx
 		player._name = name;
 		player.SendNetworkUpdateImmediate();
 
-		Community.Runtime.Permission.UpdateNickname(player.UserIDString, name);
+		Renamed?.Invoke(player, name);
 
 		RefreshForOtherClients(player);
 	}

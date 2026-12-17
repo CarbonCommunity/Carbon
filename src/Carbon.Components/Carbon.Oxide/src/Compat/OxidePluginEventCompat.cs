@@ -29,7 +29,6 @@ public partial class OxideCompat
             HandlePluginIO(false, (CarbonEventArgs)args);
         });
     }
-    // Extensions subscribe to Plugin.OnAddedToManager/OnRemovedFromManager, the IL gets redirected here
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Plugin, PluginManagerEvent> _added = new();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Plugin, PluginManagerEvent> _removed = new();
 
@@ -50,7 +49,6 @@ public partial class OxideCompat
 
     public class PluginManagerEvent : OxideEvents.Event<Plugin, PluginManager>
     {
-
     }
 
     public static PluginManagerEvent OnAddedToManagerCompat(Plugin plugin) => _added.GetValue(plugin, _ => new PluginManagerEvent());

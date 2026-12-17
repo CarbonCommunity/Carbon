@@ -22,32 +22,21 @@ public class OxideConverter : BaseConverter
 
 	private readonly ImmutableList<IAssemblyPatch> _patches = new List<IAssemblyPatch>()
 	{
-        // type ref
         new OxideTypeRef(),
         new HarmonyTypeRef(),
 
-        // member ref
-
-        //new OxideMemberRef(),
-
-        // il switch
         new OxideILSwitch(),
         new HarmonyILSwitch(),
 
-        // harmony
         new HarmonyPatchProcessor(),
 
-        // entrypoint
         new OxideEntrypoint(),
 
-        // plugins
         new OxidePluginAttribute(),
 
-        //common
         new ReflectionFlagsPatch(),
         new AssemblyVersionPatch(),
 
-		//debug
         new AssemblyDebugPatch()
 	}.ToImmutableList();
 }

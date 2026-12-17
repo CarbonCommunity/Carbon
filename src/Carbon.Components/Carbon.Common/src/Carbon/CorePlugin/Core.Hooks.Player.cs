@@ -64,12 +64,15 @@ public partial class CorePlugin
 		return null;
 	}
 
+	/// <summary>Fired with the player id and language, right before OnPlayerLanguageChanged.</summary>
+	public static event Action<string, string> PlayerLanguageChanged;
+
 	private void OnPlayerSetInfo(Connection connection, string key, string val)
 	{
 		switch (key)
 		{
 			case "global.language":
-				lang.SetLanguage(val, connection.userid.ToString());
+				PlayerLanguageChanged?.Invoke(connection.userid.ToString(), val);
 
 				if (connection.player is BasePlayer player)
 				{

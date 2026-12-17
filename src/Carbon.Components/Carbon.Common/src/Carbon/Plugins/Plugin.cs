@@ -6,8 +6,7 @@ namespace Carbon.Plugins;
 
 /// <summary>
 /// Base of every plugin. Owns identity, lifecycle (init, load, unload), plugin references,
-/// hook calls and the per-plugin libraries (permissions, commands, lang, timers, web requests, config).
-/// Derive from <see cref="CarbonPlugin"/> for the Rust-specific helpers.
+/// hook calls and Harmony patches. Derive from <see cref="VanillaPlugin"/> to write one.
 /// </summary>
 [JsonObject(MemberSerialization.OptIn)]
 public class Plugin : BaseHookable, IDisposable
@@ -17,11 +16,8 @@ public class Plugin : BaseHookable, IDisposable
 
 	public Persistence persistence;
 
-	public Permission permission;
-	public CommandLibrary cmd;
-	public Lang lang;
-	public PluginTimers timer;
-	public WebRequests webrequest;
+	/// <summary>Pools the CUI elements of the plugin.</summary>
+	public CUI.Handler CuiHandler { get; set; }
 
 	public bool IsCorePlugin { get; set; }
 	public bool IsPrecompiled { get; set; }
@@ -34,8 +30,6 @@ public class Plugin : BaseHookable, IDisposable
 	[JsonProperty]
 	public string Author { get; set; }
 	public int ResourceId { get; set; }
-	public bool HasConfig { get; set; }
-	public bool HasMessages { get; set; }
 	public bool HasConditionals { get; set; }
 
 	[JsonProperty]
@@ -66,11 +60,6 @@ public class Plugin : BaseHookable, IDisposable
 
 	public bool IsLoaded { get; set; }
 
-	public DynamicConfigFile Config { get; internal set; }
-
-	/// <summary>Folder where <see cref="Config"/> lives.</summary>
-	public virtual string ConfigFolder => Defines.GetConfigsFolder();
-
 	public static implicit operator bool(Plugin target)
 	{
 		return target != null;
@@ -97,7 +86,7 @@ public class Plugin : BaseHookable, IDisposable
 		Setup(name, author, version, description);
 	}
 
-	/// <summary>Assigns identity and creates the per-plugin libraries. Runs before the constructor body.</summary>
+	/// <summary>Assigns identity. Runs before the constructor body.</summary>
 	public virtual void Setup(string name, string author, VersionNumber version, string description)
 	{
 		Name = GetType().Name;
@@ -106,24 +95,19 @@ public class Plugin : BaseHookable, IDisposable
 		Author = author;
 		Description = description;
 		HookableType = GetType();
-
-		permission = Community.Runtime.Permission;
-		cmd = CreateCommandLibrary();
-		lang = CreateLang();
-		timer = CreateTimers();
-		webrequest = CreateWebRequests();
+		CuiHandler = new CUI.Handler();
 
 		persistence = new GameObject($"Script_{name}").AddComponent<Persistence>();
 		Engine.Object.DontDestroyOnLoad(persistence.gameObject);
 	}
 
-	// Library factories. Override to plug in custom implementations.
-	protected virtual CommandLibrary CreateCommandLibrary() => new();
-	protected virtual Lang CreateLang() => new(this);
-	protected virtual PluginTimers CreateTimers() => new(this);
-	protected virtual WebRequests CreateWebRequests() => new();
-
 	#endregion
+
+	/// <summary>Starts building Carbon CUI.</summary>
+	public CUI CreateCUI()
+	{
+		return new CUI(CuiHandler);
+	}
 
 	#region Lifecycle
 
@@ -167,7 +151,6 @@ public class Plugin : BaseHookable, IDisposable
 			CallHook("Loaded");
 		}
 
-		// Plugins that were waiting on us can compile now
 		using (TimeMeasure.New($"Load.PendingRequirees on '{ToPrettyString()}'"))
 		{
 			var requirees = ModLoader.GetRequirees(this);
@@ -221,11 +204,6 @@ public class Plugin : BaseHookable, IDisposable
 
 	public virtual void Dispose()
 	{
-		permission?.UnregisterPermissions(this);
-
-		timer?.Clear();
-		timer = null;
-
 		_createdLogFolders = null;
 		_cachedLogFolder = null;
 		_cachedDateStr = null;
@@ -282,7 +260,6 @@ public class Plugin : BaseHookable, IDisposable
 
 			try
 			{
-				// Typed references ([PluginReference] MyPlugin x) resolve through the referenced type's [Info]
 				var plugin = (Plugin)null;
 				if (!ModLoader.IsPluginBaseType(field.FieldType))
 				{
@@ -308,6 +285,12 @@ public class Plugin : BaseHookable, IDisposable
 					{
 						Logger.Warn($"Plugin '{Name} by {Author} v{Version}' references a required plugin which is outdated: {plugin.Name} by {plugin.Author} v{plugin.Version} < v{version}");
 						return false;
+					}
+
+					if (!field.FieldType.IsInstanceOfType(plugin))
+					{
+						Logger.Warn($"Plugin '{Name} by {Author} v{Version}' can't reference '{plugin.Name}' as {field.FieldType.FullName}, use {typeof(Plugin).FullName} instead");
+						continue;
 					}
 
 					field.SetValue(this, plugin);
@@ -680,76 +663,15 @@ public class Plugin : BaseHookable, IDisposable
 
 	#endregion
 
-	#region Config
-
-	public void ILoadConfig()
-	{
-		try
-		{
-			LoadConfig();
-		}
-		catch (Exception ex)
-		{
-			LogError("Failed ILoadConfig", ex);
-		}
-	}
-
-	protected virtual void LoadConfig()
-	{
-		Config = new DynamicConfigFile(Path.Combine(ConfigFolder, Name + ".json"));
-
-		if (!Config.Exists(null))
-		{
-			CallHook(nameof(LoadDefaultConfig));
-			SaveConfig();
-		}
-		try
-		{
-			if (Config.Exists(null)) Config.Load(null);
-		}
-		catch (Exception ex)
-		{
-			Logger.Error("Failed to load config file (is the config file corrupt?)", ex);
-		}
-	}
-	protected virtual void LoadDefaultConfig()
-	{
-	}
-	protected virtual void SaveConfig()
-	{
-		if (Config == null)
-		{
-			return;
-		}
-		try
-		{
-			if (Config.Count() > 0) Config.Save(null);
-		}
-		catch (Exception ex)
-		{
-			Logger.Error("Failed to save config file (does the config have illegal objects in it?) (" + ex.Message + ")", ex);
-		}
-	}
-
-	private bool _loadedDefaultMessages;
-
-	public void ILoadDefaultMessages()
-	{
-		if (_loadedDefaultMessages)
-		{
-			return;
-		}
-
-		CallHook("LoadDefaultMessages");
-
-		_loadedDefaultMessages = true;
-	}
-
-	protected virtual void LoadDefaultMessages()
+	/// <summary>Called before Init for plugin bases that have a config.</summary>
+	public virtual void ILoadConfig()
 	{
 	}
 
-	#endregion
+	/// <summary>Called before Init for plugin bases that have localization.</summary>
+	public virtual void ILoadDefaultMessages()
+	{
+	}
 
 	#region Logging
 

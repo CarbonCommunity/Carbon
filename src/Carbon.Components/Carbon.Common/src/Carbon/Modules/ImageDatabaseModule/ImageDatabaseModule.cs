@@ -579,9 +579,9 @@ public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, Emp
 		public Action<List<ImageQueueResult>> ResultAction { get; set; }
 
 		public bool IsDone;
-		public WebRequests.WebRequest.Client Client;
+		public ImageClient Client;
 
-		private Timer _timeout;
+		private Scheduler.Delay _timeout;
 		private int _index;
 		private bool _poolInit;
 
@@ -608,7 +608,7 @@ public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, Emp
 		{
 			var instance = this;
 
-			_timeout = Community.Runtime.Core.timer.In(Singleton.ConfigInstance.TimeoutPerUrl * ImageUrls.Count, () =>
+			_timeout = Community.Runtime.Scheduler.In(Singleton.ConfigInstance.TimeoutPerUrl * ImageUrls.Count, () =>
 			{
 				if (IsDone)
 				{
@@ -635,7 +635,8 @@ public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, Emp
 			ImageUrls.Clear();
 			Result.Clear();
 			ResultAction = null;
-			_timeout?.Reset();
+			_timeout?.Destroy();
+			_timeout = null;
 			_index = 0;
 		}
 
@@ -665,6 +666,26 @@ public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, Emp
 			};
 
 			_poolInit = true;
+		}
+	}
+	public class ImageClient : WebClient
+	{
+		protected override WebRequest GetWebRequest(Uri address)
+		{
+			var request = (HttpWebRequest)base.GetWebRequest(address);
+			request.AutomaticDecompression = DecompressionMethods.GZip;
+
+			if (string.IsNullOrEmpty(request.UserAgent))
+			{
+				request.UserAgent = Community.Runtime.Analytics.UserAgent;
+			}
+
+			if (!address.IsLoopback && IPAddress.TryParse(Community.Runtime.Config.WebRequestIp, out var bindAddress))
+			{
+				request.ServicePoint.BindIPEndPointDelegate = (_, _, _) => new IPEndPoint(bindAddress, 0);
+			}
+
+			return request;
 		}
 	}
 	public struct ImageQueueResult

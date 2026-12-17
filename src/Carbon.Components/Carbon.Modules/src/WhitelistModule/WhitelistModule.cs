@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Carbon.Components;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Carbon.Base;
@@ -39,13 +40,10 @@ public partial class WhitelistModule : CarbonModule<WhitelistConfig, EmptyModule
 			return;
 		}
 
-		Permissions.UnregisterPermissions(this);
-		Permissions.RegisterPermission(ConfigInstance.BypassPermission, this);
+		AccessControl.Current.Unregister(this);
+		AccessControl.Current.Register(ConfigInstance.BypassPermission, this);
 
-		if (!Permissions.GroupExists(ConfigInstance.BypassGroup))
-		{
-			Permissions.CreateGroup(ConfigInstance.BypassGroup, "Whitelisted", 0);
-		}
+		AccessControl.Current.RegisterGroup(ConfigInstance.BypassGroup, "Whitelisted");
 	}
 	public override void OnDisabled(bool initialized)
 	{
@@ -85,18 +83,7 @@ public partial class WhitelistModule : CarbonModule<WhitelistConfig, EmptyModule
 
 	public bool CanBypass(string playerId)
 	{
-		if (!Permissions.UserExists(playerId))
-		{
-			Permissions.GetUserData(playerId, true);
-
-			if (Community.Runtime.Config.Permissions.AutoGrantPlayerGroup && !string.IsNullOrEmpty(Community.Runtime.Config.Permissions.PlayerDefaultGroup))
-			{
-				Permissions.AddUserGroup(playerId, Community.Runtime.Config.Permissions.PlayerDefaultGroup);
-			}
-		}
-
-		return Permissions.UserHasPermission(playerId, ConfigInstance.BypassPermission) ||
-		       (!string.IsNullOrEmpty(ConfigInstance.BypassGroup) && Permissions.UserHasGroup(playerId, ConfigInstance.BypassGroup));
+		return AccessControl.Current.Allows(playerId, ConfigInstance.BypassPermission) || AccessControl.Current.IsMember(playerId, ConfigInstance.BypassGroup);
 	}
 }
 

@@ -501,6 +501,11 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 				HookEx hook = new HookEx(type)
 					?? throw new Exception($"Hook is null, this is a bug");
 
+				if (string.IsNullOrEmpty(hook.HookName))
+				{
+					continue;
+				}
+
 				if (hook.Options.HasFlag(HookFlags.MetadataOnly))
 				{
 					hook.SetStatus(HookState.Inactive);

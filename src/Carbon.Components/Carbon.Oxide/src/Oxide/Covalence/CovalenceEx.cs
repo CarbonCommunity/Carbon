@@ -26,7 +26,6 @@
 		var field = IPlayerField;
 		var rustPlayer = field?.GetValue(player) as RustPlayer;
 
-		// The covalence database and the online player share one instance, so lookups by id see the live player
 		if (rustPlayer == null && !_players.TryGetValue(player.UserIDString, out rustPlayer))
 		{
 			rustPlayer = new RustPlayer(player);

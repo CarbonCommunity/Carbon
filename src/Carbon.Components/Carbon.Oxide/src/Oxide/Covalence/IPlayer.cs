@@ -18,7 +18,7 @@ public class RustPlayer : IPlayer
 		Name = Oxide.Plugins.ExtensionMethods.Sanitize(player.displayName);
 		LastCommand = 0;
 		IsServer = false;
-		perms = Community.Runtime.Core.permission;
+		perms = Interface.Oxide.Permission;
 	}
 	public RustPlayer(string id, UserData data)
 	{
@@ -26,7 +26,7 @@ public class RustPlayer : IPlayer
 		Name = Oxide.Plugins.ExtensionMethods.Sanitize(data.LastSeenNickname);
 		LastCommand = 0;
 		IsServer = false;
-		perms = Community.Runtime.Core.permission;
+		perms = Interface.Oxide.Permission;
 	}
 
 	private static Permission perms;

@@ -13,7 +13,6 @@ public class Defines
 		GetScriptsFolder();
 		GetExtensionsFolder();
 		GetLogsFolder();
-		GetLangFolder();
 
 		try
 		{
@@ -36,7 +35,6 @@ public class Defines
 	internal static string _customConfigFolder;
 	internal static string _customDataFolder;
 	internal static string _customModifierFolder;
-	internal static string _customLangFolder;
 	internal static string _customModuleFolder;
 	internal static string _customExtensionsFolder;
 	internal static string _customProfilesFolder;
@@ -54,7 +52,6 @@ public class Defines
 		_customConfigFolder = Switches.GetConfigDir();
 		_customDataFolder = Switches.GetDataDir();
 		_customModifierFolder = Switches.GetModifierDir();
-		_customLangFolder = Switches.GetLangDir();
 		_customModuleFolder = Switches.GetModuleDir();
 		_customExtensionsFolder = Switches.GetExtDir();
 		_customLogsFolder = Switches.GetLogDir();
@@ -244,14 +241,6 @@ public class Defines
 	{
 		_initializeCommandLine();
 		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customProfilesFolder) ? Path.Combine(GetRootFolder(), "profiles") : _customProfilesFolder);
-		Directory.CreateDirectory(folder);
-
-		return folder;
-	}
-	public static string GetLangFolder()
-	{
-		_initializeCommandLine();
-		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customLangFolder) ? Path.Combine(GetRootFolder(), "lang") : _customLangFolder);
 		Directory.CreateDirectory(folder);
 
 		return folder;

@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Carbon.Extensions;
 using Carbon.Test;
+using Oxide.Core.Libraries;
 
 namespace Carbon.Plugins;
 

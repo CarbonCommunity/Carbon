@@ -1,7 +1,7 @@
 ﻿namespace Carbon.Components;
 
 /// <summary>
-/// Main-thread dispatcher. Runs queued callbacks on the next frame and ticks plugin timers.
+/// Main-thread dispatcher. Runs queued callbacks on the next frame and delayed ones later on.
 /// Thread-safe, so worker threads can use it to get back onto the main thread.
 /// </summary>
 public class Scheduler : FacepunchBehaviour
@@ -10,7 +10,7 @@ public class Scheduler : FacepunchBehaviour
 	private List<Action> _previous = new();
 	private readonly object _lock = new();
 
-	/// <summary>Fired every LateUpdate, after the frame queue ran. Timers hook into this.</summary>
+	/// <summary>Fired every LateUpdate, after the frame queue ran.</summary>
 	public event Action OnLateUpdate;
 
 	/// <summary>Queues <paramref name="callback"/> for the next frame.</summary>
@@ -34,7 +34,6 @@ public class Scheduler : FacepunchBehaviour
 			return;
 		}
 
-		// Swap buffers so callbacks can queue more work without mutating the list we're iterating
 		List<Action> queue;
 		lock (_lock)
 		{
@@ -58,15 +57,20 @@ public class Scheduler : FacepunchBehaviour
 		queue.Clear();
 	}
 
-	public void Awake()
+	/// <summary>Runs <paramref name="callback"/> once after the delay.</summary>
+	public Delay In(float seconds, Action callback)
 	{
-		TimerLibrary.PrimeClock();
+		return new Delay(this, seconds, callback, repeat: false);
+	}
+
+	/// <summary>Runs <paramref name="callback"/> repeatedly until the returned handle is destroyed.</summary>
+	public Delay Every(float seconds, Action callback)
+	{
+		return new Delay(this, seconds, callback, repeat: true);
 	}
 
 	public void LateUpdate()
 	{
-		TimerLibrary.ProcessTimers();
-
 		try
 		{
 			OnLateUpdate?.Invoke();
@@ -74,6 +78,65 @@ public class Scheduler : FacepunchBehaviour
 		catch (Exception exception)
 		{
 			Logger.Error("Failed to execute late-update callback", exception);
+		}
+	}
+
+	/// <summary>Handle of a delayed callback.</summary>
+	public sealed class Delay
+	{
+		private readonly Scheduler _scheduler;
+		private readonly Action _callback;
+		private readonly bool _repeat;
+
+		public bool Destroyed { get; private set; }
+
+		internal Delay(Scheduler scheduler, float seconds, Action callback, bool repeat)
+		{
+			_scheduler = scheduler;
+			_callback = callback;
+			_repeat = repeat;
+
+			if (repeat)
+			{
+				scheduler.InvokeRepeating(Run, seconds, seconds);
+			}
+			else
+			{
+				scheduler.Invoke(Run, seconds);
+			}
+		}
+
+		public void Destroy()
+		{
+			if (Destroyed)
+			{
+				return;
+			}
+
+			Destroyed = true;
+			_scheduler.CancelInvoke(Run);
+		}
+
+		private void Run()
+		{
+			if (Destroyed)
+			{
+				return;
+			}
+
+			if (!_repeat)
+			{
+				Destroyed = true;
+			}
+
+			try
+			{
+				_callback?.Invoke();
+			}
+			catch (Exception exception)
+			{
+				Logger.Error("Failed to execute delayed callback", exception);
+			}
 		}
 	}
 }

@@ -42,7 +42,7 @@ public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, Hamm
 
 	public ModalModule Modal;
 
-	private Timer timer;
+	private Scheduler.Delay timer;
 
 	public override void Init()
 	{
@@ -60,7 +60,7 @@ public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, Hamm
 	{
 		base.OnEnabled(initialized);
 		timer?.Destroy();
-		timer = Community.Runtime.Core.timer.Every(UIRefreshRate, TickCheck);
+		timer = Community.Runtime.Scheduler.Every(UIRefreshRate, TickCheck);
 		ValidatePermanentPlayerInputHook();
 	}
 
@@ -1204,7 +1204,7 @@ public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, Hamm
 		{
 			ConfigInstance.UIRefreshRate = value.Clamp(0f, 2.5f);
 			timer?.Destroy();
-			timer = Community.Runtime.Core.timer.Every(ConfigInstance.UIRefreshRate, TickCheck);
+			timer = Community.Runtime.Scheduler.Every(ConfigInstance.UIRefreshRate, TickCheck);
 			Save();
 		}
 	}

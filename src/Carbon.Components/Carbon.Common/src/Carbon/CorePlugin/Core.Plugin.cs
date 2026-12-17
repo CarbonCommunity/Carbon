@@ -11,7 +11,7 @@ namespace Carbon.Core;
 
 #pragma warning disable IDE0051
 
-public partial class CorePlugin : CarbonPlugin
+public partial class CorePlugin : VanillaPlugin
 {
 	/// <summary>A plugin unit found on disk, and the source responsible for it.</summary>
 	public struct ProcessableFile
@@ -95,12 +95,7 @@ public partial class CorePlugin : CarbonPlugin
 			return false;
 		}
 
-		foreach (var player in BasePlayer.activePlayerList)
-		{
-			permission.RefreshUser(player);
-		}
-
-		timer.Every(5f, () =>
+		Community.Runtime.Scheduler.Every(5f, () =>
 		{
 			if (Community.Runtime == null || Logger.CoreLog == null || !Logger.CoreLog.HasInit || Logger.CoreLog.PendingCount == 0 || Community.Runtime.Config.Logging.LogFileMode != 1)
 			{
@@ -136,7 +131,6 @@ public partial class CorePlugin : CarbonPlugin
 
 	private void OnServerSave()
 	{
-		Community.Runtime.Permission.SaveData();
 		Community.Runtime.Modules.OnServerSave();
 
 		Community.Runtime.Events
@@ -160,10 +154,5 @@ public partial class CorePlugin : CarbonPlugin
 		Application.SetStackTraceLogType(LogType.Error, _defaultErrorTrace);
 		Application.SetStackTraceLogType(LogType.Assert, _defaultAssertTrace);
 		Application.SetStackTraceLogType(LogType.Exception, _defaultExceptionTrace);
-	}
-
-	protected override void LoadDefaultMessages()
-	{
-		lang.RegisterMessages(Localisation.Phrases, this);
 	}
 }

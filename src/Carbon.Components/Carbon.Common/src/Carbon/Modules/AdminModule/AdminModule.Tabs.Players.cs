@@ -16,6 +16,9 @@ public partial class AdminModule
 	{
 		public static readonly List<BasePlayer> BlindedPlayers = [];
 
+		/// <summary>Fired while listing the options of a player, with the column to add to.</summary>
+		public static event Action<Tab, PlayerSession, BasePlayer, int> PlayerOptions;
+
 		public static Tab Get()
 		{
 			var players = new Tab("players", "Players", Community.Runtime.Core, (instance, tab) =>
@@ -112,24 +115,9 @@ public partial class AdminModule
 				PlayerFlags(1, tab, player);
 			});
 
-			if (Singleton.HasAccess(aap.Player, "permissions.use"))
-			{
-				tab.AddName(column, $"Permissions", TextAnchor.MiddleLeft);
-				{
-					tab.AddButton(column, "View Permissions", ap =>
-					{
-						var perms = Singleton.FindTab("permissions");
-						var permission = Community.Runtime.Core.permission;
-						Singleton.SetTab(ap.Player, "permissions");
+			PlayerOptions?.Invoke(tab, aap, player, column);
 
-						ap.SetStorage(tab, "player", player.UserIDString);
-						PermissionsTab.GeneratePlayers(perms, permission, ap);
-						PermissionsTab.GenerateHookables(perms, ap, permission, permission.FindUser(player.UserIDString), null, PermissionsTab.HookableTypes.Plugin);
-					}, _ => Tab.OptionButton.Types.Important);
-				}
-			}
-
-			if (aap.Player.IsAdmin || Singleton.Permissions.UserHasPermission(aap.Player.UserIDString, "carbon.cmod"))
+			if (aap.Player.IsAdmin || AccessControl.Current.Allows(aap.Player.UserIDString, "carbon.cmod"))
 			{
 				tab.AddButtonArray(column, new Tab.OptionButton("Kick", _ =>
 				{
@@ -301,7 +289,7 @@ public partial class AdminModule
 							BlindPlayer(aap.Player, player);
 							ShowInfo(column, tab, ap, player);
 
-							if (ap.Player == player) Core.timer.In(1, () => { Singleton.Close(player); });
+							if (ap.Player == player) Community.Runtime.Scheduler.In(1, () => { Singleton.Close(player); });
 						}, null);
 					});
 				}

@@ -55,11 +55,11 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 
 		if (!initialized) return;
 
-		Permissions.RegisterPermission(ConfigInstance.VanishPermission, this);
-		Permissions.RegisterPermission(ConfigInstance.VanishUnlockWhileVanishedPermission, this);
-		Permissions.RegisterPermission(ConfigInstance.PermanentVanishPermission, this);
+		AccessControl.Current.Register(ConfigInstance.VanishPermission, this);
+		AccessControl.Current.Register(ConfigInstance.VanishUnlockWhileVanishedPermission, this);
+		AccessControl.Current.Register(ConfigInstance.PermanentVanishPermission, this);
 
-		Community.Runtime.Core.cmd.AddCommand(ConfigInstance.VanishCommand, this, nameof(Vanish), permissions: new [] { ConfigInstance.VanishPermission });
+		Community.Runtime.Core.cmd.AddCommand(ConfigInstance.VanishCommand, this, nameof(Vanish), rules: [new AccessAttribute(ConfigInstance.VanishPermission)]);
 	}
 	public override void OnDisabled(bool initialized)
 	{
@@ -86,7 +86,7 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 	private object CanUseLockedEntity(BasePlayer player, BaseLock @lock)
 	{
 		if (_vanishedPlayers.ContainsKey(player.userID)
-			&& Permissions.UserHasPermission(player.UserIDString, ConfigInstance.VanishUnlockWhileVanishedPermission))
+			&& AccessControl.Current.Allows(player.UserIDString, ConfigInstance.VanishUnlockWhileVanishedPermission))
 		{
 			return true;
 		}
@@ -119,7 +119,7 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 	}
 	private void OnPlayerSleepEnded(BasePlayer self)
 	{
-		if (Permissions.UserHasPermission(self.UserIDString, ConfigInstance.PermanentVanishPermission))
+		if (AccessControl.Current.Allows(self.UserIDString, ConfigInstance.PermanentVanishPermission, adminByDefault: false))
 		{
 			DoVanish(self, true);
 			return;
@@ -162,7 +162,7 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 
 		if (!wants && _vanishedPlayers.TryGetValue(player.userID, out var originalPosition))
 		{
-			if (!ignorePermanentVanish && Permissions.UserHasPermission(player.UserIDString, ConfigInstance.PermanentVanishPermission))
+			if (!ignorePermanentVanish && AccessControl.Current.Allows(player.UserIDString, ConfigInstance.PermanentVanishPermission, adminByDefault: false))
 			{
 				player.ChatMessage("You're permanently vanished due to your permission and/or group.");
 				return;
@@ -477,7 +477,7 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 			if (player != null &&
 			    Singleton != null && Singleton.IsEnabled() &&
 			    Singleton.IsPlayerVanished(player) &&
-			    Singleton.Permissions.UserHasPermission(player.UserIDString, Singleton.ConfigInstance.VanishUnlockWhileVanishedPermission))
+			    AccessControl.Current.Allows(player.UserIDString, Singleton.ConfigInstance.VanishUnlockWhileVanishedPermission))
 			{
 				__result = true;
 				return false;
@@ -591,7 +591,7 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 
 			if (player != null &&
 			    Singleton.IsPlayerVanished(player) &&
-			    Singleton.Permissions.UserHasPermission(player.UserIDString, Singleton.ConfigInstance.VanishUnlockWhileVanishedPermission))
+			    AccessControl.Current.Allows(player.UserIDString, Singleton.ConfigInstance.VanishUnlockWhileVanishedPermission))
 			{
 				__result = false;
 				return false;

@@ -10,10 +10,46 @@ namespace Oxide.Core;
 /// </summary>
 public class OxideMod
 {
-	public DataFileSystem DataFileSystem => Community.Runtime.DataFileSystem;
+	/// <summary>JSON data files under carbon/data.</summary>
+	public DataFileSystem DataFileSystem { get; private set; } = new(Defines.GetDataFolder());
+
 	public PluginManager RootPluginManager { get; private set; } = new();
 
-	public Permission Permission => Community.Runtime.Permission;
+	/// <summary>Server-wide permission system, its storage is picked by the config.</summary>
+	public Permission Permission
+	{
+		get;
+		internal set
+		{
+			field = value;
+			value.OnUserRefreshed += OnUserRefreshed;
+		}
+	}
+
+	/// <summary>Shared lang library, for callers without a plugin of their own.</summary>
+	public Lang Lang => field ??= new Lang(Community.Runtime.Core);
+
+	/// <summary>Shared web requests library, for callers without a plugin of their own.</summary>
+	public WebRequests WebRequests { get; } = new();
+
+	/// <summary>Shared command library, for callers without a plugin of their own.</summary>
+	public Command Command { get; } = new();
+
+	private static void OnUserRefreshed(BasePlayer player, UserData data)
+	{
+		var iplayer = player.AsIPlayer();
+		iplayer.Name = player.displayName.Replace("{", "{{").Replace("}", "}}");
+	}
+
+	internal static Permission CreatePermission()
+	{
+		return PermissionsConfig.Current.PermissionSerialization switch
+		{
+			Permission.SerializationMode.Storeless => new PermissionStoreless(),
+			Permission.SerializationMode.SQL => new PermissionSql(),
+			_ => new Permission()
+		};
+	}
 
 	public string RootDirectory { get; private set; }
 	public string InstanceDirectory { get; private set; }
@@ -45,7 +81,7 @@ public class OxideMod
 
 		ConfigDirectory = Defines.GetConfigsFolder();
 		DataDirectory = Defines.GetDataFolder();
-		LangDirectory = Defines.GetLangFolder();
+		LangDirectory = OxideLanguages.GetFolder();
 		LogDirectory = Defines.GetLogsFolder();
 		PluginDirectory = Defines.GetScriptsFolder();
 		TempDirectory = Defines.GetTempFolder();
@@ -121,12 +157,10 @@ public class OxideMod
 
 	public void OnSave()
 	{
-
 	}
 
 	public void OnShutdown()
 	{
-		// Carbon saves permissions itself on shutdown
 		IsShuttingDown = true;
 	}
 
@@ -336,12 +370,11 @@ public class OxideMod
 	{
 		var type = typeof(T);
 
-		// Shared libraries map to the native instances Carbon's core plugin uses
-		if (type == typeof(Permission)) return Community.Runtime.Permission as T;
-		if (type == typeof(Lang)) return Community.Runtime.Core.lang as T;
-		if (type == typeof(CommandLibrary)) return Community.Runtime.Core.cmd as T;
-		if (type == typeof(WebRequests)) return Community.Runtime.Core.webrequest as T;
-		if (type == typeof(TimerLibrary)) return Community.Runtime.Core.timer?.Library as T;
+		if (type == typeof(Permission)) return Permission as T;
+		if (type == typeof(Lang)) return Lang as T;
+		if (type == typeof(Command)) return Command as T;
+		if (type == typeof(WebRequests)) return WebRequests as T;
+		if (type == typeof(Oxide.Core.Libraries.Timer)) return OxideCore.Singleton?.timer?.Library as T;
 
 		name ??= type.Name;
 
@@ -387,7 +420,6 @@ public class OxideMod
 
 	public void LoadAllPlugins(bool init = false)
 	{
-
 	}
 
 	public static readonly VersionNumber Version = new(_assemblyVersion.Major, _assemblyVersion.Minor, _assemblyVersion.Build);

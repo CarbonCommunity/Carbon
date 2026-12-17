@@ -49,7 +49,6 @@ public class EnumerableVectorConverter<T> : JsonConverter
 			return null;
 		}
 
-		// Oxide's build reads this back as a JObject, which can't round-trip the array WriteJson emits.
 		var array = JArray.Load(reader);
 		var list = new List<T>(array.Count);
 

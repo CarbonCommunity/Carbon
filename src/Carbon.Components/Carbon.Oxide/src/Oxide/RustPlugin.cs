@@ -1,10 +1,9 @@
 ﻿namespace Oxide.Plugins;
 
 /// <summary>
-/// Oxide's plugin base. Everything generic comes from <see cref="CarbonPlugin"/>;
-/// this only adds the Oxide-only libraries and helpers.
+/// Oxide's Rust plugin base: the Rust libraries, chat and console printing.
 /// </summary>
-public class RustPlugin : CarbonPlugin
+public class RustPlugin : CSharpPlugin
 {
 	public Server server;
 	public Oxide.Core.Libraries.Plugins plugins;
@@ -17,7 +16,7 @@ public class RustPlugin : CarbonPlugin
 	public Player Player => rust.Player;
 	public Server Server => rust.Server;
 
-	public override void Setup(string name, string author, VersionNumber version, string description)
+	public override void Setup(string name, string author, Carbon.VersionNumber version, string description)
 	{
 		base.Setup(name, author, version, description);
 
@@ -29,6 +28,23 @@ public class RustPlugin : CarbonPlugin
 		covalence = new Covalence();
 	}
 
+	internal OnlinePlayersField[] OnlinePlayers { get; private set; }
+
+	public override void ILoadConfig()
+	{
+		OnlinePlayers = OnlinePlayersField.Find(this);
+
+		foreach (var field in OnlinePlayers)
+		{
+			foreach (var player in BasePlayer.activePlayerList)
+			{
+				field.Add(player);
+			}
+		}
+
+		base.ILoadConfig();
+	}
+
 	public virtual void HandleAddedToManager(PluginManager manager) { }
 	public virtual void HandleRemovedFromManager(PluginManager manager) { }
 
@@ -37,55 +53,120 @@ public class RustPlugin : CarbonPlugin
 		return Interface.Oxide.GetLibrary<T>(name);
 	}
 
-	#region Covalence
+	#region Printing
 
-	private void RegisterPermissions(IEnumerable<string> perms)
+	private static string Format(string format, object[] args) => args == null || args.Length == 0 ? format : string.Format(format, args);
+
+	private static long ChatId =>
+#if MINIMAL
+		0;
+#else
+		Community.Runtime.Core.DefaultServerChatId;
+#endif
+
+	protected void PrintToConsole(BasePlayer player, string format, params object[] args)
 	{
-		if (perms == null)
+		if (player == null || player.net == null)
 		{
 			return;
 		}
 
-		foreach (var perm in perms)
+		player.SendConsoleCommand("echo " + Format(format, args));
+	}
+
+	protected void PrintToConsole(string format, params object[] args)
+	{
+		if (BasePlayer.activePlayerList.Count >= 1)
 		{
-			if (!string.IsNullOrEmpty(perm) && !permission.PermissionExists(perm))
-			{
-				permission.RegisterPermission(perm, this);
-			}
+			ConsoleNetwork.BroadcastToAllClients("echo " + Format(format, args));
 		}
 	}
 
-	public void AddCovalenceCommandSingle(string command, string callback, string perm)
+	protected void PrintToChat(BasePlayer player, string format, params object[] args)
 	{
-		AddCovalenceCommand([command], callback, perm);
+		PrintToChat(player, format, ChatId, args);
 	}
 
-	public void AddCovalenceCommand(string command, string callback, params string[] perms)
+	protected void PrintToChat(string format, params object[] args)
 	{
-		cmd.AddCommand(command, this, callback, permissions: perms);
-		RegisterPermissions(perms);
+		PrintToChat(format, ChatId, args);
 	}
 
-	public void AddCovalenceCommand(string[] commands, string callback, string perm)
+	protected void PrintToChat(BasePlayer player, string format, long chatId, params object[] args)
 	{
-		AddCovalenceCommand(commands, callback, string.IsNullOrEmpty(perm) ? [] : [perm]);
-	}
-
-	public void AddCovalenceCommand(string[] commands, string callback, params string[] perms)
-	{
-		foreach (var command in commands)
+		if (player == null || player.net == null)
 		{
-			cmd.AddCommand(command, this, callback, permissions: perms);
+			return;
 		}
 
-		RegisterPermissions(perms);
+		player.SendConsoleCommand("chat.add", 2, chatId, Format(format, args));
 	}
 
-	protected void AddUniversalCommand(string command, string callback, params string[] perms)
-		=> AddCovalenceCommand(command, callback, perms);
+	protected void PrintToChat(string format, long chatId, params object[] args)
+	{
+		if (BasePlayer.activePlayerList.Count > 0)
+		{
+			ConsoleNetwork.BroadcastToAllClients("chat.add", 2, chatId, Format(format, args));
+		}
+	}
 
-	protected void AddUniversalCommand(string[] commands, string callback, params string[] perms)
-		=> AddCovalenceCommand(commands, callback, perms);
+	/// <summary>Replies to whoever ran a console command: the player's console, or the server log.</summary>
+	protected void SendReply(ConsoleSystem.Arg arg, string format, params object[] args)
+	{
+		var basePlayer = arg?.Connection?.player as BasePlayer;
+
+		if (basePlayer != null && basePlayer.net != null)
+		{
+			basePlayer.SendConsoleCommand($"echo {Format(format, args)}");
+			return;
+		}
+
+		Puts(format, args);
+	}
+
+	protected void SendReply(BasePlayer player, string format, params object[] args)
+	{
+		PrintToChat(player, format, args);
+	}
+
+	protected void SendWarning(ConsoleSystem.Arg arg, string format, params object[] args)
+	{
+		var basePlayer = arg?.Connection?.player as BasePlayer;
+
+		if (basePlayer != null && basePlayer.net != null)
+		{
+			basePlayer.SendConsoleCommand($"echo {Format(format, args)}");
+			return;
+		}
+
+		PrintWarning(format, args);
+	}
+
+	protected void SendError(ConsoleSystem.Arg arg, string format, params object[] args)
+	{
+		var basePlayer = arg?.Connection?.player as BasePlayer;
+
+		if (basePlayer != null && basePlayer.net != null)
+		{
+			basePlayer.SendConsoleCommand($"echo {Format(format, args)}");
+			return;
+		}
+
+		PrintError(format, args);
+	}
 
 	#endregion
+
+	protected void ForcePlayerPosition(BasePlayer player, Vector3 destination)
+	{
+		player.MovePosition(destination);
+
+		if (!player.IsSpectating() || Vector3.Distance(player.transform.position, destination) > 25.0)
+		{
+			player.ClientRPC(RpcTarget.Player("ForcePositionTo", player), destination);
+			return;
+		}
+
+		player.SendNetworkUpdate(BasePlayer.NetworkQueue.UpdateDistance);
+	}
 }

@@ -33,7 +33,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 
 	public static AdminModule Singleton { get; internal set; }
 
-	public static CorePlugin Core = Community.Runtime.Core;
+	public static CorePlugin Core => Community.Runtime.Core;
 	public ImageDatabaseModule ImageDatabase;
 	public ColorPickerModule ColorPicker;
 	public DatePickerModule DatePicker;
@@ -74,7 +74,6 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		"environment.use",
 		"modules.use",
 		"modules.config_edit",
-		"permissions.use",
 		"players.use",
 		"players.inventory_management",
 		"players.craft_queue",
@@ -205,7 +204,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 
 		for(int i = 0; i < AdminPermissions.Length; i++)
 		{
-			Permissions.RegisterPermission($"adminmodule.{AdminPermissions[i]}", this);
+			AccessControl.Current.Register($"adminmodule.{AdminPermissions[i]}", this);
 		}
 
 		ImageDatabase ??= BaseModule.GetModule<ImageDatabaseModule>();
@@ -288,16 +287,10 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 				["logverbosity"] = "Log Verbosity (Debug)",
 				["logseverity"] = "Log Severity",
 				["misc"] = "Miscellaneous",
-				["serverlang"] = "Server Language",
 				["webreqip"] = "WebRequest IP",
-				["permmode"] = "Permission Mode",
 				["nocontent"] = "There are no options available.\nSelect a sub-tab to populate this area (if available).",
 				["consoleinfo"] = "Show Console Info",
 				["consoleinfo_help"] = "Show the Windows-only Carbon information at the bottom of the console.",
-				["playerdefgroup"] = "Player Group",
-				["admindefgroup"] = "Admin Group",
-				["moderatordefgroup"] = "Moderator Group",
-				["permissions"] = "Permissions",
 				["debugging"] = "Debugging",
 				["scriptdebugorigin"] = "Script Debugging Origin",
 				["scriptdebugorigin_help"] = "Whenever a debugger is attached on server boot, the compiler will replace the debugging origin of the plugin file.",
@@ -345,13 +338,16 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 			return true;
 		}
 
-		if (Permissions.UserHasPermission(player.UserIDString, $"adminmodule.{access}"))
+		if (AccessControl.Current.Allows(player.UserIDString, $"adminmodule.{access}"))
 		{
 			return true;
 		}
 
 		return false;
 	}
+	/// <summary>Fired while tabs get generated, to register more of them.</summary>
+	public static event Action<AdminModule> ExtraTabs;
+
 	public void GenerateTabs()
 	{
 		UnregisterAllTabs();
@@ -359,7 +355,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		RegisterTab(CarbonTab.Get());
 		RegisterTab(PlayersTab.Get());
 		RegisterTab(EntitiesTab.Get());
-		RegisterTab(PermissionsTab.Get());
+		ExtraTabs?.Invoke(this);
 		RegisterTab(ModulesTab.Get());
 		RegisterTab(EnvironmentTab.Get());
 		RegisterTab(PluginsTab.Get());
@@ -2351,8 +2347,8 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		ap.SetStorage(tab, "lootedent", player);
 		EntitiesTab.SendEntityToPlayer(ap.Player, player);
 
-		Core.timer.In(0.2f, () => Singleton.Close(ap.Player));
-		Core.timer.In(0.5f, () =>
+		Community.Runtime.Scheduler.In(0.2f, () => Singleton.Close(ap.Player));
+		Community.Runtime.Scheduler.In(0.5f, () =>
 		{
 			EntitiesTab.SendEntityToPlayer(ap.Player, player);
 
@@ -2377,7 +2373,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 
 		ap.Player.inventory.loot.Clear();
 
-		Core.timer.In(0.5f, () =>
+		Community.Runtime.Scheduler.In(0.5f, () =>
 		{
 			EntitiesTab.LastContainerLooter = ap;
 			ap.SetStorage(tab, "lootedent", ap.Player);

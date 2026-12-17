@@ -1,5 +1,6 @@
 ﻿#if !TESTS_NO_PERMISSION_SQL_MIGRATION
 using Carbon.Test;
+using Oxide.Core.Libraries;
 
 namespace Carbon.Plugins;
 

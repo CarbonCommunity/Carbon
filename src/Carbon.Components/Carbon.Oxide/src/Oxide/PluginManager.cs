@@ -30,12 +30,12 @@ public class PluginManager
 
 	public Plugin GetPlugin(string name)
 	{
-		if (name == "RustCore") return Community.Runtime.Core;
+		if (name == "RustCore") return OxideCore.Singleton;
 
-		return Community.Runtime.Plugins.FindPlugin(name);
+		return Community.Runtime.Plugins.FindPlugin(name) as Plugin;
 	}
 	public IEnumerable<Plugin> GetPlugins()
 	{
-		return Community.Runtime.Plugins.Plugins.AsEnumerable();
+		return Community.Runtime.Plugins.Plugins.OfType<Plugin>();
 	}
 }

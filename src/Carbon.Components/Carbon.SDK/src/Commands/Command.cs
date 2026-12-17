@@ -169,8 +169,7 @@ public class Command : IDisposable
 	public class Authentication
 	{
 		public int AuthLevel { get; set; }
-		public string[] Permissions { get; set; }
-		public string[] Groups { get; set; }
+		public CommandRuleAttribute[] Rules { get; set; }
 		public int Cooldown { get; set; }
 		public bool DoCooldownPenalty { get; set; }
 	}

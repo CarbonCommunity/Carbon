@@ -175,27 +175,20 @@ public class HookMethodAttribute : Attribute
 	}
 }
 
-[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+/// <summary>Base of attributes restricting who can run a command. Any one of the same kind is enough, different kinds must all allow.</summary>
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = true)]
 [MeansImplicitUse]
-public class PermissionAttribute : Attribute
+public abstract class CommandRuleAttribute : Attribute
 {
-	public string Name { get; }
+	/// <summary>Key of the phrase shown to players that get denied.</summary>
+	public virtual string DeniedPhrase => "no_perm";
 
-	public PermissionAttribute(string permission)
+	/// <summary>Whether the player may run the command.</summary>
+	public abstract bool Allows(string playerId);
+
+	/// <summary>Called once per command, with the plugin or module owning it.</summary>
+	public virtual void Register(object owner)
 	{
-		Name = permission;
-	}
-}
-
-[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
-[MeansImplicitUse]
-public class GroupAttribute : Attribute
-{
-	public string Name { get; }
-
-	public GroupAttribute(string group)
-	{
-		Name = group;
 	}
 }
 

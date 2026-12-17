@@ -20,7 +20,6 @@ public class Defines
 		GetScriptsFolder();
 		GetExtensionsFolder();
 		GetLogsFolder();
-		GetLangFolder();
 	}
 
 	internal static string _customRustRootFolder;
@@ -30,7 +29,6 @@ public class Defines
 	internal static string _customConfigFolder;
 	internal static string _customDataFolder;
 	internal static string _customModifierFolder;
-	internal static string _customLangFolder;
 	internal static string _customModuleFolder;
 	internal static string _customExtensionsFolder;
 	internal static string _customProfilesFolder;
@@ -62,7 +60,6 @@ public class Defines
 		_customConfigFolder = "-carbon.configdir".GetArgumentResult();
 		_customDataFolder = "-carbon.datadir".GetArgumentResult();
 		_customModifierFolder = "-carbon.modifierdir".GetArgumentResult();
-		_customLangFolder = "-carbon.langdir".GetArgumentResult();
 		_customModuleFolder = "-carbon.moduledir".GetArgumentResult();
 		_customExtensionsFolder = "-carbon.extdir".GetArgumentResult();
 		_customLogsFolder = "-carbon.logdir".GetArgumentResult();
@@ -240,14 +237,6 @@ public class Defines
 	{
 		_initializeCommandLine();
 		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customProfilesFolder) ? Path.Combine(GetRootFolder(), "profiles") : _customProfilesFolder);
-		Directory.CreateDirectory(folder);
-
-		return folder;
-	}
-	public static string GetLangFolder()
-	{
-		_initializeCommandLine();
-		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customLangFolder) ? Path.Combine(GetRootFolder(), "lang") : _customLangFolder);
 		Directory.CreateDirectory(folder);
 
 		return folder;

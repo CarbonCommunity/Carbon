@@ -21,9 +21,20 @@ public partial class OxideCore : CarbonPlugin
 	private static readonly uint OnUserUnbanned = HookStringPool.GetOrAdd(nameof(OnUserUnbanned));
 	private static readonly uint OnPlayerLanguageChangedHook = HookStringPool.GetOrAdd("OnPlayerLanguageChanged");
 
+	/// <summary>The loaded instance.</summary>
+	public static OxideCore Singleton { get; private set; }
+
+	public override bool ManualCommands => true;
+
+	public override void Setup(string name, string author, Carbon.VersionNumber version, string description)
+	{
+		base.Setup(name, author, version, description);
+
+		Singleton = this;
+	}
+
 	private void OnServerInitialized()
 	{
-		// Make sure everyone online has a covalence player attached
 		foreach (var player in BasePlayer.allPlayerList)
 		{
 			if (!player.IsNpc)
@@ -46,6 +57,11 @@ public partial class OxideCore : CarbonPlugin
 	private void OnPlayerDisconnected(BasePlayer player, string reason)
 	{
 		HookCaller.CallStaticHook(OnUserDisconnected, player?.AsIPlayer(), reason);
+
+		if (player is not null)
+		{
+			NextTick(() => OnlinePlayersField.Disconnected(player));
+		}
 	}
 
 	private void OnPlayerKicked(BasePlayer player, string reason)
@@ -75,7 +91,6 @@ public partial class OxideCore : CarbonPlugin
 
 	private void OnPlayerLanguageChanged(BasePlayer player, string language)
 	{
-		// Same hook name, IPlayer flavour. Our own BasePlayer overload won't match the IPlayer arguments.
 		HookCaller.CallStaticHook(OnPlayerLanguageChangedHook, player.AsIPlayer(), language);
 	}
 

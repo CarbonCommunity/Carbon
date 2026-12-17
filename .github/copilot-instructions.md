@@ -83,9 +83,11 @@ Carbon is split into mostly-independent **components** (`src/Carbon.Components`)
   events, commands, file watcher, analytics, downloads, assemblies.
 - `Community.Runtime` owns the Carbon runtime: `PluginSources` (plugin file sources + compilation),
   `HookManager` (`PatchManager`), `Scheduler` (main-thread queue), `Modules` (`ModuleRegistry`),
-  `Permission`, `DataFileSystem`, `Core` (`CorePlugin`).
-- Plugins derive from `Carbon.Plugins.CarbonPlugin` (: `Plugin` : `BaseHookable`). Oxide's `RustPlugin`
-  lives in `Carbon.Oxide` and derives from `CarbonPlugin`.
+  `Core` (`CorePlugin`).
+- `VanillaPlugin` (: `Plugin` : `BaseHookable`) is the Oxide-free plugin base: hooks, commands, CUI.
+  `CarbonPlugin` lives in `Carbon.Oxide` and derives from Oxide's `RustPlugin`.
+- Permissions, lang, timers, web requests, plugin configs and data files are Oxide's and only exist in
+  `Carbon.Oxide`. Carbon's own features go through `AccessControl`, `Localisation.Translator` and `Scheduler`.
 - **Carbon.Common, SDK, Bootstrap, Carbon, Compat, Modules and the Base/Community hooks must not reference
   Oxide.** Anything Oxide-specific goes into `Carbon.Oxide` and plugs into Carbon's public extension points
   (listed in `docs/CARBON-3.md`). Add a new extension point rather than an Oxide special case.
@@ -134,9 +136,8 @@ Preserve existing headers when editing; match the surrounding file when adding n
 
 - **Match the surrounding code.** This is a large, established codebase — mirror local naming,
   patterns, and structure rather than introducing new idioms.
-- The native plugin API keeps Oxide's member names (`timer`, `permission`, `lang`, `Puts`..) so plugins port
-  easily. When touching plugin-facing or `Carbon.Oxide` code, preserve backward compatibility; types Carbon
-  provides natively are mapped for Oxide plugins in `OxideTypeMap`.
+- When touching plugin-facing or `Carbon.Oxide` code, preserve backward compatibility with Oxide. Only the CUI
+  types are Carbon's, `Oxide.Game.Rust.Cui` derives from them (see `OxideTypeMap`).
 - **Hooks** are largely **generated** (`Carbon.Hooks.Generator` from Oxide `.opj` files). Prefer
   understanding the generation pipeline over hand-editing generated hook output.
 - The `Carbon.SDK` project holds only low-level shared types needed below `Carbon.Common`; prefer concrete,

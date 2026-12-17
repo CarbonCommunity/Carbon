@@ -233,23 +233,6 @@ public partial struct Analytics
 	}
 
 	/// <summary>
-	/// Metric executed whenever permissions become migrated.
-	/// </summary>
-	public static void perms_migration(Permission.SerializationMode mode, int groups, int users)
-	{
-		if (!Enabled)
-		{
-			return;
-		}
-
-		Singleton.
-			Include("mode", mode.ToString()).
-			Include("groups", groups.ToString("n0")).
-			Include("users", users.ToString("n0")).
-			Submit("perms_migration");
-	}
-
-	/// <summary>
 	/// Metric executed whenever the WebControlPanel Bridge-based server successfully gets connected.
 	/// </summary>
 	public static void webcontrolpanel_serverconnect()

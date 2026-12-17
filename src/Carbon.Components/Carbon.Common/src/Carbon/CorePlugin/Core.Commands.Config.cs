@@ -93,17 +93,13 @@ public partial class CorePlugin
 	[AuthLevel(2)]
 	private int LogFileType { get { return Community.Runtime.Config.Logging.LogFileMode; } set { Community.Runtime.Config.Logging.LogFileMode = Mathf.Clamp(value, 0, 2); Community.Runtime.SaveConfig(); } }
 
-	[CommandVar("language", "Server language used by the Language API.")]
-	[AuthLevel(2)]
-	private string Language { get { return Community.Runtime.Config.Language; } set { Community.Runtime.Config.Language = value; Community.Runtime.SaveConfig(); } }
-
 	[CommandVar("unloadonfailure", "Unload already loaded plugins when recompilation attempt fails. (Disabled by default)")]
 	[AuthLevel(2)]
 	private bool UnloadOnFailure { get { return Community.Runtime.Config.Compiler.UnloadOnFailure; } set { Community.Runtime.Config.Compiler.UnloadOnFailure = value; Community.Runtime.SaveConfig(); } }
 
 	[CommandVar("bypassadmincooldowns", "Bypasses the command cooldowns for admin-authed players.")]
 	[AuthLevel(2)]
-	private bool BypassAdminCooldowns { get { return Community.Runtime.Config.Permissions.BypassAdminCooldowns; } set { Community.Runtime.Config.Permissions.BypassAdminCooldowns = value; Community.Runtime.SaveConfig(); } }
+	private bool BypassAdminCooldowns { get { return Community.Runtime.Config.Misc.BypassAdminCooldowns; } set { Community.Runtime.Config.Misc.BypassAdminCooldowns = value; Community.Runtime.SaveConfig(); } }
 
 	[CommandVar("logsplitsize", "The size for each log (in megabytes) required for it to be split into separate chunks.")]
 	[AuthLevel(2)]

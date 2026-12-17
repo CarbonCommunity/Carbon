@@ -29,12 +29,11 @@ namespace Oxide.Plugins
 
 			private static Dictionary<string, UserData> _allSource;
 
-			// Follows the live permission data, which is replaced on every permission reload or storage migration
 			public IEnumerable<IPlayer> All
 			{
 				get
 				{
-					if (Community.Runtime?.Permission?.userdata is { } data && !ReferenceEquals(data, _allSource))
+					if (Interface.Oxide?.Permission?.userdata is { } data && !ReferenceEquals(data, _allSource))
 					{
 						RefreshDatabase(data);
 					}

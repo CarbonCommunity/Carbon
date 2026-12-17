@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Carbon.Components;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -53,31 +54,17 @@ public partial class SelectiveEACModule : CarbonModule<SelectiveEACConfig, Empty
 			return;
 		}
 
-		Permissions.UnregisterPermissions(this);
-		Permissions.RegisterPermission(ConfigInstance.UsePermission, this);
+		AccessControl.Current.Unregister(this);
+		AccessControl.Current.Register(ConfigInstance.UsePermission, this);
 
-		if (!Permissions.GroupExists(ConfigInstance.UseGroup))
-		{
-			Permissions.CreateGroup(ConfigInstance.UseGroup, "Selective EAC", 0);
-		}
+		AccessControl.Current.RegisterGroup(ConfigInstance.UseGroup, "Selective EAC");
 	}
 
 	private static bool CanBypass(Connection connection)
 	{
 		var id = connection.userid.ToString();
-		var permissions = Community.Runtime.Core.permission;
 
-		if (!permissions.UserExists(id))
-		{
-			permissions.GetUserData(id, true);
-
-			if (Community.Runtime.Config.Permissions.AutoGrantPlayerGroup && !string.IsNullOrEmpty(Community.Runtime.Config.Permissions.PlayerDefaultGroup))
-			{
-				permissions.AddUserGroup(id, Community.Runtime.Config.Permissions.PlayerDefaultGroup);
-			}
-		}
-
-		return Community.Runtime.Core.permission.UserHasPermission(id, Singleton.ConfigInstance.UsePermission) || Community.Runtime.Core.permission.UserHasGroup(id, Singleton.ConfigInstance.UseGroup);
+		return AccessControl.Current.Allows(id, Singleton.ConfigInstance.UsePermission) || AccessControl.Current.IsMember(id, Singleton.ConfigInstance.UseGroup);
 	}
 
 	private static int UserEncryptionOverride(Network.Server sv, Connection connection)

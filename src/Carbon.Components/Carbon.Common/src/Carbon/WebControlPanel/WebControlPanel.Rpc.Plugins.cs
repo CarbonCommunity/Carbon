@@ -155,7 +155,7 @@ public static partial class WebControlPanel
 		private int memoryUsed = (int)plugin.TotalMemoryUsed;
 		private bool hasInternalHookOverride = plugin.InternalCallHookOverriden;
 		private bool hasConditionals = plugin.HasConditionals;
-		private string[] permissions = plugin.permission.GetPermissions(plugin);
+		private string[] permissions = AccessControl.Current.GetRegistered(plugin);
 		private BaseHookable.HookCachePool hookPool = plugin.HookPool;
 
 		public bool IsHookValid(BaseHookable.CachedHookInstance hook) => plugin.Hooks.Contains(hook.PrimaryHook.Id);

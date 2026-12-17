@@ -295,7 +295,7 @@ public partial class FileModule : CarbonModule<EmptyModuleConfig, EmptyModuleDat
 
 					file.DeletingFile = path;
 
-					Community.Runtime.Core.timer.In(0.75f, () =>
+					Community.Runtime.Scheduler.In(0.75f, () =>
 					{
 						using var cui = new CUI(Handler);
 						using var update = cui.UpdatePool();

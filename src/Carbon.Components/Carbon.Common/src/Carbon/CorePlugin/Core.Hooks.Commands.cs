@@ -146,9 +146,9 @@ public partial class CorePlugin
 			if (player.Connection.authLevel >= prefix.SuggestionAuthLevel && Suggestions.Lookup(command, Community.Runtime.CommandManager.Chat.Select(x => x.Name), minimumConfidence: 5) is var result && result.Any())
 			{
 				var core = Community.Runtime.Core;
-				var phrase = core.lang.GetMessage("unknown_chat_cmd_2", core, player.UserIDString);
-				var sep1 = core.lang.GetMessage("unknown_chat_cmd_separator_1", core, player.UserIDString);
-				var sep2 = core.lang.GetMessage("unknown_chat_cmd_separator_2", core, player.UserIDString);
+				var phrase = Localisation.Get("unknown_chat_cmd_2", player.UserIDString);
+				var sep1 = Localisation.Get("unknown_chat_cmd_separator_1", player.UserIDString);
+				var sep2 = Localisation.Get("unknown_chat_cmd_separator_2", player.UserIDString);
 				var textMessage = string.Format(phrase, message, result.Select(x => $"{prefix.Value}{x.Result}").ToString(sep1, sep2));
 
 #if !MINIMAL
@@ -160,7 +160,7 @@ public partial class CorePlugin
 			else
 			{
 				var core = Community.Runtime.Core;
-				var phrase = core.lang.GetMessage("unknown_chat_cmd_1", core, player.UserIDString);
+				var phrase = Localisation.Get("unknown_chat_cmd_1", player.UserIDString);
 				var textMessage = string.Format(phrase, message);
 
 #if !MINIMAL

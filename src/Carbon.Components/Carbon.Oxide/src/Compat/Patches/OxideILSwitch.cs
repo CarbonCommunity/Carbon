@@ -35,7 +35,7 @@ public class OxideILSwitch : BaseOxidePatch
 
     private static bool IsPlugin(TypeSignature type)
     {
-        return type.FullName is "Oxide.Core.Plugins.Plugin" or "Carbon.Plugins.Plugin";
+        return type.FullName == "Oxide.Core.Plugins.Plugin";
     }
 
     public override void Apply(ModuleDefinition assembly, ReferenceImporter importer, ref BaseConverter.Context context)
@@ -44,7 +44,7 @@ public class OxideILSwitch : BaseOxidePatch
 
         foreach (TypeDefinition type in assembly.GetAllTypes())
         {
-            bool classIsRustPlugin = type.IsBaseType(x => x.Name == "RustPlugin" && IsCarbon(x));
+            bool classIsRustPlugin = type.IsBaseType(x => x.FullName is "Oxide.Plugins.RustPlugin" or "Oxide.Plugins.CSharpPlugin" or "Oxide.Core.Plugins.CSPlugin" && IsCarbon(x));
             bool classOxideExtension = type.IsBaseType(x => x.FullName == "Oxide.Core.Extensions.Extension" && IsCarbon(x));
 
             foreach (MethodDefinition method in type.Methods)
@@ -59,9 +59,7 @@ public class OxideILSwitch : BaseOxidePatch
                 for (int index = 0; index < body.Instructions.Count; index++)
                 {
                     CilInstruction CIL = body.Instructions[index];
-                    // IL Patches
 
-                    // plugin loader
                     if (CIL.OpCode == CilOpCodes.Callvirt &&
                         CIL.Operand is MemberReference aref &&
                         aref.Name == "RegisterPluginLoader" &&
@@ -74,12 +72,11 @@ public class OxideILSwitch : BaseOxidePatch
                         continue;
                     }
 
-                    // add console command
                     if (CIL.OpCode == CilOpCodes.Callvirt &&
                         CIL.Operand is MemberReference bref &&
                         bref.Name == "AddConsoleCommand" &&
                         bref.Parent is TypeReference btw &&
-                        btw.FullName == "Carbon.Plugins.CommandLibrary" &&
+                        btw.FullName == "Oxide.Game.Rust.Libraries.Command" &&
                         bref.Signature is MethodSignature asig &&
                         asig.ParameterTypes.Count == 3 &&
                         asig.ParameterTypes[0].ElementType == ElementType.String &&
@@ -92,12 +89,11 @@ public class OxideILSwitch : BaseOxidePatch
                         continue;
                     }
 
-                    // add chat command
                     if (CIL.OpCode == CilOpCodes.Callvirt &&
                         CIL.Operand is MemberReference cref &&
                         cref.Name == "AddChatCommand" &&
                         cref.Parent is TypeReference ctw &&
-                        ctw.FullName == "Carbon.Plugins.CommandLibrary" &&
+                        ctw.FullName == "Oxide.Game.Rust.Libraries.Command" &&
                         cref.Signature is MethodSignature bsig &&
                         bsig.ParameterTypes.Count == 3 &&
                         bsig.ParameterTypes[0].ElementType == ElementType.String &&
@@ -117,7 +113,6 @@ public class OxideILSwitch : BaseOxidePatch
                         continue;
                     }
 
-                    // remove RegisterLibrary calls
                     if (CIL.OpCode == CilOpCodes.Callvirt &&
                         CIL.Operand is MemberReference dref &&
                         dref.Name == "RegisterLibrary" &&
@@ -136,8 +131,6 @@ public class OxideILSwitch : BaseOxidePatch
                         continue;
                     }
 
-
-                    // extension paths
                     if (CIL.OpCode == CilOpCodes.Callvirt &&
                         CIL.Operand is MemberReference eref &&
                         eref.Name == "get_ExtensionDirectory" &&
@@ -150,8 +143,6 @@ public class OxideILSwitch : BaseOxidePatch
                         continue;
                     }
 
-                    // change GetLibrary<Oxide.Core.Libraries.Timer> to this.timer.Library
-                    // (Once/Repeat member refs resolve directly against Carbon.Common's Timer library, signatures match Oxide's)
                     if (isRustPluginInstance && CIL.OpCode == CilOpCodes.Callvirt &&
                         CIL.Operand is MethodSpecification gspec &&
                         gspec.Method is MemberReference gref &&
@@ -159,7 +150,7 @@ public class OxideILSwitch : BaseOxidePatch
                         gref.Name == "GetLibrary" &&
                         gtw.FullName == "Oxide.Core.OxideMod" &&
                         gspec.Signature.TypeArguments.Count == 1 &&
-                        gspec.Signature.TypeArguments[0].FullName is "Oxide.Core.Libraries.Timer" or "Carbon.Plugins.TimerLibrary" &&
+                        gspec.Signature.TypeArguments[0].FullName is "Oxide.Core.Libraries.Timer" &&
                         IsCarbon(gtw))
                     {
                         CIL.OpCode = CilOpCodes.Pop;
@@ -174,12 +165,11 @@ public class OxideILSwitch : BaseOxidePatch
                         continue;
                     }
 
-					// PluginManagerEvent fix
                     if (CIL.OpCode == CilOpCodes.Ldfld &&
                         CIL.Operand is MemberReference href &&
                         href.Signature is FieldSignature hsig &&
                         href.Parent is TypeReference htw &&
-                        htw.FullName is "Oxide.Core.Plugins.Plugin" or "Carbon.Plugins.Plugin" &&
+                        htw.FullName == "Oxide.Core.Plugins.Plugin" &&
                         hsig.FieldType.FullName == "Oxide.Core.Plugins.PluginManagerEvent" &&
                         IsCarbon(htw))
                     {

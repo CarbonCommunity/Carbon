@@ -31,7 +31,6 @@ public static class OxideSourceTranslator
 		}
 		catch (ReflectionTypeLoadException ex)
 		{
-			// Only namespaces matter, whatever loaded is enough
 			types = ex.Types.Where(x => x != null).ToArray();
 		}
 
@@ -83,8 +82,6 @@ public static class OxideSourceTranslator
 	/// <summary>Segments a name relative to an Oxide namespace can start with ('Core' in 'Core.Libraries.Permission').</summary>
 	private static readonly HashSet<string> RelativeHeads = new(KnownNamespaces.SelectMany(x => x.Split('.').Skip(1)));
 
-	// Types declared across a multi-file plugin, as (namespace, name). Every file of a batch is transformed in order
-	// on the compiling thread, so the set is built for its first file and handed back to the pool after its last one.
 	[ThreadStatic] private static IReadOnlyList<SourceFile> _batch;
 	[ThreadStatic] private static PooledHashSet<(string, string)> _batchTypes;
 
@@ -95,7 +92,6 @@ public static class OxideSourceTranslator
 
 		try
 		{
-			// Nothing to translate without an Oxide reference
 			if (content.IndexOf("Oxide", StringComparison.Ordinal) < 0)
 			{
 				return null;
@@ -140,7 +136,6 @@ public static class OxideSourceTranslator
 			return _batchTypes;
 		}
 
-		// A batch whose last file never reached the translator (empty, or a transformer before failed)
 		ReleaseBatch();
 
 		_batch = batch;
@@ -270,7 +265,6 @@ public static class OxideSourceTranslator
 
 		public override SyntaxNode VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
 		{
-			// Only pure dotted chains (Oxide.Game.Rust.Cui.CuiHelper) can be type references
 			if (CanMap(node) && IsDottedChain(node))
 			{
 				var mapped = Resolve(Normalize(node));
@@ -281,54 +275,6 @@ public static class OxideSourceTranslator
 			}
 
 			return base.VisitMemberAccessExpression(node);
-		}
-
-		public override SyntaxNode VisitFieldDeclaration(FieldDeclarationSyntax node)
-		{
-			node = (FieldDeclarationSyntax)base.VisitFieldDeclaration(node);
-
-			// Native plugins aren't RustPlugins anymore (RustPlugin derives from CarbonPlugin), so a reference typed
-			// RustPlugin couldn't bind to them like it used to. Plugin is the common base of both.
-			if (IsRustPlugin(node.Declaration.Type) && HasPluginReference(node.AttributeLists))
-			{
-				node = node.WithDeclaration(node.Declaration.WithType(SyntaxFactory.ParseTypeName(GlobalPrefix + "Carbon.Plugins.Plugin").WithTriviaFrom(node.Declaration.Type)));
-			}
-
-			return node;
-		}
-
-		private static bool IsRustPlugin(TypeSyntax type)
-		{
-			return type switch
-			{
-				IdentifierNameSyntax name => name.Identifier.ValueText == "RustPlugin",
-				QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText == "RustPlugin" && Normalize(qualified) == "Oxide.Plugins.RustPlugin",
-				_ => false
-			};
-		}
-
-		private static bool HasPluginReference(SyntaxList<AttributeListSyntax> lists)
-		{
-			foreach (var list in lists)
-			{
-				foreach (var attribute in list.Attributes)
-				{
-					var name = attribute.Name switch
-					{
-						QualifiedNameSyntax qualified => qualified.Right,
-						AliasQualifiedNameSyntax aliased => aliased.Name,
-						SimpleNameSyntax simple => simple,
-						_ => null
-					};
-
-					if (name?.Identifier.ValueText is "PluginReference" or "PluginReferenceAttribute")
-					{
-						return true;
-					}
-				}
-			}
-
-			return false;
 		}
 
 		public override SyntaxNode VisitCompilationUnit(CompilationUnitSyntax node)
@@ -431,7 +377,6 @@ public static class OxideSourceTranslator
 				{
 					if (directive.Alias != null && directive.Name != null && IsRemovedNamespace(directive.Name))
 					{
-						// Aliases of removed namespaces only reach renamed types, which got rewritten above
 						changed = true;
 						continue;
 					}
@@ -506,8 +451,6 @@ public static class OxideSourceTranslator
 
 			foreach (var type in types)
 			{
-				// A same-named type in the namespace holding the alias conflicts with it (CS0576), whichever file
-				// of the plugin declares it. A native type already living there takes precedence anyway.
 				if (scope != null && (declaredTypes.Contains((scope, type.Key)) || NativeTypes.Contains((scope, type.Key))))
 				{
 					continue;
@@ -550,7 +493,6 @@ public static class OxideSourceTranslator
 
 		internal static string Normalize(SyntaxNode node)
 		{
-			// ToString leaves out the node's own leading and trailing trivia
 			var text = node.ToString();
 
 			for (var i = 0; i < text.Length; i++)

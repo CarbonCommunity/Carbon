@@ -26,7 +26,7 @@ public class Plugins : Library
 		{
 			foreach (var plugin in mod.Plugins)
 			{
-				if (plugin.Name.Replace(" ", "").Replace(".", "") == name) return plugin;
+				if (plugin is Plugin oxidePlugin && plugin.Name.Replace(" ", "").Replace(".", "") == name) return oxidePlugin;
 			}
 		}
 
@@ -38,7 +38,7 @@ public class Plugins : Library
 		var list = Pool.Get<List<Plugin>>();
 		foreach (var mod in ModLoader.Packages)
 		{
-			list.AddRange(mod.Plugins);
+			list.AddRange(mod.Plugins.OfType<Plugin>());
 		}
 
 		var result = list.ToArray();
@@ -50,7 +50,7 @@ public class Plugins : Library
 	{
 		foreach (var mod in ModLoader.Packages)
 		{
-			buffer.AddRange(mod.Plugins);
+			buffer.AddRange(mod.Plugins.OfType<Plugin>());
 		}
 	}
 

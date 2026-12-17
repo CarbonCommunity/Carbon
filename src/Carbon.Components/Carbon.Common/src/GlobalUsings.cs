@@ -21,7 +21,6 @@ global using Carbon.Modules;
 global using Carbon.Plugins;
 global using Carbon.Pooling;
 global using UnityEngine;
-global using Timer = Carbon.Plugins.Timer;
 using static Carbon.Components.MonoProfiler;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Carbon.Hooks.Base")]

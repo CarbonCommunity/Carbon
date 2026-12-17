@@ -46,7 +46,7 @@ public static partial class OxideCompat
 
             try
             {
-                ModLoader.InitializePlugin(type, out Plugin plugin, package, precompiled: true, preInit: oxideExt == null ? null :
+                ModLoader.InitializePlugin(type, out var plugin, package, precompiled: true, preInit: oxideExt == null ? null :
                     rustPlugin =>
                     {
                         rustPlugin.Version = oxideExt.Version;
@@ -64,19 +64,19 @@ public static partial class OxideCompat
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static string GetMessage1(global::Carbon.Plugins.Lang lang, string key, Plugin plugin, string player)
+    public static string GetMessage1(global::Oxide.Core.Libraries.Lang lang, string key, Plugin plugin, string player)
     {
 	    return lang.GetMessage(key, plugin, player);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AddConsoleCommand1(global::Carbon.Plugins.CommandLibrary cmd, string name, Plugin plugin, Func<ConsoleSystem.Arg, bool> callback)
+    public static void AddConsoleCommand1(global::Oxide.Game.Rust.Libraries.Command cmd, string name, Plugin plugin, Func<ConsoleSystem.Arg, bool> callback)
     {
         cmd.AddConsoleCommand(name, plugin, callback);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AddChatCommand1(global::Carbon.Plugins.CommandLibrary cmd, string name, Plugin plugin, Action<BasePlayer, string, string[]> callback)
+    public static void AddChatCommand1(global::Oxide.Game.Rust.Libraries.Command cmd, string name, Plugin plugin, Action<BasePlayer, string, string[]> callback)
     {
         cmd.AddChatCommand(name, plugin, callback);
     }

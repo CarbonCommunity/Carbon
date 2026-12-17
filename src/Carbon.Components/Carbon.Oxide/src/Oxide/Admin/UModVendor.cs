@@ -8,7 +8,7 @@ using ProtoBuf;
 using static Carbon.Modules.AdminModule;
 using static Carbon.Modules.AdminModule.PluginsTab;
 using Exception = System.Exception;
-using Plugin = Carbon.Modules.AdminModule.PluginsTab.Plugin;
+using VendorPlugin = Carbon.Modules.AdminModule.PluginsTab.Plugin;
 
 namespace Oxide.Game.Rust;
 
@@ -34,7 +34,7 @@ public class UModVendor : Vendor, IVendorStored
 
 	public WebRequests.WebRequest FetchingRequest;
 	public WebRequests.WebRequest FetchingPageRequest;
-	public Timer FetchingTimer;
+	public Scheduler.Delay FetchingTimer;
 
 	public void Dispose()
 	{
@@ -86,7 +86,7 @@ public class UModVendor : Vendor, IVendorStored
 
 		Logger.Log($"[{Type}] Caching plugin metadata for displaying plugins in the Admin module -> Plugins tab. This might take a while..");
 
-		FetchingRequest = Community.Runtime.Core.webrequest.Enqueue(ListEndpoint.Replace("[ID]", "0"), null, (error, data) =>
+		FetchingRequest = Interface.Oxide.WebRequests.Enqueue(ListEndpoint.Replace("[ID]", "0"), null, (error, data) =>
 		{
 			if(error != 200)
 			{
@@ -107,7 +107,7 @@ public class UModVendor : Vendor, IVendorStored
 
 			FetchPage(0, totalPages.GetValueOrDefault(), callback);
 			list = null;
-		}, Community.Runtime.Core);
+		}, OxideCore.Singleton);
 	}
 	public override void Download(string id, Action onTimeout = null)
 	{
@@ -119,7 +119,7 @@ public class UModVendor : Vendor, IVendorStored
 
 		plugin.IsBusy = true;
 
-		Community.Runtime.Core.timer.In(2f, () =>
+		Community.Runtime.Scheduler.In(2f, () =>
 		{
 			if (plugin.IsBusy)
 			{
@@ -128,7 +128,7 @@ public class UModVendor : Vendor, IVendorStored
 			}
 		});
 
-		Community.Runtime.Core.webrequest.Enqueue(url, null, (error, source) =>
+		Interface.Oxide.WebRequests.Enqueue(url, null, (error, source) =>
 		{
 			if (error != 200)
 			{
@@ -143,7 +143,7 @@ public class UModVendor : Vendor, IVendorStored
 			plugin.IsBusy = false;
 			plugin.DownloadCount++;
 
-		}, Community.Runtime.Core, headers: new Dictionary<string, string>
+		}, OxideCore.Singleton, headers: new Dictionary<string, string>
 		{
 			["user-agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36 Edg/110.0.1587.63",
 			["accept"] = "ext/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
@@ -165,7 +165,7 @@ public class UModVendor : Vendor, IVendorStored
 		                                                Path.GetFileNameWithoutExtension(x.File).Equals(id, StringComparison.CurrentCultureIgnoreCase));
 		if (plugin.HasLookup) return;
 
-		Community.Runtime.Core.webrequest.Enqueue(PluginLookupEndpoint.Replace("[ID]", plugin.Name.ToLower().Trim()), null, (error, data) =>
+		Interface.Oxide.WebRequests.Enqueue(PluginLookupEndpoint.Replace("[ID]", plugin.Name.ToLower().Trim()), null, (error, data) =>
 		{
 			if (error != 200)
 			{
@@ -200,7 +200,7 @@ public class UModVendor : Vendor, IVendorStored
 
 			plugin.HasLookup = true;
 			onMetadataRetrieved?.Invoke();
-		}, Community.Runtime.Core);
+		}, OxideCore.Singleton);
 	}
 
 	public void FetchPage(int page, int maxPage, Action<Vendor> callback = null)
@@ -212,7 +212,7 @@ public class UModVendor : Vendor, IVendorStored
 			return;
 		}
 
-		FetchingPageRequest = Community.Runtime.Core.webrequest.Enqueue(ListEndpoint.Replace("[ID]", $"{page}"), null, (error, data) =>
+		FetchingPageRequest = Interface.Oxide.WebRequests.Enqueue(ListEndpoint.Replace("[ID]", $"{page}"), null, (error, data) =>
 		{
 			if (error != 200)
 			{
@@ -227,7 +227,7 @@ public class UModVendor : Vendor, IVendorStored
 			foreach (var plugin in file)
 			{
 				var image = plugin["icon_url"]?.ToString();
-				var p = new Plugin
+				var p = new VendorPlugin
 				{
 					Id = plugin["url"]?.ToString(),
 					Name = plugin["name"]?.ToString(),
@@ -261,8 +261,8 @@ public class UModVendor : Vendor, IVendorStored
 			{
 				Logger.Log($"Caching plugin metadata page {page} out of {maxPage}");
 			}
-		}, Community.Runtime.Core);
-		FetchingTimer = Community.Runtime.Core.timer.In(5f, () => FetchPage(page + 1, maxPage, callback));
+		}, OxideCore.Singleton);
+		FetchingTimer = Community.Runtime.Scheduler.In(5f, () => FetchPage(page + 1, maxPage, callback));
 	}
 
 	public bool Load()

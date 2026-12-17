@@ -2,7 +2,6 @@
 
 public interface IPlayer
 {
-	// --- Attributes ----------------------------------------------------------
 	bool IsAdmin { get; }
 	bool IsBanned { get; }
 	bool IsConnected { get; }
@@ -19,7 +18,6 @@ public interface IPlayer
 	string Name { get; set; }
 	TimeSpan BanTimeRemaining { get; }
 
-	// --- Methods -------------------------------------------------------------
 	bool BelongsToGroup(string group);
 	bool HasPermission(string perm);
 	GenericPosition Position();

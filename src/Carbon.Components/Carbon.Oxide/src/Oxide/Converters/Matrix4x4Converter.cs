@@ -47,8 +47,6 @@ public class Matrix4x4Converter : JsonConverter
 		var jObject = JObject.Load(reader);
 		var matrix = default(Matrix4x4);
 
-		// Oxide's build never reads m10..m13 back, silently zeroing the second row of every matrix it
-		// wrote. The written JSON does carry them, so reading all sixteen is a strict improvement.
 		for (int row = 0; row < 4; row++)
 		{
 			for (int column = 0; column < 4; column++)

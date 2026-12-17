@@ -28,7 +28,7 @@ public partial class AutoWipeModule : CarbonModule<AutoWipeConfig, AutoWipeData>
 	private readonly char[] splitter = new[] { '|' };
 	private readonly float wipeCooldown = 60 * 60;
 	private readonly float wipeTick = 30;
-	private Carbon.Plugins.Timer wipeTimer;
+	private Scheduler.Delay wipeTimer;
 
 	public bool InCooldown() => (DateTime.UtcNow - new DateTime(DataInstance.LastWipeTime)).TotalSeconds <= wipeCooldown;
 
@@ -225,7 +225,7 @@ public partial class AutoWipeModule : CarbonModule<AutoWipeConfig, AutoWipeData>
 			{
 				wipeTimer.Destroy();
 			}
-			wipeTimer = Community.Runtime.Core.timer.Every(wipeTick, WipeTickImpl);
+			wipeTimer = Community.Runtime.Scheduler.Every(wipeTick, WipeTickImpl);
 		}
 	}
 

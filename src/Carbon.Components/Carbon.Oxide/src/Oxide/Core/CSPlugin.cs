@@ -1,3 +1,4 @@
 ﻿namespace Oxide.Core.Plugins;
 
-public class CSPlugin : RustPlugin;
+/// <summary>Base of Oxide plugins written in C#.</summary>
+public class CSPlugin : Plugin;

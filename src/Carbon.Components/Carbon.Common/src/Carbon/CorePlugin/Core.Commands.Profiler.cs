@@ -11,7 +11,7 @@ public partial class CorePlugin
 	private string _pluginProfile;
 	private float _pluginProfileDuration;
 	private MonoProfiler.ProfilerArgs _pluginProfileFlags;
-	private Timer _pluginProfileTimeout;
+	private Scheduler.Delay _pluginProfileTimeout;
 
 	[CommandVar("profilestatus", "Mono profiling status.")]
 	[AuthLevel(2)]
@@ -132,7 +132,7 @@ public partial class CorePlugin
 
 		Community.Runtime.MonoProfilerConfig.TemporaryPlugins.Add(plugin.Name);
 		Community.Runtime.Events.Subscribe(CarbonEvent.PluginLoaded, OnProfiledPluginLoaded);
-		_pluginProfileTimeout = timer.In(60f, () =>
+		_pluginProfileTimeout = Community.Runtime.Scheduler.In(60f, () =>
 		{
 			Logger.Warn($"'{_pluginProfile}' didn't load within 60s, cancelled profiling it");
 			EndPluginProfile();

@@ -110,6 +110,9 @@ public partial class AdminModule
 		/// <summary>Creates the <see cref="VendorTypes.External"/> vendor. Null leaves the slot empty.</summary>
 		public static Func<Vendor> ExternalVendorFactory;
 
+		/// <summary>Creates the lang editor of a plugin, with the callback closing it. Null hides the button.</summary>
+		public static Func<Carbon.Plugins.Plugin, Action<PlayerSession>, Tab> LangEditorFactory;
+
 		public static Vendor GetVendor(VendorTypes vendor)
 		{
 			switch (vendor)
@@ -1409,7 +1412,7 @@ public partial class AdminModule
 			public bool IsLoggedIn => !string.IsNullOrEmpty(User?.AccessToken);
 
 			private PlayerSession _pairingSession;
-			private Timer _pairingTimer;
+			private Scheduler.Delay _pairingTimer;
 			private string _deviceCode;
 			private int _pairingAttempt;
 
@@ -1476,7 +1479,7 @@ public partial class AdminModule
 
 					Singleton.Draw(session.Player);
 
-					_pairingTimer = Community.Runtime.Core.timer.In(interval, Poll);
+					_pairingTimer = Community.Runtime.Scheduler.In(interval, Poll);
 
 					void Poll()
 					{
@@ -1528,7 +1531,7 @@ public partial class AdminModule
 									return;
 								}
 
-								_pairingTimer = Community.Runtime.Core.timer.In(delay, Poll);
+								_pairingTimer = Community.Runtime.Scheduler.In(delay, Poll);
 
 								return;
 							}
@@ -2454,7 +2457,7 @@ public partial class AdminModule
 			case "3":
 			{
 				plugin ??= vendor.FetchedPlugins.FirstOrDefault(x => x.Id.Equals(pluginName))?.ExistentPlugin;
-				var path = Path.Combine(Defines.GetConfigsFolder(), plugin.Config.Filename);
+				var path = Path.Combine(Defines.GetConfigsFolder(), $"{plugin.Name}.json");
 				if (OsEx.File.Exists(path))
 				{
 					Singleton.SetTab(ap.Player, ConfigEditor.Make(OsEx.File.ReadText(path),
@@ -2494,8 +2497,13 @@ public partial class AdminModule
 			}
 			case "5":
 			{
+				if (PluginsTab.LangEditorFactory == null)
+				{
+					break;
+				}
+
 				plugin ??= vendor.FetchedPlugins.FirstOrDefault(x => x.Id.Equals(pluginName)).ExistentPlugin;
-				Singleton.SetTab(ap.Player, LangEditor.Make(plugin,
+				Singleton.SetTab(ap.Player, PluginsTab.LangEditorFactory(plugin,
 					(ap) =>
 					{
 						Community.Runtime.Core.NextTick(() => Singleton.SetTab(ap.Player, "plugins", false));
@@ -2751,10 +2759,13 @@ public partial class AdminModule
 			update.Add(cui.UpdateImage("selectedplugin_b3_icn", "file", "0.8 0.8 0.8 0.8"));
 			update.Add(cui.UpdateImage("selectedplugin_b3_fade", "fade", Cache.CUI.WhiteColor));
 
-			update.Add(cui.UpdateProtectedButton("selectedplugin_b4", "0.2 0.2 0.2 0.8", Cache.CUI.BlankColor, text: string.Empty, 0, align: TextAnchor.LowerLeft, command: $"pluginbrowser.interact 5 \"{Path.GetFileNameWithoutExtension(plugin.File)}\""));
-			update.Add(cui.UpdateText("selectedplugin_b4_txt", "0.8 0.8 0.8 0.8", text: "LANG", 12, align: TextAnchor.MiddleCenter, xMin: 0.2f, font: CUI.Handler.FontTypes.RobotoCondensedBold));
-			update.Add(cui.UpdateImage("selectedplugin_b4_icn", "translate", "0.8 0.8 0.8 0.8"));
-			update.Add(cui.UpdateImage("selectedplugin_b4_fade", "fade", Cache.CUI.WhiteColor));
+			if (PluginsTab.LangEditorFactory != null)
+			{
+				update.Add(cui.UpdateProtectedButton("selectedplugin_b4", "0.2 0.2 0.2 0.8", Cache.CUI.BlankColor, text: string.Empty, 0, align: TextAnchor.LowerLeft, command: $"pluginbrowser.interact 5 \"{Path.GetFileNameWithoutExtension(plugin.File)}\""));
+				update.Add(cui.UpdateText("selectedplugin_b4_txt", "0.8 0.8 0.8 0.8", text: "LANG", 12, align: TextAnchor.MiddleCenter, xMin: 0.2f, font: CUI.Handler.FontTypes.RobotoCondensedBold));
+				update.Add(cui.UpdateImage("selectedplugin_b4_icn", "translate", "0.8 0.8 0.8 0.8"));
+				update.Add(cui.UpdateImage("selectedplugin_b4_fade", "fade", Cache.CUI.WhiteColor));
+			}
 
 			var isOutdated = !plugin.IsUpToDate();
 			if (plugin.IsPaid() && !plugin.Owned)

@@ -89,15 +89,6 @@ public partial class CorePlugin
 		arg.ReplyWith($"Opened '{folder}'");
 	}
 
-	[ConsoleCommand("openlang", "Locally opens the language folder of Carbon.")]
-	[AuthLevel(2)]
-	private void OpenLang(ConsoleSystem.Arg arg)
-	{
-		var folder = Defines.GetLangFolder();
-		Application.OpenURL(folder);
-		arg.ReplyWith($"Opened '{folder}'");
-	}
-
 #endif
 
 	[ConsoleCommand("delete", "Locally deletes a file or directory relative to the server root. Syntax: c.deleteext \"path/to\"")]
@@ -166,7 +157,7 @@ public partial class CorePlugin
 			content: $"namespace Carbon.Plugins;\n\n" +
 			         $"[Info(\"{name}\", \"{author}\", \"1.0\")]\n" +
 			         $"[Description(\"{description}\")]\n" +
-			         $"public partial class {sanitizedName} : CarbonPlugin\n" +
+			         $"public partial class {sanitizedName} : {ModLoader.DefaultPluginBaseType.Name}\n" +
 			         $"{{\n" +
 			         $"\tprivate void OnServerInitialized()\n" +
 			         $"\t{{\n" +

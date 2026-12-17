@@ -21,7 +21,6 @@ public class OxideTypeRef : BaseOxidePatch
 	{
         "System.Void Oxide.Core.Libraries.Permission::RegisterPermission(System.String, Oxide.Core.Plugins.Plugin)",
         "System.Void Oxide.Core.Libraries.Lang::RegisterMessages(System.Collections.Generic.Dictionary`2<System.String, System.String>, Oxide.Core.Plugins.Plugin, System.String)",
-        //"System.String Oxide.Core.Libraries.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)",
         "System.Void Oxide.Game.Rust.Libraries.Command::RemoveConsoleCommand(System.String, Oxide.Core.Plugins.Plugin)",
         "System.Collections.Generic.Dictionary`2<System.String, System.String> Oxide.Core.Libraries.Lang::GetMessages(System.String, Oxide.Core.Plugins.Plugin)"
     };
@@ -44,9 +43,9 @@ public class OxideTypeRef : BaseOxidePatch
 	            if (memberReference.DeclaringType.FullName == "Oxide.Core.Plugins.Plugin" &&
 	                memberReference.Name?.Value is "AddCovalenceCommand" or "AddUniversalCommand")
 	            {
-		            memberReference.Parent = importer.ImportType(typeof(RustPlugin));
+		            memberReference.Parent = importer.ImportType(typeof(global::Oxide.Core.Plugins.Plugin));
 		            memberReference.Name = methodSignature.ParameterTypes[0].FullName == "System.String"
-			            ? nameof(RustPlugin.AddCovalenceCommandSingle)
+			            ? nameof(global::Oxide.Core.Plugins.Plugin.AddCovalenceCommandSingle)
 			            : "AddCovalenceCommand";
 		            continue;
 	            }
@@ -136,7 +135,7 @@ public class OxideTypeRef : BaseOxidePatch
 						attr.Signature = new CustomAttributeSignature(signature.FixedArguments, signature.NamedArguments);
 					}
 				}
-				catch { } // Ignore
+				catch { }
 			}
         }
     }
@@ -191,6 +190,12 @@ public class OxideTypeRef : BaseOxidePatch
         if (type.Namespace == "Oxide.Plugins" && type.Name.EndsWith("Attribute"))
         {
 	        type.Namespace = string.Empty;
+
+	        if (type.Name == nameof(PermissionAttribute) || type.Name == nameof(GroupAttribute))
+	        {
+		        goto oxide;
+	        }
+
 	        goto sdk;
         }
 
@@ -206,26 +211,18 @@ public class OxideTypeRef : BaseOxidePatch
 	        goto sdk;
         }
 
-        if (type.FullName is "Oxide.Plugins.CSharpPlugin" or "Oxide.Core.Plugins.CSPlugin")
-        {
-	        type.Name = "RustPlugin";
-	        type.Namespace = "Oxide.Plugins";
-	        goto oxide;
-        }
-
         if (type.FullName == "Oxide.Core.Plugins.PluginManager")
         {
 	        type.Namespace = string.Empty;
         }
 
-        // Natively provided types move to Carbon's own namespaces, everything else lives in this package
         var mapped = OxideTypeMap.Map(type.FullName);
         if (mapped != null)
         {
 	        var split = mapped.LastIndexOf('.');
 	        type.Namespace = mapped.Substring(0, split);
 	        type.Name = mapped.Substring(split + 1);
-	        type.Scope = (OxideTypeMap.SdkTypes.Contains(mapped) ? CompatManager.SDK : CompatManager.Common).ImportWith(importer);
+	        type.Scope = (mapped.StartsWith("Oxide.") ? OxideHelpers.OxideAssembly : CompatManager.Common).ImportWith(importer);
 	        return true;
         }
 

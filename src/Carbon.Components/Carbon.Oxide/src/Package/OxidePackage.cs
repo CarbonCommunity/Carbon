@@ -40,10 +40,10 @@ public class OxidePackage : ICarbonComponent
 		RegisterHooks();
 		RegisterCommands();
 		RegisterAdmin();
+		RegisterPermissions();
 
 		Services.Events.Subscribe(CarbonEvent.LibrariesInstalled, _ => OnLibrariesInstalled());
 
-		// Oxide's PluginManager events (OnPluginAdded/OnPluginRemoved)
 		Services.Events.Subscribe(CarbonEvent.PluginLoaded, args =>
 		{
 			if (args is CarbonEventArgs { Payload: Plugin plugin }) Interface.Oxide.RootPluginManager.AddPlugin(plugin);
@@ -112,8 +112,14 @@ public class OxidePackage : ICarbonComponent
 	private static void RegisterCompiler()
 	{
 		ModLoader.PluginNamespaces.Add("Oxide.Plugins");
+		ModLoader.PluginBaseTypes.Add(typeof(Plugin));
+		ModLoader.PluginBaseTypes.Add(typeof(CSPlugin));
+		ModLoader.PluginBaseTypes.Add(typeof(CSharpPlugin));
+		ModLoader.PluginBaseTypes.Add(typeof(CarbonPlugin));
 		ModLoader.PluginBaseTypes.Add(typeof(RustPlugin));
 		ModLoader.PluginBaseTypes.Add(typeof(CovalencePlugin));
+
+		ModLoader.DefaultPluginBaseType = typeof(CarbonPlugin);
 
 		ScriptCompilationThread.SourceTransformers.Add(OxideSourceTranslator.Transform);
 		ScriptCompilationThread.ConditionalSymbols.Add("OXIDE_PUBLICIZED");
@@ -122,7 +128,6 @@ public class OxidePackage : ICarbonComponent
 	/// <summary>Precompiled Oxide extensions and HarmonyMods built against Oxide get their references remapped.</summary>
 	private static void RegisterAssemblies()
 	{
-		// Real Oxide assemblies must never load next to Carbon
 		LibraryLoader.Blacklist.Add(@"^Oxide\..+$");
 
 		Services.Assemblies.Converters.Add(new OxideExtensionConverter());
@@ -163,21 +168,41 @@ public class OxidePackage : ICarbonComponent
 		Carbon.Modules.ImageDatabaseModule.DefaultImages["umodlogo"] = "https://cdn.carbonmod.gg/content/umod-logo.png";
 		Carbon.Modules.ImageDatabaseModule.DefaultImages["umod_hero"] = "https://cdn.carbonmod.gg/content/umod_hero.png";
 
-		// The vendor cache is protobuf-serialized through the base vendor type
+		Carbon.Modules.AdminModule.ExtraTabs += PermissionsTab.Register;
+		Carbon.Modules.AdminModule.PlayersTab.PlayerOptions += PermissionsTab.AddPlayerOptions;
+		Carbon.Modules.AdminModule.CarbonTab.ConfigurationOptions += PermissionsTab.AddConfigurationOptions;
+		Carbon.Modules.AdminModule.PluginsTab.LangEditorFactory = LangEditor.Make;
+		WebControlPanel.RpcTypes.Add(typeof(PermissionsWebPanel));
+
 		RuntimeTypeModel.Default[typeof(Carbon.Modules.AdminModule.PluginsTab.Vendor)].AddSubType(101, typeof(UModVendor));
 #endif
 	}
 
+	/// <summary>Keeps permission user data in step with players and saves it along with the server.</summary>
+	private static void RegisterPermissions()
+	{
+		CorePlugin.PlayerConnecting += player => Interface.Oxide.Permission.RefreshUser(player);
+		CorePlugin.PlayerConnecting += OnlinePlayersField.Connected;
+		CorePlugin.ShuttingDown += () => Interface.Oxide.Permission.SaveData();
+		CorePlugin.PlayerLanguageChanged += (playerId, language) => Interface.Oxide.Lang.SetLanguage(language, playerId);
+		PlayerEx.Renamed += (player, name) => Interface.Oxide.Permission.UpdateNickname(player.UserIDString, name);
+		Services.Events.Subscribe(CarbonEvent.OnServerSave, _ => Interface.Oxide.Permission.SaveData());
+	}
+
 	private static void OnLibrariesInstalled()
 	{
+		PermissionsConfig.EnsureSaved();
+
+		Interface.Oxide.Permission = OxideMod.CreatePermission();
 		Interface.Initialize();
 
-		// Keep covalence players in sync with the permission user data
-		Community.Runtime.Permission.OnUserRefreshed += (player, _) =>
-		{
-			var iplayer = player.AsIPlayer();
-			iplayer.Name = player.displayName.Replace("{", "{{").Replace("}", "}}");
-		};
+		AccessControl.Current = new OxideAccessControl();
+		Localisation.Translator = OxideLanguages.Translate;
+		Localisation.Phrases["no_group"] = "You aren't in any of the required groups to run this command.";
+
+		Oxide.Core.Libraries.Timer.PrimeClock();
+		Community.Runtime.Scheduler.OnLateUpdate += () => Oxide.Core.Libraries.Timer.ProcessTimers();
+		Community.Runtime.ServerInitializing += () => Oxide.Core.Libraries.Timer.ProcessTimers(int.MaxValue);
 	}
 
 	/// <summary>Adds the plugin bridging Carbon's native hooks to Oxide's covalence hooks.</summary>
@@ -189,10 +214,26 @@ public class OxidePackage : ICarbonComponent
 		}
 
 		Community.Runtime.HookManager.LoadHooksFromType(typeof(CovalenceHooks));
+		Community.Runtime.HookManager.LoadHooksFromType(typeof(PermissionHooks));
 
 		if (ModLoader.InitializePlugin(typeof(OxideCore), out var plugin, Community.Runtime.Core.Package, precompiled: true))
 		{
 			plugin.IsCorePlugin = true;
+
+			OxideLanguages.For(Community.Runtime.Core);
+
+			foreach (var module in Community.Runtime.Modules.All)
+			{
+				OxideLanguages.For(module);
+			}
+
+			ModLoader.ProcessCommands(typeof(OxideCore), plugin, prefix: "c");
+			ModLoader.ProcessCommands(typeof(OxideCore), plugin, prefix: "carbon", hidden: true);
+
+			foreach (var player in BasePlayer.activePlayerList)
+			{
+				Interface.Oxide.Permission.RefreshUser(player);
+			}
 		}
 	}
 

@@ -6,13 +6,14 @@ namespace Carbon.Core;
 
 public partial class CorePlugin
 {
+	/// <summary>Fired when a player connects, right before OnPlayerConnected.</summary>
+	public static event Action<BasePlayer> PlayerConnecting;
+
 	internal static object IOnPlayerConnected(BasePlayer player)
 	{
-		var core = Singleton<CorePlugin>();
-
 		player.SendEntitySnapshot(CommunityEntity.ServerInstance);
 
-		core.permission.RefreshUser(player);
+		PlayerConnecting?.Invoke(player);
 
 		// OnPlayerConnected
 		HookCaller.CallStaticHook(2848347654, player);

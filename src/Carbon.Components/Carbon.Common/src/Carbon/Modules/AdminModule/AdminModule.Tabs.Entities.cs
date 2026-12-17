@@ -323,8 +323,8 @@ public partial class AdminModule
 
 								ap.SetStorage(tab, "lootedent", entity);
 
-								Core.timer.In(0.2f, () => Admin.Close(ap.Player));
-								Core.timer.In(0.5f, () =>
+								Community.Runtime.Scheduler.In(0.2f, () => Admin.Close(ap.Player));
+								Community.Runtime.Scheduler.In(0.5f, () =>
 								{
 									SendEntityToPlayer(ap.Player, entity);
 
@@ -356,7 +356,7 @@ public partial class AdminModule
 								null, hidden: true);
 						}
 
-						if (!multiSelection && (ap3.Player.IsAdmin || Singleton.Permissions.UserHasPermission(ap3?.Player.UserIDString, "carbon.cmod") ||
+						if (!multiSelection && (ap3.Player.IsAdmin || AccessControl.Current.Allows(ap3?.Player.UserIDString, "carbon.cmod") ||
 						                        player.userID.IsSteamId()))
 						{
 							tab.AddButtonArray(1, new Tab.OptionButton("Kick", ap =>
@@ -521,7 +521,7 @@ public partial class AdminModule
 										SelectEntity(tab, ap, entity);
 										DrawEntitySettings(tab, column, ap3);
 
-										if (ap.Player == player) Core.timer.In(1, () => { Singleton.Close(player); });
+										if (ap.Player == player) Community.Runtime.Scheduler.In(1, () => { Singleton.Close(player); });
 									}, null);
 								});
 							}
@@ -558,8 +558,8 @@ public partial class AdminModule
 								{
 									tab.AddButton(column, "View CCTV", ap =>
 									{
-										Core.timer.In(0.1f, () => { Admin.Close(ap.Player); ap.SetStorage(tab, "wasviewingcam", true); });
-										Core.timer.In(0.3f, () =>
+										Community.Runtime.Scheduler.In(0.1f, () => { Admin.Close(ap.Player); ap.SetStorage(tab, "wasviewingcam", true); });
+										Community.Runtime.Scheduler.In(0.3f, () =>
 										{
 											Admin.Subscribe("OnEntityDismounted");
 											Admin.Subscribe("CanDismountEntity");
@@ -598,7 +598,7 @@ public partial class AdminModule
 
 								if (!minicopter)
 								{
-									tab.AddButton(column, "Open Fuel", ap => { LastContainerLooter = ap; Core.timer.In(0.2f, () => Admin.Close(ap.Player)); Core.timer.In(0.5f, () => { minicopter.engineController.FuelSystem.LootFuel(ap.Player); }); });
+									tab.AddButton(column, "Open Fuel", ap => { LastContainerLooter = ap; Community.Runtime.Scheduler.In(0.2f, () => Admin.Close(ap.Player)); Community.Runtime.Scheduler.In(0.5f, () => { minicopter.engineController.FuelSystem.LootFuel(ap.Player); }); });
 								}
 								break;
 							}

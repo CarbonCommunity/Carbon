@@ -24,7 +24,10 @@ public static partial class ModLoader
 	/// Classes plugins are allowed to directly inherit from. Packages providing
 	/// alternative plugin bases register theirs here.
 	/// </summary>
-	public static HashSet<Type> PluginBaseTypes { get; } = [typeof(Plugin), typeof(CarbonPlugin)];
+	public static HashSet<Type> PluginBaseTypes { get; } = [typeof(Plugin), typeof(VanillaPlugin)];
+
+	/// <summary>Base class of plugins created through c.createplugin.</summary>
+	public static Type DefaultPluginBaseType { get; set; } = typeof(VanillaPlugin);
 
 	/// <summary>Namespaces the compiler looks for plugin classes in.</summary>
 	public static HashSet<string> PluginNamespaces { get; } = ["Carbon.Plugins"];
@@ -477,11 +480,10 @@ public static partial class ModLoader
 #endif
 	}
 
-	/// <summary>Access requirements shared by every command attribute on a member ([Permission], [Group], [AuthLevel], [Cooldown]).</summary>
+	/// <summary>Access requirements shared by every command attribute on a member (command rules, [AuthLevel], [Cooldown]).</summary>
 	private struct CommandRequirements
 	{
-		public string[] Permissions;
-		public string[] Groups;
+		public CommandRuleAttribute[] Rules;
 		public int AuthLevel;
 		public int Cooldown;
 		public bool CooldownPenalty;
@@ -489,14 +491,13 @@ public static partial class ModLoader
 		public static CommandRequirements From(object[] attributes)
 		{
 			var result = new CommandRequirements { AuthLevel = -1 };
-			List<string> permissions = null, groups = null;
+			List<CommandRuleAttribute> rules = null;
 
 			foreach (var attribute in attributes)
 			{
 				switch (attribute)
 				{
-					case PermissionAttribute permission: (permissions ??= new()).Add(permission.Name); break;
-					case GroupAttribute group: (groups ??= new()).Add(group.Name); break;
+					case CommandRuleAttribute rule: (rules ??= new()).Add(rule); break;
 					case AuthLevelAttribute authLevel: result.AuthLevel = authLevel.AuthLevel; break;
 					case CooldownAttribute cooldown:
 						result.Cooldown = cooldown.Miliseconds;
@@ -505,26 +506,20 @@ public static partial class ModLoader
 				}
 			}
 
-			result.Permissions = permissions?.ToArray();
-			result.Groups = groups?.ToArray();
+			result.Rules = rules?.ToArray();
 			return result;
 		}
 
-		public void RegisterPermissions(BaseHookable hookable)
+		public void RegisterRules(BaseHookable hookable)
 		{
-			if (Permissions == null)
+			if (Rules == null)
 			{
 				return;
 			}
 
-			var permission = Community.Runtime.Permission;
-
-			foreach (var name in Permissions)
+			foreach (var rule in Rules)
 			{
-				if (!permission.PermissionExists(name, hookable))
-				{
-					permission.RegisterPermission(name, hookable);
-				}
+				rule.Register(hookable);
 			}
 		}
 	}
@@ -556,24 +551,24 @@ public static partial class ModLoader
 					case CommandAttribute command:
 						foreach (var commandName in command.Names)
 						{
-							cmd.AddChatCommand(Name(commandName), hookable, method, help: string.Empty, reference: method, permissions: req.Permissions, groups: req.Groups, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty);
-							cmd.AddConsoleCommand(Name(commandName), hookable, method, help: string.Empty, reference: method, permissions: req.Permissions, groups: req.Groups, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty);
+							cmd.AddChatCommand(Name(commandName), hookable, method, help: string.Empty, reference: method, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty, rules: req.Rules);
+							cmd.AddConsoleCommand(Name(commandName), hookable, method, help: string.Empty, reference: method, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty, rules: req.Rules);
 						}
 						break;
 
 					case ChatCommandAttribute chatCommand:
-						cmd.AddChatCommand(Name(chatCommand.Name), hookable, method, help: chatCommand.Help, reference: method, permissions: req.Permissions, groups: req.Groups, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty);
+						cmd.AddChatCommand(Name(chatCommand.Name), hookable, method, help: chatCommand.Help, reference: method, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty, rules: req.Rules);
 						break;
 
 					case ConsoleCommandAttribute consoleCommand:
 						cmd.AddConsoleCommand(Name(consoleCommand.Name), hookable, arg => InvokeConsoleCommand(hookable, method, parameterCount, arg, reportErrors: true),
-							help: consoleCommand.Help, reference: method, permissions: req.Permissions, groups: req.Groups, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty);
+							help: consoleCommand.Help, reference: method, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty, rules: req.Rules);
 						break;
 
 					case ProtectedCommandAttribute protectedCommand:
 						// Protected commands get a per-boot randomized name, see Community.Protect
 						cmd.AddConsoleCommand(Community.Protect(Name(protectedCommand.Name)), hookable, arg => InvokeConsoleCommand(hookable, method, parameterCount, arg, reportErrors: false),
-							help: protectedCommand.Help, reference: method, permissions: req.Permissions, groups: req.Groups, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: true, silent: true, doCooldownPenalty: req.CooldownPenalty);
+							help: protectedCommand.Help, reference: method, authLevel: req.AuthLevel, cooldown: req.Cooldown, isHidden: true, silent: true, doCooldownPenalty: req.CooldownPenalty, rules: req.Rules);
 						break;
 
 					case RConCommandAttribute rconCommand:
@@ -609,7 +604,7 @@ public static partial class ModLoader
 				}
 			}
 
-			req.RegisterPermissions(hookable);
+			req.RegisterRules(hookable);
 		}
 
 		foreach (var field in type.GetFields(flags | BindingFlags.Public))
@@ -656,9 +651,9 @@ public static partial class ModLoader
 
 				args.ReplyWith($"{args.cmd.FullName}: \"{current}\"");
 				return true;
-			}, help: cmdVar.Help, reference: member, permissions: req.Permissions, groups: req.Groups, authLevel: req.AuthLevel, cooldown: req.Cooldown, @protected: cmdVar.Protected, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty);
+			}, help: cmdVar.Help, reference: member, authLevel: req.AuthLevel, cooldown: req.Cooldown, @protected: cmdVar.Protected, isHidden: hidden, silent: true, doCooldownPenalty: req.CooldownPenalty, rules: req.Rules);
 
-			req.RegisterPermissions(hookable);
+			req.RegisterRules(hookable);
 		}
 	}
 

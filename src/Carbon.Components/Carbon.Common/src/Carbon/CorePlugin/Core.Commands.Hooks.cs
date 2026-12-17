@@ -279,7 +279,7 @@ public partial class CorePlugin
 
 #if DEBUG
 	private uint _debuggedHook;
-	private Timer _debuggedTimer;
+	private Scheduler.Delay _debuggedTimer;
 
 	internal static bool EnforceHookDebugging;
 
@@ -349,7 +349,7 @@ public partial class CorePlugin
 
 		if (time > 0)
 		{
-			_debuggedTimer = timer.In(time, () =>
+			_debuggedTimer = Community.Runtime.Scheduler.In(time, () =>
 			{
 				DebugHookImpl(hookString, 0, out var response);
 				Logger.Log(response);

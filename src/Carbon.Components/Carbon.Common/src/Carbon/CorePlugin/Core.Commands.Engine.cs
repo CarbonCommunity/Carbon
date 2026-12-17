@@ -160,12 +160,4 @@ public partial class CorePlugin
 
 		arg.ReplyWith($"Applied {changes:n0} {changes.Plural("change", "changes")} to ensure that the server is no longer modded and fit for the Community tab.");
 	}
-
-	[CommandVar("lang", "Current server language for Carbon and plugins loaded.")]
-	[AuthLevel(2)]
-	private string Lang
-	{
-		get => lang.GetServerLanguage();
-		set => lang.SetServerLanguage(value);
-	}
 }

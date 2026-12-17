@@ -26,6 +26,9 @@ public partial class CorePlugin
 	{
 		return Community.Runtime.Core.IOnServerInitialized(true);
 	}
+	/// <summary>Fired while the server shuts down, after the shutdown and save hooks.</summary>
+	public static event Action ShuttingDown;
+
 	internal static object IOnServerShutdown()
 	{
 		Logger.Log($"Saving plugin configuration and data..");
@@ -57,8 +60,8 @@ public partial class CorePlugin
 		HookCaller.CallStaticHook(2396958305);
 
 		Logger.Log($"Shutting down Carbon..");
-		Community.Runtime.Permission?.SaveData();
 
+		ShuttingDown?.Invoke();
 		WebControlPanel.Shutdown();
 
 		using var plugins = Pool.Get<PooledList<Plugin>>();

@@ -1,6 +1,7 @@
 ﻿using Carbon.Profiler;
 using Facepunch;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Carbon;
 
@@ -45,14 +46,11 @@ public partial class Community
 				needsSave = true;
 			}
 
-			if (string.IsNullOrEmpty(Config.Permissions.AdminDefaultGroup))
-				Config.Permissions.AdminDefaultGroup = "admin";
-
-			if (string.IsNullOrEmpty(Config.Permissions.PlayerDefaultGroup))
-				Config.Permissions.PlayerDefaultGroup = "default";
-
-			if (string.IsNullOrEmpty(Config.Permissions.ModeratorDefaultGroup))
-				Config.Permissions.ModeratorDefaultGroup = "moderator";
+			if (Config.Extensions.TryGetValue("Permissions", out var permissions) && permissions is JObject section && section.Remove("BypassAdminCooldowns", out var bypassAdminCooldowns))
+			{
+				Config.Misc.BypassAdminCooldowns |= (bool)bypassAdminCooldowns;
+				needsSave = true;
+			}
 
 			if (!Config.Compiler.ConditionalCompilationSymbols.Contains("CARBON"))
 				Config.Compiler.ConditionalCompilationSymbols.Add("CARBON");

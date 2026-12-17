@@ -519,13 +519,17 @@ public partial class CorePlugin
 			builder.AppendLine($"  Mod Package:            {plugin.Package.Name} ({plugin.Package.PluginCount}){((plugin.Package.IsCoreMod) ? $" [core]" : string.Empty)}");
 			builder.AppendLine($"  Processor:              {(plugin.Source == null ? "[standalone]" : $"{plugin.Source.Source.Name} [{plugin.Source.Source.Extension}]")}");
 
-			if (plugin is CarbonPlugin carbonPlugin)
+			if (plugin.CuiHandler is { } cuiHandler)
 			{
-				builder.AppendLine($"  Carbon CUI:             {carbonPlugin.CuiHandler.Pooled:n0} pooled, {carbonPlugin.CuiHandler.Used:n0} used");
+				builder.AppendLine($"  Carbon CUI:             {cuiHandler.Pooled:n0} pooled, {cuiHandler.Used:n0} used");
 			}
 
-			var permissions = plugin.permission.GetPermissions(plugin);
-			builder.AppendLine($"  Permissions:            {(permissions.Length > 0 ? permissions.ToString("\n                          ") : "N/A")}");
+			var permissions = AccessControl.Current.GetRegistered(plugin);
+
+			if (permissions.Length > 0)
+			{
+				builder.AppendLine($"  Permissions:            {permissions.ToString("\n                          ")}");
+			}
 
 			builder.AppendLine(string.Empty);
 

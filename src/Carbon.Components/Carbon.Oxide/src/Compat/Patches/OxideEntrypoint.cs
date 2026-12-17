@@ -49,7 +49,6 @@ public class OxideEntrypoint : BaseOxidePatch
         CilInstruction postHookRet = new CilInstruction(CilOpCodes.Ret);
         serverInit.CilMethodBody.Instructions.AddRange(new[]
         {
-            // load check
             new CilInstruction(CilOpCodes.Ldarg_0),
             new CilInstruction(CilOpCodes.Ldfld, loadedField),
             new CilInstruction(CilOpCodes.Brtrue_S, postHookRet.CreateLabel()),

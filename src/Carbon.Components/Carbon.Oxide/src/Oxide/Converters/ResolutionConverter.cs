@@ -13,8 +13,6 @@ namespace Newtonsoft.Json.Converters;
 
 public class ResolutionConverter : JsonConverter
 {
-	// Resolution.refreshRate is obsolete in favour of refreshRateRatio, but the property name is part
-	// of the serialized shape Oxide plugins already have on disk.
 #pragma warning disable CS0618
 
 	public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
