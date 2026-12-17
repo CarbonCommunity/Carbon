@@ -1,7 +1,11 @@
 ﻿using System.Drawing;
 using Facepunch;
 using ProtoBuf;
+#if FERRITE
+using Object = Ferrite.Object;
+#else
 using Object = UnityEngine.Object;
+#endif
 using Ping = ConVar.Ping;
 
 namespace Carbon;
@@ -9,6 +13,8 @@ namespace Carbon;
 public static partial class WebControlPanel
 {
 	public static Dictionary<uint, WebCall> rpcs = [];
+	/// <summary>Types whose private static [WebCall] methods get registered.</summary>
+	public static HashSet<Type> RpcTypes { get; } = [typeof(WebControlPanel)];
 	public static Server server;
 	public static ServerMessages serverMessages = new();
 	public static Config config;
@@ -21,7 +27,19 @@ public static partial class WebControlPanel
 	{
 		LoadConfig();
 		rpcs.Clear();
-		var methods = typeof(WebControlPanel).GetMethods(BindingFlags.Static | BindingFlags.NonPublic);
+		foreach (var type in RpcTypes)
+		{
+			RegisterRpcs(type);
+		}
+		Output.OnPostMessage += OnLog;
+
+		var webObject = new GameObject(nameof(WebControlPanel)).AddComponent<WebBehaviour>();
+		Object.DontDestroyOnLoad(webObject.gameObject);
+	}
+
+	private static void RegisterRpcs(Type type)
+	{
+		var methods = type.GetMethods(BindingFlags.Static | BindingFlags.NonPublic);
 		for (int i = 0; i < methods.Length; i++)
 		{
 			var method = methods[i];
@@ -33,10 +51,6 @@ public static partial class WebControlPanel
 			rpc.Conditions = [.. method.GetCustomAttributes<WebCall.Condition>()];
 			rpcs[rpc.MethodId] = rpc;
 		}
-		Output.OnPostMessage += OnLog;
-
-		var webObject = new GameObject(nameof(WebControlPanel)).AddComponent<WebBehaviour>();
-		Object.DontDestroyOnLoad(webObject.gameObject);
 	}
 
 	public static void ServerInit()

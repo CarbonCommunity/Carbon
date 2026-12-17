@@ -658,12 +658,17 @@ public static unsafe partial class MonoProfiler
 
 	static MonoProfiler()
 	{
+#if FERRITE
+		// Ferrite has no Mono profiler API: MonoProfiler.Ferrite.cs instruments assemblies as they load instead
+		Enabled = false;
+		Crashed = false;
+#else
 		try
 		{
 			ulong np = carbon_get_protocol();
 			if (np != NATIVE_PROTOCOL)
 			{
-				UnityEngine.Debug.LogError($"Native protocol mismatch (native) {np} != (managed) {NATIVE_PROTOCOL}");
+				Engine.Debug.LogError($"Native protocol mismatch (native) {np} != (managed) {NATIVE_PROTOCOL}");
 				Enabled = false;
 				Crashed = true;
 				return;
@@ -677,13 +682,14 @@ public static unsafe partial class MonoProfiler
 		catch (Exception ex)
 		{
 			Crashed = true; // TODO: print an error when running commands if this is true
-			UnityEngine.Debug.LogError($"NativeInitFailure {ex}");
+			Engine.Debug.LogError($"NativeInitFailure {ex}");
 		}
+#endif
 	}
 
 	private static void native_logger(int level, int verbosity, byte* data, int length, LogSource source)
 	{
-		UnityEngine.Debug.Log($"[{source}] {Encoding.UTF8.GetString(data, length)}");
+		Engine.Debug.Log($"[{source}] {Encoding.UTF8.GetString(data, length)}");
 	}
 	private static void native_string_cb(string* target, byte* ptr, int len)
 	{
@@ -721,6 +727,12 @@ public static unsafe partial class MonoProfiler
 	/// </summary>
 	public static string ConfigPath { get; set; }
 
+	// The native scope stack holds 16 entries
+	private const int MaxAllocationScopes = 16;
+
+	private static int _allocationScopes;
+
+#if !FERRITE
 	/// <summary>
 	/// Starts the native profiler if it is not running yet. Must be called on the main thread.
 	/// Assemblies loaded before it starts are only instrumented once they are compiled again.
@@ -739,16 +751,12 @@ public static unsafe partial class MonoProfiler
 
 		if (Enabled)
 		{
-			UnityEngine.Debug.LogWarning("[MonoProfiler] Started. Plugins loaded before now are only profiled after they are reloaded.");
+			Engine.Debug.LogWarning("[MonoProfiler] Started. Plugins loaded before now are only profiled after they are reloaded.");
 		}
 
 		return Enabled;
 	}
 
-	// The native scope stack holds 16 entries
-	private const int MaxAllocationScopes = 16;
-
-	private static int _allocationScopes;
 	private static bool _allocationScopesUnavailable;
 	private static bool _allocationEventsLeftOn;
 	private static bool _allocationCallbackReplaced;
@@ -846,6 +854,7 @@ public static unsafe partial class MonoProfiler
 
 		return result;
 	}
+#endif
 
 	/// <summary>
 	/// Clears currently collected and Rust-returned information.
@@ -862,7 +871,7 @@ public static unsafe partial class MonoProfiler
 	{
 		if (Crashed)
 		{
-			UnityEngine.Debug.LogError($"CarbonNative did not properly initialize. Please report to the developers.");
+			Engine.Debug.LogError($"CarbonNative did not properly initialize. Please report to the developers.");
 			return;
 		}
 
@@ -880,7 +889,7 @@ public static unsafe partial class MonoProfiler
 		{
 			if (logging)
 			{
-				UnityEngine.Debug.LogWarning($"[MonoProfiler] Profiling duration {((long)duration).FormatSeconds()}..");
+				Engine.Debug.LogWarning($"[MonoProfiler] Profiling duration {((long)duration).FormatSeconds()}..");
 			}
 
 			HarmonyProfiler.Runner.Invoke(_profileTimer = () =>
@@ -906,7 +915,7 @@ public static unsafe partial class MonoProfiler
 		{
 			HarmonyProfiler.Runner.Invoke(_profileWarningTimer = () =>
 			{
-				UnityEngine.Debug.LogWarning($" Reminder: You've been profiling for {CurrentDurationTime.TotalSeconds}s");
+				Engine.Debug.LogWarning($" Reminder: You've been profiling for {CurrentDurationTime.TotalSeconds}s");
 			}, 60 * 5);
 		}
 
@@ -924,7 +933,7 @@ public static unsafe partial class MonoProfiler
 				AssemblyRecords.Count.ToString(),
 				CallRecords.Count.ToString());
 
-			UnityEngine.Debug.LogWarning(table.ToString());
+			Engine.Debug.LogWarning(table.ToString());
 			Pool.FreeUnsafe(ref table);
 		}
 	}
@@ -942,6 +951,7 @@ public static unsafe partial class MonoProfiler
 		}
 	}
 
+#if !FERRITE
 	private static void OnRecordingStopped()
 	{
 		CancelTimers();
@@ -959,7 +969,7 @@ public static unsafe partial class MonoProfiler
 	{
 		if (!Start())
 		{
-			UnityEngine.Debug.Log("Profiler disabled");
+			Engine.Debug.Log("Profiler disabled");
 			return null;
 		}
 
@@ -993,7 +1003,7 @@ public static unsafe partial class MonoProfiler
 			// Handle abort;
 			if (logging)
 			{
-				UnityEngine.Debug.LogWarning("[MonoProfiler] Profiler aborted");
+				Engine.Debug.LogWarning("[MonoProfiler] Profiler aborted");
 			}
 			IsRecording = false;
 
@@ -1015,7 +1025,7 @@ public static unsafe partial class MonoProfiler
 
 		if (result != ProfilerResultCode.OK)
 		{
-			UnityEngine.Debug.LogError($"[MonoProfiler] Failed to toggle profiler: {result}");
+			Engine.Debug.LogError($"[MonoProfiler] Failed to toggle profiler: {result}");
 			return null;
 		}
 
@@ -1044,7 +1054,7 @@ public static unsafe partial class MonoProfiler
 
 			if (logging)
 			{
-				UnityEngine.Debug.LogWarning($"[MonoProfiler] Started recording..");
+				Engine.Debug.LogWarning($"[MonoProfiler] Started recording..");
 			}
 
 			_durationTimer = Pool.Get<Stopwatch>();
@@ -1054,7 +1064,7 @@ public static unsafe partial class MonoProfiler
 		{
 			if (logging)
 			{
-				UnityEngine.Debug.LogWarning($"[MonoProfiler] Recording ended");
+				Engine.Debug.LogWarning($"[MonoProfiler] Recording ended");
 			}
 
 			DurationTime = _durationTimer.Elapsed;
@@ -1064,6 +1074,7 @@ public static unsafe partial class MonoProfiler
 
 		return state;
 	}
+#endif
 
 	private static void MapAssemblyRecords(List<AssemblyRecord> records)
 	{
@@ -1199,6 +1210,7 @@ public static unsafe partial class MonoProfiler
 
 		return ProfileAssembly(assembly, value, incremental, profileType);
 	}
+#if !FERRITE
 	public static bool ProfileAssembly(Assembly assembly, string assemblyName, bool incremental, MonoProfilerConfig.ProfileTypes profileType)
 	{
 		if (!Enabled)
@@ -1227,6 +1239,7 @@ public static unsafe partial class MonoProfiler
 
 		return true;
 	}
+#endif
 
 	#region PInvokes
 

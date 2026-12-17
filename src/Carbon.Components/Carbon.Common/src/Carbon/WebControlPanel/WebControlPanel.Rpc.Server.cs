@@ -74,7 +74,7 @@ public static partial class WebControlPanel
 				ReservedSlots = SingletonComponent<ServerMgr>.Instance.connectionQueue.ReservedCount,
 				EntityCount = BaseNetworkable.serverEntities.Count,
 				GameTime = TOD_Sky.Instance != null ? TOD_Sky.Instance.Cycle.DateTime.ToString(CultureInfo.CurrentCulture) : System.DateTime.UtcNow.ToString(CultureInfo.CurrentCulture),
-				Uptime = (int) UnityEngine.Time.realtimeSinceStartup,
+				Uptime = (int) Engine.Time.realtimeSinceStartup,
 				Map = ConVar.Server.level,
 				Framerate = Performance.report.frameRate,
 				Memory = (int) Performance.report.memoryAllocations,

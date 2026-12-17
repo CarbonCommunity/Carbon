@@ -13,7 +13,6 @@ public class Defines
 		GetScriptsFolder();
 		GetExtensionsFolder();
 		GetLogsFolder();
-		GetLangFolder();
 
 		try
 		{
@@ -36,7 +35,6 @@ public class Defines
 	internal static string _customConfigFolder;
 	internal static string _customDataFolder;
 	internal static string _customModifierFolder;
-	internal static string _customLangFolder;
 	internal static string _customModuleFolder;
 	internal static string _customExtensionsFolder;
 	internal static string _customProfilesFolder;
@@ -54,7 +52,6 @@ public class Defines
 		_customConfigFolder = Switches.GetConfigDir();
 		_customDataFolder = Switches.GetDataDir();
 		_customModifierFolder = Switches.GetModifierDir();
-		_customLangFolder = Switches.GetLangDir();
 		_customModuleFolder = Switches.GetModuleDir();
 		_customExtensionsFolder = Switches.GetExtDir();
 		_customLogsFolder = Switches.GetLogDir();
@@ -212,6 +209,18 @@ public class Defines
 
 		return folder;
 	}
+	/// <summary>
+	/// carbon/managed/packages: optional component packages (e.g. compatibility layers).
+	/// They load before Carbon.dll and are referenced by the plugin compiler.
+	/// </summary>
+	public static string GetPackagesFolder()
+	{
+		_initializeCommandLine();
+		var folder = Path.Combine(GetManagedFolder(), "packages");
+		Directory.CreateDirectory(folder);
+
+		return folder;
+	}
 	public static string GetHooksFolder()
 	{
 		_initializeCommandLine();
@@ -236,14 +245,6 @@ public class Defines
 
 		return folder;
 	}
-	public static string GetLangFolder()
-	{
-		_initializeCommandLine();
-		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customLangFolder) ? Path.Combine(GetRootFolder(), "lang") : _customLangFolder);
-		Directory.CreateDirectory(folder);
-
-		return folder;
-	}
 	public static string GetTempFolder()
 	{
 		_initializeCommandLine();
@@ -262,9 +263,64 @@ public class Defines
 	public static string GetRustManagedFolder()
 	{
 		_initializeCommandLine();
+#if FERRITE
+		// Not where Assembly-CSharp loads from: that may be Ferrite's patched copy (GetRustPatchedFile)
+		var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
+#else
 		var folder = Path.GetFullPath(Path.Combine(Path.Combine(Application.dataPath, "Managed")));
+#endif
 
 		return folder;
+	}
+#if FERRITE
+	// Ferrite's copy of a Rust assembly Carbon's preloader patched (local/preload/patched/<name>.<key>.dll), or null
+	public static string GetRustPatchedFile(string fileName)
+	{
+		var name = fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? Path.GetFileNameWithoutExtension(fileName) : fileName;
+		if (!Ferrite.Mods.PatchedAssemblies.Names.Contains(name, StringComparer.OrdinalIgnoreCase))
+		{
+			return null;
+		}
+
+		var loaded = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => !x.IsDynamic && string.Equals(x.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
+		if (!string.IsNullOrEmpty(loaded?.Location))
+		{
+			return loaded.Location;
+		}
+
+		var folder = Path.Combine(GetRustRootFolder(), "local", "preload", "patched");
+		if (!Directory.Exists(folder))
+		{
+			return null;
+		}
+
+		return Directory.GetFiles(folder, $"{name}.*.dll")
+			.Where(x => string.Equals(Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(x)), name, StringComparison.OrdinalIgnoreCase))
+			.OrderByDescending(File.GetLastWriteTimeUtc)
+			.FirstOrDefault();
+	}
+
+	public static IEnumerable<string> GetRustPatchedFiles()
+	{
+		foreach (var name in Ferrite.Mods.PatchedAssemblies.Names)
+		{
+			if (GetRustPatchedFile(name) is { } file)
+			{
+				yield return file;
+			}
+		}
+	}
+#endif
+	// Where a Rust assembly loads from: Ferrite's patched copy, when there is one
+	public static string GetRustAssemblyFile(string fileName)
+	{
+#if FERRITE
+		if (GetRustPatchedFile(fileName) is { } patched)
+		{
+			return patched;
+		}
+#endif
+		return Path.Combine(GetRustManagedFolder(), fileName);
 	}
 	public static string GetRustIdentityFolder()
 	{

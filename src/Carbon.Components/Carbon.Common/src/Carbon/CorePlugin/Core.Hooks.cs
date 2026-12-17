@@ -1,4 +1,4 @@
-﻿using API.Events;
+﻿using Carbon.Events;
 using Facepunch;
 
 namespace Carbon.Core;
@@ -26,12 +26,15 @@ public partial class CorePlugin
 	{
 		return Community.Runtime.Core.IOnServerInitialized(true);
 	}
+	/// <summary>Fired while the server shuts down, after the shutdown and save hooks.</summary>
+	public static event Action ShuttingDown;
+
 	internal static object IOnServerShutdown()
 	{
 		Logger.Log($"Saving plugin configuration and data..");
 
 		var temp = Pool.Get<List<BaseHookable>>();
-		temp.AddRange(Community.Runtime.ModuleProcessor.Modules);
+		temp.AddRange(Community.Runtime.Modules.All);
 
 		foreach (var module in temp)
 		{
@@ -57,11 +60,11 @@ public partial class CorePlugin
 		HookCaller.CallStaticHook(2396958305);
 
 		Logger.Log($"Shutting down Carbon..");
-		Interface.Oxide.OnShutdown();
 
+		ShuttingDown?.Invoke();
 		WebControlPanel.Shutdown();
 
-		using var plugins = Pool.Get<PooledList<RustPlugin>>();
+		using var plugins = Pool.Get<PooledList<Plugin>>();
 		ModLoader.Packages.GetAllHookables(plugins);
 		foreach (var plugin in plugins)
 		{

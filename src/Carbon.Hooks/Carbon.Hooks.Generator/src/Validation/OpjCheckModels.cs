@@ -1,4 +1,4 @@
-namespace Carbon.Validation;
+﻿namespace Carbon.Validation;
 
 /// <summary>
 ///     What a single diagnostic is about.
@@ -128,6 +128,8 @@ internal sealed class OpjHookCheck(
 
 	public string MethodName { get; } = methodName;
 
+	public string? CurrentMsilHash { get; set; }
+
 	/// <summary>Whether the patcher itself has this hook flagged for review.</summary>
 	public bool Flagged { get; } = flagged;
 
@@ -162,5 +164,6 @@ internal sealed class OpjCheckReport
 
 internal sealed record OpjCheckOptions(
 	string ManagedFolder,
-	string? OldManagedFolder
+	string? OldManagedFolder,
+	bool TrustOldBaseline = false
 );

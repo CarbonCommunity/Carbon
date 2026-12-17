@@ -1,14 +1,27 @@
 name: Rust (Staging) Build
-concurrency: build-staging
+concurrency:
+  group: build-staging
+  cancel-in-progress: true
 
 on:
   workflow_dispatch:
   schedule:
     - cron: "00 19 * * *"
+  push:
+    branches:
+      - rust_beta/staging
+
+    paths-ignore:
+      - ".github/**/*"
+      - "**/*.md"
+      - "src/Carbon.Tests/**/*"
+      - "src/Carbon.Profiler.Tests/**/*"
+      - "src/Carbon.Profiler.Tests.Harness/**/*"
+      - ".gitignore"
 
 jobs:
   call-common:
-    uses: ./.github/workflows/common-build.yml
+    uses: CarbonCommunity/Carbon/.github/workflows/common-build.yml@rust_beta/staging
     name: Build
     permissions:
       contents: write

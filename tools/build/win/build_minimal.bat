@@ -1,4 +1,4 @@
 @echo off
 
-call "%~dp0build.bat" Minimal MINIMAL edge_build %*
+call "%~dp0_build_all.bat" Minimal auto auto %*
 exit /b %ERRORLEVEL%

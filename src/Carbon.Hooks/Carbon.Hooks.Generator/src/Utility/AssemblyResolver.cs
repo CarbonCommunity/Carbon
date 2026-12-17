@@ -6,6 +6,7 @@ internal abstract class Program
 {
 	private static readonly HashSet<Assembly> CachedAssemblies = [];
 	private static readonly HashSet<string> Blacklist = [];
+	private static readonly HashSet<string> Resolving = [];
 	private static readonly Lock ResolverLock = new();
 
 	internal static Assembly? AssemblyResolver(object? sender, ResolveEventArgs args)
@@ -33,22 +34,35 @@ internal abstract class Program
 
 		var fileName = $"{assemblyName.Name}.dll";
 
-		var cached = CachedAssemblies.FirstOrDefault(item => item.GetName().Name == assemblyName.Name);
+		var cached = CachedAssemblies.FirstOrDefault(item => item.GetName().Name == assemblyName.Name)
+		             ?? AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(item => item.GetName().Name == assemblyName.Name);
 		if (cached != null)
 		{
+			CachedAssemblies.Add(cached);
 			return cached;
 		}
 
-		var location = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Path.GetFileName(fileName));
-		if (File.Exists(location))
+		if (!Resolving.Add(assemblyName.Name!))
 		{
-			assembly = Assembly.LoadFrom(location);
+			return null;
 		}
 
-		location = Path.Combine(Generation.Program.Arguments.ManagedFolder, Path.GetFileName(fileName));
-		if (File.Exists(location))
+		try
 		{
-			assembly = Assembly.LoadFrom(location);
+			var location = Path.Combine(Generation.Program.Arguments.ManagedFolder, Path.GetFileName(fileName));
+			if (!File.Exists(location))
+			{
+				location = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Path.GetFileName(fileName));
+			}
+
+			if (File.Exists(location))
+			{
+				assembly = Assembly.LoadFrom(location);
+			}
+		}
+		finally
+		{
+			Resolving.Remove(assemblyName.Name!);
 		}
 
 		if (assembly != null)

@@ -115,7 +115,7 @@ public partial class CorePlugin
 			table.AddRow($"IsModded option is true", "Config", "c.modding 0");
 		}
 
-		foreach (var hookable in Community.Runtime.ModuleProcessor.Modules)
+		foreach (var hookable in Community.Runtime.Modules.All)
 		{
 			if (hookable is BaseModule { ForceModded: true } module && module.IsEnabled())
 			{
@@ -143,7 +143,7 @@ public partial class CorePlugin
 			changes++;
 		}
 
-		foreach (var hookable in Community.Runtime.ModuleProcessor.Modules)
+		foreach (var hookable in Community.Runtime.Modules.All)
 		{
 			if (hookable is BaseModule { ForceModded: true } module && module.IsEnabled())
 			{
@@ -159,13 +159,5 @@ public partial class CorePlugin
 		}
 
 		arg.ReplyWith($"Applied {changes:n0} {changes.Plural("change", "changes")} to ensure that the server is no longer modded and fit for the Community tab.");
-	}
-
-	[CommandVar("lang", "Current server language for Carbon and plugins loaded.")]
-	[AuthLevel(2)]
-	private string Lang
-	{
-		get => lang.GetServerLanguage();
-		set => lang.SetServerLanguage(value);
 	}
 }

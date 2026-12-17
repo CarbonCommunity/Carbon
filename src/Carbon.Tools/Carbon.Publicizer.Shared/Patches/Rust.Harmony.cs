@@ -13,6 +13,11 @@ public class RustHarmony() : Patch(RustManagedDirectory, "Rust.Harmony.dll")
 	{
 		if (!base.Execute()) return false;
 
+		if (IsFerrite)
+		{
+			return true;
+		}
+
 		try
 		{
 			PatchLoadHarmonyMods();

@@ -4,10 +4,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
-using API.Logger;
+using Carbon.Logging;
 using Facepunch;
 using UnityEngine;
-using ILogger = API.Logger.ILogger;
+using ILogger = Carbon.Logging.ILogger;
 
 namespace Carbon.Test;
 

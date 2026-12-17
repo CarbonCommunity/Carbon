@@ -1,4 +1,4 @@
-#if !TESTS_NO_WEBREQUEST
+﻿#if !TESTS_NO_WEBREQUEST
 using System;
 using System.Collections.Generic;
 using System.IO;

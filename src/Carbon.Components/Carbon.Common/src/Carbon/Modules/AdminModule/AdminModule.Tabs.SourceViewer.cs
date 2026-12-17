@@ -6,6 +6,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using ProtoBuf;
+#if FERRITE
+using Ferrite.UI;
+#endif
 using UnityEngine.UI;
 
 namespace Carbon.Modules;
@@ -16,7 +19,7 @@ public partial class AdminModule
 	{
 		public Action<PlayerSession> Close;
 
-		public SourceViewerTab(string id, string name, RustPlugin plugin, Action<PlayerSession, Tab> onChange = null, string access = null) : base(id, name, plugin, onChange, access)
+		public SourceViewerTab(string id, string name, Plugin plugin, Action<PlayerSession, Tab> onChange = null, string access = null) : base(id, name, plugin, onChange, access)
 		{
 		}
 

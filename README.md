@@ -1,97 +1,122 @@
-![Carbon Light Logo](https://raw.githubusercontent.com/CarbonCommunity/.github/refs/heads/main/profile/press/carbonlogo_w.png#gh-dark-mode-only)
-![Carbon Dark Logo](https://raw.githubusercontent.com/CarbonCommunity/.github/refs/heads/main/profile/press/carbonlogo_b.png#gh-light-mode-only)
-
 <p align="center">
-  <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/edge_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/edge-build.yml/badge.svg" /></a>
-  <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/experimental_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/experimental-build.yml/badge.svg" /></a>
-  <a href="https://github.com/CarbonCommunity/Carbon/releases/latest"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/production-build.yml/badge.svg" /></a>
-  <br />
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_staging_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-staging-build.yml/badge.svg" /></a>
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_release_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-release-build.yml/badge.svg" /></a>
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux01_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-aux01-build.yml/badge.svg" /></a>
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux02_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-aux02-build.yml/badge.svg" /></a>
-  <br />
-  <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/profiler_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/profiler-build.yml/badge.svg" /></a>
-  <a href="https://github.com/CarbonCommunity/Carbon/blob/main/LICENSE"><img alt="GitHub" src="https://img.shields.io/github/license/CarbonCommunity/Carbon" /></a>
-  <a href="https://www.nuget.org/packages/Carbon.Community"><img alt="NuGet" src="https://img.shields.io/nuget/v/Carbon.Community.svg" /></a>
-  <a href="https://github.com/GameServerManagers/LinuxGSM/releases/latest"><img src="https://img.shields.io/badge/LinuxGSM-v23.2.0-informational" /></a>
-  <hr />
+  <a href="https://carbonmod.gg">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/CarbonCommunity/.github/refs/heads/main/profile/press/carbonlogo_w.png">
+      <img alt="Carbon" src="https://raw.githubusercontent.com/CarbonCommunity/.github/refs/heads/main/profile/press/carbonlogo_b.png">
+    </picture>
+  </a>
 </p>
 
-Carbon is a self-updating, lightweight, intelligent mod loader for Rust utilizing the latest C# and Harmony for the best performance and stability possible. Its robust framework and backward compatibility with Oxide plugins make it the ultimate replacement for those wanting better functionality and performance from their plugins!
+<p align="center">
+  A fast, self-updating modding framework for <a href="https://rust.facepunch.com">Rust</a> servers.
+</p>
 
-Carbon has all the creature comforts you need to run your server, such as a permission system, user system, and so much more. Carbon is developed by experienced developers and server owners working to take the tedium out of hosting servers and make configuration and setup seamless with an integrated GUI in-game to manage everything!
+<p align="center">
+  <a href="https://github.com/CarbonCommunity/Carbon/releases/latest"><img alt="Production build" src="https://github.com/CarbonCommunity/Carbon/actions/workflows/production-build.yml/badge.svg"></a>
+  <a href="https://www.nuget.org/packages/Carbon.Community"><img alt="NuGet" src="https://img.shields.io/nuget/v/Carbon.Community.svg"></a>
+  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/CarbonCommunity/Carbon"></a>
+</p>
 
-## :package: Download
-Start using Carbon today, download the latest version from our [releases page][production].
-We also provide a [quick start script][quick-start] to get your server running in minutes, available for Windows and Linux.
+<p align="center">
+  <a href="https://github.com/CarbonCommunity/Carbon/releases/latest">Download</a> ·
+  <a href="https://carbonmod.gg">Documentation</a> ·
+  <a href="https://carbonmod.gg/references/hooks/">Hooks</a> ·
+  <a href="https://discord.gg/carbonmod">Discord</a>
+</p>
 
-## :blue_book: Documentation
-For more in-depth Carbon documentation, from builds and deployment, check [here][documentation].
-Find all currently available hooks [here][hooks].
-If you are a developer take a look at our [Developer Documentation][developer-doc].
+---
 
-## :question: Support
-Join our official [Discord server][discord] for support, more frequent development info, discussions and future plans.
+Carbon lets you run plugins on your Rust server: small C# files that add commands, features or whole new game modes. It loads them, keeps itself up to date, and gives you an in-game panel to manage everything.
 
-## ⚙️ Development
-To help us and work with us on the project, or get started with Carbon's structure, follow this for understanding how it works.
-The project is split in various essential and mostly independent [components](./src/Carbon.Components), making it easier to organize and follow.
+- **Runs Oxide plugins.** Switch from Oxide and keep your plugins.
+- **Only does what's needed.** Carbon patches just the parts of the game your plugins use.
+- **Updates itself.** New versions are installed when the server starts.
+- **Managed in-game.** Plugins, permissions, players and settings, all in one admin panel.
+- **Made for developers.** The latest C#, hot reload, Harmony patches and a built-in profiler.
 
-### Getting Started
-Upon cloning Carbon, all you need to execute is [`setup.bat`](./setup.bat) to initialize the entire project and its dependencies.
+## Install
+
+1. Download Carbon for [Windows](https://github.com/CarbonCommunity/Carbon/releases/latest/download/Carbon.Windows.Release.zip) or [Linux](https://github.com/CarbonCommunity/Carbon/releases/latest/download/Carbon.Linux.Release.tar.gz).
+2. Extract it into your server's root folder.
+3. Start the server.
+
+Put your plugins in `carbon/plugins`, and type `/cp` in the game's chat to open the admin panel.
+
+Setting up a new server? The [quick start scripts](https://github.com/CarbonCommunity/Carbon.QuickStart) do it for you. Coming from Oxide? Read the [porting guide](https://carbonmod.gg/owners/oxide-porting).
+
+### Which download do I need?
+
+Most servers want the standard **Release** build linked above. The other files on the [releases page](https://github.com/CarbonCommunity/Carbon/releases) are named after what's in them:
+
+| Name | What it is |
+| --- | --- |
+| `Release` | The standard build. |
+| `Debug` | Like Release, with more detailed errors. Meant for development and testing. |
+| `Minimal` | Only runs plugins: no admin panel, modules or other extras. |
+| `.Vanilla` | Carbon without Oxide support, for servers that only run Carbon plugins. |
+| `.Ferrite` | Carbon for Rust's new .NET 11 server. It has its own releases, see [Carbon for Ferrite](./docs/FERRITE.md). |
+
+## Write a plugin
+
+Save this as `carbon/plugins/Hello.cs`. Carbon compiles it right away, and again every time you save.
+
+```csharp
+namespace Carbon.Plugins;
+
+[Info("Hello", "You", "1.0.0")]
+public class Hello : CarbonPlugin
+{
+	[ChatCommand("hello")]
+	private void HelloCommand(BasePlayer player, string command, string[] args)
+	{
+		player.ChatMessage($"Hello, {player.displayName}!");
+	}
+}
+```
+
+Continue with [creating your first plugin](https://carbonmod.gg/devs/creating-your-first-plugin), or browse the [available hooks](https://carbonmod.gg/references/hooks/).
+
+## Build from source
+
+You need [Git](https://git-scm.com) and the [.NET SDK](https://dotnet.microsoft.com/download) (10 and 11).
+
+```
+git clone https://github.com/CarbonCommunity/Carbon.git
+cd Carbon
+setup.bat
+```
+
+On Linux, run `./setup.sh` instead. It downloads everything Carbon depends on, including Rust's own assemblies, and puts the result in `release`. After that, use the scripts in [`tools/build`](./tools/build) to update or rebuild.
+
+### Project structure
+
+| Folder | What's inside |
+| --- | --- |
+| [`src/Carbon.Components`](./src/Carbon.Components) | Carbon itself: startup, plugin API, compiler, modules and Oxide support. |
+| [`src/Carbon.Hooks`](./src/Carbon.Hooks) | The hooks plugins can use, and the tool that generates the Oxide ones. |
+| [`src/Carbon.Profiler`](./src/Carbon.Profiler) | The profiler, also available as a standalone Harmony mod. |
+| [`src/Carbon.Tests`](./src/Carbon.Tests) | Automated tests that run on a real Rust server. |
+| [`tools`](./tools) | Build and update scripts. |
+
+[Carbon 3.0](./docs/CARBON-3.md) explains the architecture in detail.
 
 ### Branches
-The following branches are shared across all Component and Hook projects and synchronized accordingly with the main project ([this one](https://github.com/CarbonCommunity/Carbon)) and its branches.
-- `main` branch is the primary base branch of Carbon. It's used to be merged into Rust beta branches as well as the `production` (live) branch.
-  - Used against Rust `public` branch.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/edge_build), gets updated every time we commit changes to Carbon.
-- `experimental` branch is usually synced up with `main` and has experimental features that may or may not be brought into `main`.
-  - Used against Rust `release` branch (usually).
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/preview_build), gets manually triggered to get updated, not very often.
-- `production` branch is the primary (live) branch of Carbon and [main release](https://github.com/CarbonCommunity/Carbon/releases/tag/production_build) is built off of.
-  - Used against Rust `public` branch or `release` on Rust wipe day.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/production_build), gets updated twice times a month, excluding important hotfix patches.
-- `rust_beta/staging` is often times synced up with `main` and has changes that might come to Rust `release|public` branch in a future update, which can contain mandatory changes to Carbon to address the Rust changes.
-  - Used against Rust `staging` branch.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_staging_build), gets updated a few times a month. Usually only hooks get updated. Mainly merged from `develop`.
-- `rust_beta/aux01` is often times synced up with `rust_beta/staging` and is minimally supported, just enough to be able to run Carbon on AUX01. This Rust branch is extremely unstable and contains things that may or may not ever be merged to the main version of Rust.
-  - Used against Rust `aux01` branch. The staging branch beta client is not always available.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux01_build), gets updated a few times a month. Usually only hooks get updated.
-- `rust_beta/aux02` is often times synced up with `rust_beta/staging` and is minimally supported, just enough to be able to run Carbon on AUX02. This Rust branch is extremely unstable and contains things that may or may not ever be merged to the main version of Rust.
-  - Used against Rust `aux02` branch. The staging branch beta client is not always available.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux02_build), gets updated a few times a month. Usually only hooks get updated.
 
-### Components
-- [Carbon.Preloader](./src/Carbon.Components/Carbon.Preloader): Runtime preloader of dependencies and responsible for the self-updating process. It invokes Carbon.Startup.
-- [Carbon.Startup](./src/Carbon.Components/Carbon.Startup): Handles in-memory Rust assembly patching and publicizing and exporting if Developer Mode is enabled in the config.
-- [Carbon.Bootstrap](./src/Carbon.Components/Carbon.Bootstrap): Initial Carbon execution and boot in the primary app-domain.
-- [Carbon.Common](./src/Carbon.Components/Carbon.Common): The very basis of Carbon, tools and extensions for overall use and functionality. Primarily a centerpiece for all dependant subcomponents.
-- [Carbon.SDK](./src/Carbon.Components/Carbon.SDK): Infrastructural and contractual features with no implementation. An easy way to identify and organize the structure of our systems.
-- [Carbon.Modules](./src/Carbon.Components/Carbon.Modules): Carbon optional modules expanding functionality, enhanced QoL and tools.
-- [Carbon.Compat](./src/Carbon.Components/Carbon.Compat): Previously known as Carbon Compatibility Loader written by Patrette (community member).
-- [Carbon.Test](./src/Carbon.Components/Carbon.Test): Integral implementation for automated testing rules and events.
+| Carbon branch | Rust branch | Build |
+| --- | --- | --- |
+| `production` | `release` | [Production](https://github.com/CarbonCommunity/Carbon/releases/tag/production_build), the stable version |
+| `main` | `release` | [Edge](https://github.com/CarbonCommunity/Carbon/releases/tag/edge_build), updated with every change |
+| `experimental` | `release` | [Experimental](https://github.com/CarbonCommunity/Carbon/releases/tag/experimental_build), features being tried out |
+| `rust_beta/release` | `release` | [Rust (Release)](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_release_build) |
+| `rust_beta/staging` | `staging` | [Rust (Staging)](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_staging_build) |
+| `rust_beta/aux*` | `aux*` | Rust's experimental branches, with limited support |
 
-### Hooks
-Carbon's hooks are managed in [`src/Carbon.Hooks`](./src/Carbon.Hooks):
-- [Carbon.Hooks.Base](./src/Carbon.Hooks/Carbon.Hooks.Base): Includes ground level dynamic and static patching instructions supplementing necessary events for Carbon's own runtime.
-- [Carbon.Hooks.Community](./src/Carbon.Hooks/Carbon.Hooks.Community): Community curated patches and hooks.
-- [Carbon.Hooks.Generator](./src/Carbon.Hooks/Carbon.Hooks.Generator): Generates Carbon Harmony hooks based on an Oxide `.opj` file.
-- [Carbon.Hooks.Oxide](./src/Carbon.Hooks/Carbon.Hooks.Oxide): Oxide compatibility package, primarily utilized for internal use whenever going through the automatic patch code generation process.
+## Contribute
 
-### Building
-To locally build Carbon from scratch, execute the [`setup.bat`](./setup.bat) or [`setup.sh`](./setup.sh) file, and find the results in the root of Carbon, under `./release`.
+Pull requests are welcome. Open them against `main`, unless the change is only for one of Rust's beta branches. For bugs and ideas, [open an issue](https://github.com/CarbonCommunity/Carbon/issues) or talk to us on [Discord](https://discord.gg/carbonmod).
 
-## :heart: Sponsor
+If Carbon is useful to you, you can support its development on [Patreon](https://patreon.com/CarbonMod). Thank you to everyone who does.
 
-If you would like to [sponsor][patreon] the project the best way is to use [Patreon].
+## License
 
-We would like to thank everyone who sponsors us.
-
-[hooks]: https://carbonmod.gg/references/hooks/
-[discord]: https://discord.gg/carbonmod
-[documentation]: https://carbonmod.gg/
-[patreon]: https://patreon.com/CarbonMod
-[production]: https://github.com/CarbonCommunity/Carbon/releases/tag/production_build
-[quick-start]: https://github.com/CarbonCommunity/Carbon.QuickStart
-[developer-doc]: https://carbonmod.gg/devs/creating-your-project
+Carbon is licensed under the [GNU GPL v3](./LICENSE).

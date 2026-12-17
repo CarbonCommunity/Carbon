@@ -1,6 +1,7 @@
 ﻿using Carbon.Profiler;
 using Facepunch;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Carbon;
 
@@ -45,23 +46,17 @@ public partial class Community
 				needsSave = true;
 			}
 
-			if (string.IsNullOrEmpty(Config.Permissions.AdminDefaultGroup))
-				Config.Permissions.AdminDefaultGroup = "admin";
-
-			if (string.IsNullOrEmpty(Config.Permissions.PlayerDefaultGroup))
-				Config.Permissions.PlayerDefaultGroup = "default";
-
-			if (string.IsNullOrEmpty(Config.Permissions.ModeratorDefaultGroup))
-				Config.Permissions.ModeratorDefaultGroup = "moderator";
+			if (Config.Extensions.TryGetValue("Permissions", out var permissions) && permissions is JObject section && section.Remove("BypassAdminCooldowns", out var bypassAdminCooldowns))
+			{
+				Config.Misc.BypassAdminCooldowns |= (bool)bypassAdminCooldowns;
+				needsSave = true;
+			}
 
 			if (!Config.Compiler.ConditionalCompilationSymbols.Contains("CARBON"))
 				Config.Compiler.ConditionalCompilationSymbols.Add("CARBON");
 
 			if (!Config.Compiler.ConditionalCompilationSymbols.Contains("RUST"))
 				Config.Compiler.ConditionalCompilationSymbols.Add("RUST");
-
-			if (!Config.Compiler.ConditionalCompilationSymbols.Contains("OXIDE_PUBLICIZED"))
-				Config.Compiler.ConditionalCompilationSymbols.Add("OXIDE_PUBLICIZED");
 
 			Config.Compiler.ConditionalCompilationSymbols =
 				Config.Compiler.ConditionalCompilationSymbols.Distinct().ToList();
@@ -159,7 +154,7 @@ public partial class Community
 			}
 
 			// Mandatory for across the board access
-			API.Commands.Command.Prefixes = Config.Prefixes;
+			Carbon.Commands.Command.Prefixes = Config.Prefixes;
 
 			Logger.CoreLog ??= new("Carbon.Core");
 			Logger.CoreLog.SplitSize = (int)(Config.Logging.LogSplitSize * 1000000f);

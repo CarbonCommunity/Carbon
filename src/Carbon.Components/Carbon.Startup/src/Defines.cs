@@ -20,7 +20,6 @@ public class Defines
 		GetScriptsFolder();
 		GetExtensionsFolder();
 		GetLogsFolder();
-		GetLangFolder();
 	}
 
 	internal static string _customRustRootFolder;
@@ -30,7 +29,6 @@ public class Defines
 	internal static string _customConfigFolder;
 	internal static string _customDataFolder;
 	internal static string _customModifierFolder;
-	internal static string _customLangFolder;
 	internal static string _customModuleFolder;
 	internal static string _customExtensionsFolder;
 	internal static string _customProfilesFolder;
@@ -44,7 +42,12 @@ public class Defines
 
 		try
 		{
+#if FERRITE
+			// carbon/managed/Carbon.Startup.dll; also runs outside the server process
+			root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(Defines).Assembly.Location)!, "..", ".."));
+#else
 			root = Path.GetFullPath(Path.Combine("."));
+#endif
 		}
 		catch (Exception ex)
 		{
@@ -57,7 +60,6 @@ public class Defines
 		_customConfigFolder = "-carbon.configdir".GetArgumentResult();
 		_customDataFolder = "-carbon.datadir".GetArgumentResult();
 		_customModifierFolder = "-carbon.modifierdir".GetArgumentResult();
-		_customLangFolder = "-carbon.langdir".GetArgumentResult();
 		_customModuleFolder = "-carbon.moduledir".GetArgumentResult();
 		_customExtensionsFolder = "-carbon.extdir".GetArgumentResult();
 		_customLogsFolder = "-carbon.logdir".GetArgumentResult();
@@ -239,14 +241,6 @@ public class Defines
 
 		return folder;
 	}
-	public static string GetLangFolder()
-	{
-		_initializeCommandLine();
-		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customLangFolder) ? Path.Combine(GetRootFolder(), "lang") : _customLangFolder);
-		Directory.CreateDirectory(folder);
-
-		return folder;
-	}
 	public static string GetTempFolder()
 	{
 		_initializeCommandLine();
@@ -265,7 +259,11 @@ public class Defines
 	public static string GetRustManagedFolder()
 	{
 		_initializeCommandLine();
+#if FERRITE
+		var folder = Path.Combine(GetRustRootFolder(), "bin");
+#else
 		var folder = Path.Combine(Path.Combine(GetRustRootFolder(), "RustDedicated_Data", "Managed"));
+#endif
 
 		return folder;
 	}
