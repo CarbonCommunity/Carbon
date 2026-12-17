@@ -4,6 +4,7 @@ using Carbon.Compat.Legacy.EventCompat;
 using Carbon.Compat.Lib;
 using HarmonyLib;
 using Oxide.Compatibility;
+using Oxide.Plugins;
 
 namespace Carbon.Compat.Patches.Oxide;
 
@@ -39,6 +40,16 @@ public class OxideTypeRef : BaseOxidePatch
 	            }
 
 	            string fullName = memberReference.FullName;
+
+	            if (memberReference.DeclaringType.FullName == "Oxide.Core.Plugins.Plugin" &&
+	                memberReference.Name?.Value is "AddCovalenceCommand" or "AddUniversalCommand")
+	            {
+		            memberReference.Parent = importer.ImportType(typeof(RustPlugin));
+		            memberReference.Name = methodSignature.ParameterTypes[0].FullName == "System.String"
+			            ? nameof(RustPlugin.AddCovalenceCommandSingle)
+			            : "AddCovalenceCommand";
+		            continue;
+	            }
 
 	            if (PluginToBaseHookable.Contains(memberReference.FullName))
 	            {

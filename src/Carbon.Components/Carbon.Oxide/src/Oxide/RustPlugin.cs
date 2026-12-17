@@ -55,18 +55,23 @@ public class RustPlugin : CarbonPlugin
 		}
 	}
 
-	protected void AddCovalenceCommand(string command, string callback, params string[] perms)
+	public void AddCovalenceCommandSingle(string command, string callback, string perm)
+	{
+		AddCovalenceCommand([command], callback, perm);
+	}
+
+	public void AddCovalenceCommand(string command, string callback, params string[] perms)
 	{
 		cmd.AddCommand(command, this, callback, permissions: perms);
 		RegisterPermissions(perms);
 	}
 
-	protected void AddCovalenceCommand(string[] commands, string callback, string perm)
+	public void AddCovalenceCommand(string[] commands, string callback, string perm)
 	{
 		AddCovalenceCommand(commands, callback, string.IsNullOrEmpty(perm) ? [] : [perm]);
 	}
 
-	protected void AddCovalenceCommand(string[] commands, string callback, params string[] perms)
+	public void AddCovalenceCommand(string[] commands, string callback, params string[] perms)
 	{
 		foreach (var command in commands)
 		{
