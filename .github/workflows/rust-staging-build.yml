@@ -1,10 +1,23 @@
 name: Rust (Staging) Build
-concurrency: build-staging
+concurrency:
+  group: build-staging
+  cancel-in-progress: true
 
 on:
   workflow_dispatch:
   schedule:
     - cron: "00 19 * * *"
+  push:
+    branches:
+      - rust_beta/staging
+
+    paths-ignore:
+      - ".github/**/*"
+      - "**/*.md"
+      - "src/Carbon.Tests/**/*"
+      - "src/Carbon.Profiler.Tests/**/*"
+      - "src/Carbon.Profiler.Tests.Harness/**/*"
+      - ".gitignore"
 
 jobs:
   call-common:

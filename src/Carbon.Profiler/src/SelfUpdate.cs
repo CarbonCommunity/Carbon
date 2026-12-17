@@ -31,28 +31,24 @@ public class SelfUpdate
 
 	private static Uri downloadEndpointUri = new(DownloadEndpoint);
 
-	private static WebClient apiClient;
+	private static readonly System.Net.Http.HttpClient client = new();
 
-	private static WebClient updateClient;
+	private static bool updateInProgress;
 
 	private static bool updateInstalled;
 
 	public static void Api(Action<JArray> callback)
 	{
-		if (apiClient == null)
+		client.GetStringAsync(endpointUri).ContinueWith(task =>
 		{
-			apiClient = new();
-			apiClient.DownloadStringCompleted += (sender, args) =>
+			if (task.Exception != null)
 			{
-				if (args.Error != null)
-				{
-					Debug.LogException(args.Error);
-					return;
-				}
-				callback?.Invoke(JArray.Parse(args.Result));
-			};
-		}
-		apiClient.DownloadStringAsync(endpointUri);
+				Debug.LogException(task.Exception.InnerException ?? task.Exception);
+				return;
+			}
+
+			callback?.Invoke(JArray.Parse(task.Result));
+		});
 	}
 
 	public static void Update(Action callback)
@@ -63,37 +59,44 @@ public class SelfUpdate
 			return;
 		}
 
-		if (updateClient != null)
+		if (updateInProgress)
 		{
 			Debug.LogWarning(" Update already in progress..");
 			return;
 		}
 
-		updateClient = new();
-		updateClient.DownloadDataCompleted += (sender, args) =>
+		updateInProgress = true;
+		client.GetByteArrayAsync(downloadEndpointUri).ContinueWith(task =>
 		{
-			if (args.Error == null)
+			try
 			{
-				Debug.Log("Updating Carbon.Profiler..");
-#if UNIX
-				updateInstalled = Install(ReadTarGz(args.Result));
-#else
-				updateInstalled = Install(ReadZip(args.Result));
-#endif
-				if (updateInstalled)
+				if (task.Exception == null)
 				{
-					callback?.Invoke();
+					Debug.Log("Updating Carbon.Profiler..");
+#if UNIX
+					updateInstalled = Install(ReadTarGz(task.Result));
+#else
+					updateInstalled = Install(ReadZip(task.Result));
+#endif
+					if (updateInstalled)
+					{
+						callback?.Invoke();
+					}
+				}
+				else
+				{
+					Debug.LogError($" Couldn't download the update: {(task.Exception.InnerException ?? task.Exception).Message}");
 				}
 			}
-			else
+			catch (Exception ex)
 			{
-				Debug.LogError($" Couldn't download the update: {args.Error.Message}");
+				Debug.LogException(ex);
 			}
-
-			updateClient.Dispose();
-			updateClient = null;
-		};
-		updateClient.DownloadDataAsync(downloadEndpointUri);
+			finally
+			{
+				updateInProgress = false;
+			}
+		});
 	}
 
 	/// <summary>

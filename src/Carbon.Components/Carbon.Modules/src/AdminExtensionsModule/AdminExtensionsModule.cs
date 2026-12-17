@@ -1,13 +1,14 @@
-﻿using System;
+﻿using Carbon.Components;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Carbon.Base;
 using Carbon.Extensions;
 using Newtonsoft.Json;
-using Oxide.Core;
 using ProtoBuf;
 using UnityEngine;
+using Carbon.Plugins;
 
 namespace Carbon.Modules;
 
@@ -37,18 +38,18 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 			return;
 		}
 
-		Permissions.RegisterPermission(ConfigInstance.NameFilter.BypassPermission, this);
-		Permissions.RegisterPermission(ConfigInstance.Blind.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.Empower.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.PrivateMessage.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.Lock.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.TeleportMarker.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.Mute.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.MuteList.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.Ban.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.Unban.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.Kick.Permission, this);
-		Permissions.RegisterPermission(ConfigInstance.ToggleCadmin.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.NameFilter.BypassPermission, this);
+		AccessControl.Current.Register(ConfigInstance.Blind.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.Empower.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.PrivateMessage.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.Lock.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.TeleportMarker.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.Mute.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.MuteList.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.Ban.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.Unban.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.Kick.Permission, this);
+		AccessControl.Current.Register(ConfigInstance.ToggleCadmin.Permission, this);
 
 		Community.Runtime.Core.cmd.AddChatCommand(ConfigInstance.Blind.Command, this, nameof(CmdBlind));
 		Community.Runtime.Core.cmd.AddChatCommand(ConfigInstance.Empower.Command, this, nameof(CmdEmpower));
@@ -73,7 +74,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void OnPlayerConnected(BasePlayer player)
 	{
-		if (Permissions.UserHasPermission(player.UserIDString, ConfigInstance.NameFilter.BypassPermission))
+		if (AccessControl.Current.Allows(player.UserIDString, ConfigInstance.NameFilter.BypassPermission))
 		{
 			return;
 		}
@@ -85,7 +86,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 			{
 				case AdminExtensionsConfig.NameFilterSettings.FilterModes.Rename:
 					var originalName = player.displayName;
-					player.AsIPlayer().Rename(newName);
+					player.Rename(newName);
 					Puts($"Updated {originalName}[{player.UserIDString}]'s name to {newName}");
 					break;
 			}
@@ -95,7 +96,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private object CanUserLogin(string username, string userid)
 	{
-		if (Permissions.UserHasPermission(userid, ConfigInstance.NameFilter.BypassPermission))
+		if (AccessControl.Current.Allows(userid, ConfigInstance.NameFilter.BypassPermission))
 		{
 			return null;
 		}
@@ -126,7 +127,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdBlind(BasePlayer player, string _, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.Blind.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.Blind.Permission)) return;
 
 		var targetPlayer = BasePlayer.Find(args[0]);
 		if (targetPlayer == null)
@@ -149,7 +150,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdEmpower(BasePlayer player, string _, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.Empower.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.Empower.Permission)) return;
 
 		var targetPlayer = BasePlayer.Find(args[0]);
 		if (targetPlayer == null)
@@ -165,7 +166,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdPrivateMessage(BasePlayer player, string cmd, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.PrivateMessage.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.PrivateMessage.Permission)) return;
 
 		if (args == null || args.Length < 2)
 		{
@@ -187,7 +188,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdLockPlayerInventory(BasePlayer player, string cmd, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.Lock.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.Lock.Permission)) return;
 
 		if (args == null || args.Length < 2)
 		{
@@ -236,7 +237,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdTeleportMarker(BasePlayer player, string _, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.TeleportMarker.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.TeleportMarker.Permission)) return;
 
 		if (_tpmUsers.Contains(player.userID))
 		{
@@ -253,7 +254,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdMute(BasePlayer player, string cmd, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.Mute.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.Mute.Permission)) return;
 
 		if (args == null || args.Length == 0)
 		{
@@ -281,7 +282,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdMuteList(BasePlayer player)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.MuteList.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.MuteList.Permission)) return;
 
 		var message = Facepunch.Pool.Get<StringBuilder>();
 		message.Clear();
@@ -304,7 +305,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdBan(BasePlayer player, string cmd, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.Ban.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.Ban.Permission)) return;
 
 		if (args == null || args.Length == 0)
 		{
@@ -332,7 +333,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdUnban(BasePlayer player, string cmd, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.Unban.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.Unban.Permission)) return;
 
 		if (args == null || args.Length == 0)
 		{
@@ -354,7 +355,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdKick(BasePlayer player, string cmd, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.Kick.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.Kick.Permission)) return;
 
 		if (args == null || args.Length == 0)
 		{
@@ -382,7 +383,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 	[Conditional("!MINIMAL")]
 	private void CmdToggleCadmin(BasePlayer player, string _, string[] args)
 	{
-		if (!Permissions.UserHasPermission(player.UserIDString, ConfigInstance.ToggleCadmin.Permission)) return;
+		if (!AccessControl.Current.Allows(player.UserIDString, ConfigInstance.ToggleCadmin.Permission)) return;
 
 		var value = player.HasPlayerFlag(BasePlayer.PlayerFlags.IsDeveloper);
 		player.SetPlayerFlag(BasePlayer.PlayerFlags.IsDeveloper, !value);

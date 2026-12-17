@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Carbon.Utility;
 
 namespace Carbon.Validation;
@@ -17,7 +17,7 @@ internal static class OpjCheckRunner
 	public static int Run(CommandLineArguments arguments, Generation.PhaseTimings timings)
 	{
 		var project = timings.Measure("load project", () => Projects.Oxide.Oxide.Load(arguments.InputFile));
-		var options = new OpjCheckOptions(arguments.ManagedFolder, ValidateOldManaged(arguments.OldManagedFolder));
+		var options = new OpjCheckOptions(arguments.ManagedFolder, ValidateOldManaged(arguments.OldManagedFolder), arguments.TrustOldBaseline);
 
 		using var checker = new OpjChecker(options);
 		var report = timings.Measure("check hooks", () => checker.Check(project));
@@ -172,6 +172,7 @@ internal static class OpjCheckRunner
 				hookName = check.HookName,
 				typeName = check.TypeName,
 				method = check.MethodName,
+				currentHash = check.CurrentMsilHash,
 				severity = check.Severity.ToString(),
 				diagnostics = check.Diagnostics.Select(diagnostic => new
 				{

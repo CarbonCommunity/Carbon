@@ -3,6 +3,9 @@ using Defines = Carbon.Core.Defines;
 
 namespace Carbon.Base;
 
+/// <summary>
+/// Base of Carbon modules: built-in features with their own config, data and enable toggle.
+/// </summary>
 public abstract class BaseModule : BaseHookable
 {
 	public string Context { get; set; }
@@ -25,11 +28,10 @@ public abstract class BaseModule : BaseHookable
 	public abstract bool IsEnabled();
 	public abstract void SetEnabled(bool enable);
 	public abstract void Shutdown();
-	public abstract void SetPermissions(Permission perms);
 
 	public static T GetModule<T>()
 	{
-		foreach (var module in Community.Runtime.ModuleProcessor.Modules)
+		foreach (var module in Community.Runtime.Modules.All)
 		{
 			if (module.GetType() == typeof(T) && module is T result) return result;
 		}
@@ -38,7 +40,7 @@ public abstract class BaseModule : BaseHookable
 	}
 	public static BaseModule FindModule(string name)
 	{
-		return Community.Runtime.ModuleProcessor.Modules.FirstOrDefault(x => x.Name.Equals(name, StringComparison.InvariantCultureIgnoreCase) || x.Name.Contains(name, CompareOptions.OrdinalIgnoreCase)) as BaseModule;
+		return Community.Runtime.Modules.All.FirstOrDefault(x => x.Name.Equals(name, StringComparison.InvariantCultureIgnoreCase) || x.Name.Contains(name, CompareOptions.OrdinalIgnoreCase)) as BaseModule;
 	}
 }
 
@@ -50,9 +52,10 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 	private bool _isEnabledCached;
 
 	public Configuration ModuleConfiguration { get; set; }
-	public DynamicConfigFile Config { get; private set; }
-	public DynamicConfigFile Data { get; private set; }
-	public Lang Lang { get; private set; }
+	public JsonFile Config { get; private set; }
+	public JsonFile Data { get; private set; }
+
+	private Dictionary<string, string> _phrases;
 
 	public virtual Type Type => default;
 
@@ -60,11 +63,10 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 	public C ConfigInstance { get; private set; }
 
 	public new virtual string Name => "Not set";
-	public Permission Permissions;
 
-	protected void Puts(object message) => Logger.Log($"[{Name}] {message}");
-	protected void PutsError(object message, Exception ex = null) => Logger.Error($"[{Name}] {message}", ex);
-	protected void PutsWarn(object message) => Logger.Warn($"[{Name}] {message}");
+	public void Puts(object message) => Logger.Log($"[{Name}] {message}");
+	public void PutsError(object message, Exception ex = null) => Logger.Error($"[{Name}] {message}", ex);
+	public void PutsWarn(object message) => Logger.Warn($"[{Name}] {message}");
 
 	public virtual void Dispose()
 	{
@@ -83,8 +85,6 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 		{
 			return;
 		}
-
-		SetPermissions(Interface.Oxide.Permission);
 
 		TrackInit();
 	}
@@ -114,15 +114,7 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 			}
 		}
 
-		var phrases = GetDefaultPhrases();
-
-		if (phrases != null)
-		{
-			foreach (var language in phrases)
-			{
-				Lang.RegisterMessages(language.Value, this, language.Key);
-			}
-		}
+		GetDefaultPhrases()?.TryGetValue("en", out _phrases);
 
 		if (!Community.Runtime.Config.Logging.ReducedLogging)
 		{
@@ -140,9 +132,8 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 
 		var shouldSave = false;
 
-		Config ??= new DynamicConfigFile(GetConfigPath());
-		Data ??= new DynamicConfigFile(GetDataPath());
-		Lang ??= new Lang(this);
+		Config ??= new JsonFile(GetConfigPath());
+		Data ??= new JsonFile(GetDataPath());
 
 		var newConfig = !Config.Exists();
 		var newData = !Data.Exists();
@@ -403,7 +394,7 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 		ModLoader.RemoveCommands(this);
 
 		UnsubscribeAll();
-		Permissions?.UnregisterPermissions(this);
+		AccessControl.Current.Unregister(this);
 
 		if (!Community.Runtime.Config.Logging.ReducedLogging)
 		{
@@ -425,28 +416,24 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 			OnUnload();
 		}
 
-		Community.Runtime.ModuleProcessor.Uninstall(this);
+		Community.Runtime.Modules.Uninstall(this);
 	}
-	public override void SetPermissions(Permission perms)
-	{
-		Permissions = perms;
-	}
-
 	#region Localisation
 
+	/// <summary>Built-in phrases per language. Only English is used unless a package translates them.</summary>
 	public virtual Dictionary<string, Dictionary<string, string>> GetDefaultPhrases() => null;
 
 	public virtual string GetPhrase(string key)
 	{
-		return Lang.GetMessage(key, this);
+		return GetPhrase(key, null);
 	}
 	public virtual string GetPhrase(string key, string playerId)
 	{
-		return Lang.GetMessage(key, this, playerId);
+		return Localisation.Get(this, _phrases, key, playerId);
 	}
 	public virtual string GetPhrase(string key, ulong playerId)
 	{
-		return Lang.GetMessage(key, this, playerId == 0 ? string.Empty : playerId.ToString());
+		return GetPhrase(key, playerId == 0 ? null : playerId.ToString());
 	}
 
 	#endregion

@@ -1,7 +1,11 @@
 ﻿using Network;
 using Connection = Network.Connection;
 using Net = Network.Net;
+#if FERRITE
+using Time = Ferrite.Time;
+#else
 using Time = UnityEngine.Time;
+#endif
 
 /*
  *

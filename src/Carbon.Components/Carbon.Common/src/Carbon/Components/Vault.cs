@@ -27,14 +27,22 @@ public class Vault
 
 	private static byte[] EncryptData(byte[] buffer, string password, out byte[] salt)
 	{
-		using Rfc2898DeriveBytes pdb = new Rfc2898DeriveBytes(password, salt = RANDOM.GenerateSeed(SALT_SIZE));
-		return EncryptImpl(buffer, pdb.GetBytes(32));
+		return EncryptImpl(buffer, DeriveKey(password, salt = RANDOM.GenerateSeed(SALT_SIZE)));
 	}
 
 	private static byte[] DecryptData(byte[] buffer, string password, byte[] salt)
 	{
-		using Rfc2898DeriveBytes pdb = new Rfc2898DeriveBytes(password, salt);
-		return DecryptImpl(buffer, pdb.GetBytes(32));
+		return DecryptImpl(buffer, DeriveKey(password, salt));
+	}
+
+	private static byte[] DeriveKey(string password, byte[] salt)
+	{
+#if FERRITE
+		return Rfc2898DeriveBytes.Pbkdf2(password, salt, 1000, HashAlgorithmName.SHA1, 32);
+#else
+		using var pdb = new Rfc2898DeriveBytes(password, salt);
+		return pdb.GetBytes(32);
+#endif
 	}
 
 	private static byte[] DecryptImpl(byte[] encryptedMessage, byte[] key, int nonSecretPayloadLength = 0)
@@ -504,7 +512,7 @@ public class Vault
 
 		private static uint ManifestHash(string str)
 		{
-		    return string.IsNullOrEmpty(str) ? 0 : BitConverter.ToUInt32(new MD5CryptoServiceProvider().ComputeHash(Encoding.UTF8.GetBytes(str)), 0);
+		    return string.IsNullOrEmpty(str) ? 0 : BitConverter.ToUInt32(MD5.Create().ComputeHash(Encoding.UTF8.GetBytes(str)), 0);
 		}
 	}
 

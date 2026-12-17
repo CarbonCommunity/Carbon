@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 
 using System.Reflection;
 using System.Reflection.Emit;
@@ -150,11 +150,11 @@ internal static partial class Helper
 
 						AddYieldInstruction(ref instructions, nameof(OpCodes.Brtrue_S), "label2", false); // if bool return
 						AddYieldInstruction(ref instructions, nameof(OpCodes.Ldc_I4_0)); // else ret false
-						AddYieldInstruction(ref instructions, nameof(OpCodes.Ret));
+						AddExit(ref instructions);
 						AddYieldInstruction(ref instructions, nameof(OpCodes.Ldloc), "retvar).WithLabels(label2", false);
 
 						AddYieldInstruction(ref instructions, nameof(OpCodes.Unbox_Any), $"typeof({targetReturnTypeName})", false);
-						AddYieldInstruction(ref instructions, nameof(OpCodes.Ret));
+						AddExit(ref instructions);
 						ReturnType = typeof(bool);
 						break;
 					}
@@ -178,7 +178,7 @@ internal static partial class Helper
 
 					AddYieldInstruction(ref instructions, nameof(OpCodes.Ldloc), "retvar", false);
 					AddYieldInstruction(ref instructions, nameof(OpCodes.Unbox_Any), $"typeof({rettype})", false); // ret it
-					AddYieldInstruction(ref instructions, nameof(OpCodes.Ret));
+					AddExit(ref instructions);
 					ReturnType = hookMethod.ReturnType;
 					break;
 
@@ -432,7 +432,7 @@ internal static partial class Helper
 									: generic;
 
 								AddGenericInstruction(ref instructions,
-									$"edit.Add(new CodeInstruction(OpCodes.{nameof(OpCodes.Call)}, AccessTools.Method(Carbon.Extensions.AccessToolsEx.TypeByName(\"{operand[1]}\"), \"{method}\", generics: new System.Type[] {{ typeof({generic}) }})));");
+									$"edit.Add(new CodeInstruction(OpCodes.{nameof(OpCodes.Call)}, Carbon.Extensions.AccessToolsEx.FirstGenericMethod(Carbon.Extensions.AccessToolsEx.TypeByName(\"{operand[1]}\"), \"{method}\", new System.Type[] {{ typeof({generic}) }})));");
 								break;
 							}
 
@@ -484,7 +484,7 @@ internal static partial class Helper
 									: generic;
 
 								AddGenericInstruction(ref instructions,
-									$"edit.Add(new CodeInstruction(OpCodes.{nameof(OpCodes.Callvirt)}, AccessTools.Method(Carbon.Extensions.AccessToolsEx.TypeByName(\"{operand[1]}\"), \"{method}\", generics: new System.Type[] {{ typeof({generic}) }})));");
+									$"edit.Add(new CodeInstruction(OpCodes.{nameof(OpCodes.Callvirt)}, Carbon.Extensions.AccessToolsEx.FirstGenericMethod(Carbon.Extensions.AccessToolsEx.TypeByName(\"{operand[1]}\"), \"{method}\", new System.Type[] {{ typeof({generic}) }})));");
 							}
 
 							else if (operand[2].Contains('('))

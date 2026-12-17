@@ -11,6 +11,9 @@ public partial class AdminModule
 		public static Tab Instance;
 		public static Config Config => Community.Runtime.Config;
 
+		/// <summary>Fired while listing the Carbon configuration.</summary>
+		public static event Action<Tab, PlayerSession> ConfigurationOptions;
+
 		internal static readonly string[] LogFileModes = new string[]
 		{
 			"Disabled",
@@ -284,7 +287,8 @@ public partial class AdminModule
 					tab.AddDropdown(1, Singleton.GetPhrase("scriptwatchersoption", ap.Player.UserIDString), ap => (int)Config.Watchers.ScriptWatcherOption, (ap, index) =>
 					{
 						Config.Watchers.ScriptWatcherOption = (SearchOption)index;
-						Community.Runtime.ScriptProcessor.IncludeSubdirectories = index == (int)SearchOption.AllDirectories;
+						Community.Runtime.PluginSources.Scripts.IncludeSubdirectories = index == (int)SearchOption.AllDirectories;
+						Community.Runtime.PluginSources.Zips.IncludeSubdirectories = index == (int)SearchOption.AllDirectories;
 						Community.Runtime.SaveConfig();
 					}, SearchDirectories, tooltip: Singleton.GetPhrase("scriptwatchersoption_help", ap.Player.UserIDString));
 					tab.AddToggle(1, Singleton.GetPhrase("zipscriptwatchers", ap.Player.UserIDString), ap => { Config.Watchers.ZipScriptWatchers = !Config.Watchers.ZipScriptWatchers; Community.Runtime.SaveConfig(); }, ap => Config.Watchers.ZipScriptWatchers, Singleton.GetPhrase("zipscriptwatchers_help", ap.Player.UserIDString));
@@ -294,11 +298,10 @@ public partial class AdminModule
 				{
 					tab.AddDropdown(1, Singleton.GetPhrase("logfilemode", ap.Player.UserIDString), ap => Config.Logging.LogFileMode, (ap, index) => { Config.Logging.LogFileMode = index; Community.Runtime.SaveConfig(); }, LogFileModes);
 					tab.AddDropdown(1, Singleton.GetPhrase("logverbosity", ap.Player.UserIDString), ap => Config.Logging.LogVerbosity, (ap, index) => { Config.Logging.LogVerbosity = index; Community.Runtime.SaveConfig(); }, LogVerbosity);
-					tab.AddDropdown(1, Singleton.GetPhrase("logseverity", ap.Player.UserIDString), ap => (int)Config.Logging.LogSeverity, (ap, index) => { Config.Logging.LogSeverity = (API.Logger.Severity)index; Community.Runtime.SaveConfig(); }, Enum.GetNames(typeof(API.Logger.Severity)));
+					tab.AddDropdown(1, Singleton.GetPhrase("logseverity", ap.Player.UserIDString), ap => (int)Config.Logging.LogSeverity, (ap, index) => { Config.Logging.LogSeverity = (Carbon.Logging.Severity)index; Community.Runtime.SaveConfig(); }, Enum.GetNames(typeof(Carbon.Logging.Severity)));
 				}
 				tab.AddName(1, Singleton.GetPhrase("misc", ap.Player.UserIDString), TextAnchor.MiddleLeft);
 				{
-					tab.AddInput(1, Singleton.GetPhrase("serverlang", ap.Player.UserIDString), ap => Config.Language, (ap, args) => { Config.Language = args.Length > 0 ? args[0]?.ToString() : Config.Language; Community.Runtime.SaveConfig(); });
 					tab.AddInput(1, Singleton.GetPhrase("webreqip", ap.Player.UserIDString), ap => Config.WebRequestIp, (ap, args) =>
 					{
 						if(args.Length == 0)
@@ -336,10 +339,7 @@ public partial class AdminModule
 				}, ap => Config.Misc.ShowConsoleInfo, Singleton.GetPhrase("consoleinfo_help", ap.Player.UserIDString));
 #endif
 
-				tab.AddName(1, Singleton.GetPhrase("permissions", ap.Player.UserIDString), TextAnchor.MiddleLeft);
-				tab.AddInput(1, Singleton.GetPhrase("playerdefgroup", ap.Player.UserIDString), ap => Config.Permissions.PlayerDefaultGroup, (ap, args) => { Config.Permissions.PlayerDefaultGroup = args.Length > 0 ? args[0]?.ToString() : Config.Permissions.PlayerDefaultGroup; if (string.IsNullOrEmpty(Config.Permissions.PlayerDefaultGroup)) Config.Permissions.PlayerDefaultGroup = "default"; Community.Runtime.SaveConfig(); });
-				tab.AddInput(1, Singleton.GetPhrase("admindefgroup", ap.Player.UserIDString), ap => Config.Permissions.AdminDefaultGroup, (ap, args) => { Config.Permissions.AdminDefaultGroup = args.Length > 0 ? args[0]?.ToString() : Config.Permissions.AdminDefaultGroup; if (string.IsNullOrEmpty(Config.Permissions.AdminDefaultGroup)) Config.Permissions.AdminDefaultGroup = "admin"; Community.Runtime.SaveConfig(); });
-				tab.AddInput(1, Singleton.GetPhrase("moderatordefgroup", ap.Player.UserIDString), ap => Config.Permissions.ModeratorDefaultGroup, (ap, args) => { Config.Permissions.ModeratorDefaultGroup = args.Length > 0 ? args[0]?.ToString() : Config.Permissions.ModeratorDefaultGroup; if (string.IsNullOrEmpty(Config.Permissions.ModeratorDefaultGroup)) Config.Permissions.ModeratorDefaultGroup = "moderator"; Community.Runtime.SaveConfig(); });
+				ConfigurationOptions?.Invoke(tab, ap);
 
 				tab.AddName(1, Singleton.GetPhrase("conditionals", ap.Player.UserIDString), TextAnchor.MiddleLeft);
 

@@ -1,5 +1,7 @@
-﻿using API.Logger;
-using Command = API.Commands.Command;
+﻿using Carbon.Logging;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Command = Carbon.Commands.Command;
 
 namespace Carbon.Core;
 
@@ -11,11 +13,9 @@ public class Config
 	public List<Command.Prefix> Prefixes = new();
 	public Dictionary<string, string> Aliases;
 	public bool Rcon = true;
-	public string Language = "en";
 	public string WebRequestIp;
 
 	public WatchersConfig Watchers = new();
-	public PermissionsConfig Permissions = new();
 	public AnalyticsConfig Analytics = new();
 	public SelfUpdatingConfig SelfUpdating = new();
 	public DebuggingConfig Debugging = new();
@@ -25,6 +25,10 @@ public class Config
 	public ProfilerConfig Profiler = new();
 	public CompilerConfig Compiler = new();
 	public MiscConfig Misc = new();
+
+	/// <summary>Sections owned by packages, kept as they are.</summary>
+	[JsonExtensionData]
+	public Dictionary<string, JToken> Extensions = new();
 
 	internal readonly string[] _invalidAliases =
 	[
@@ -79,19 +83,6 @@ public class Config
 		public SearchOption ScriptWatcherOption = SearchOption.TopDirectoryOnly;
 	}
 
-	public class PermissionsConfig
-	{
-		public string PlayerDefaultGroup = "default";
-		public string AdminDefaultGroup = "admin";
-		public string ModeratorDefaultGroup = "moderator";
-		public bool AutoGrantPlayerGroup = true;
-		public bool AutoGrantAdminGroup = true;
-		public bool AutoGrantModeratorGroup = true;
-		public bool BypassAdminCooldowns = false;
-		public Permission.SerializationMode PermissionSerialization = Permission.SerializationMode.Protobuf;
-		public bool SqlPermissionUserPreload = true;
-	}
-
 	public class ProcessorsConfig
 	{
 		public float ScriptProcessingRate = 0.2f;
@@ -130,5 +121,6 @@ public class Config
 	public class MiscConfig
 	{
 		public bool ShowConsoleInfo = true;
+		public bool BypassAdminCooldowns = false;
 	}
 }

@@ -79,7 +79,8 @@ public partial class CorePlugin
 		set
 		{
 			Community.Runtime.Config.Watchers.ScriptWatcherOption = (SearchOption)value;
-			Community.Runtime.ScriptProcessor.IncludeSubdirectories = value == (int)SearchOption.AllDirectories;
+			Community.Runtime.PluginSources.Scripts.IncludeSubdirectories = value == (int)SearchOption.AllDirectories;
+			Community.Runtime.PluginSources.Zips.IncludeSubdirectories = value == (int)SearchOption.AllDirectories;
 			Community.Runtime.SaveConfig();
 		}
 	}
@@ -92,17 +93,13 @@ public partial class CorePlugin
 	[AuthLevel(2)]
 	private int LogFileType { get { return Community.Runtime.Config.Logging.LogFileMode; } set { Community.Runtime.Config.Logging.LogFileMode = Mathf.Clamp(value, 0, 2); Community.Runtime.SaveConfig(); } }
 
-	[CommandVar("language", "Server language used by the Language API.")]
-	[AuthLevel(2)]
-	private string Language { get { return Community.Runtime.Config.Language; } set { Community.Runtime.Config.Language = value; Community.Runtime.SaveConfig(); } }
-
 	[CommandVar("unloadonfailure", "Unload already loaded plugins when recompilation attempt fails. (Disabled by default)")]
 	[AuthLevel(2)]
 	private bool UnloadOnFailure { get { return Community.Runtime.Config.Compiler.UnloadOnFailure; } set { Community.Runtime.Config.Compiler.UnloadOnFailure = value; Community.Runtime.SaveConfig(); } }
 
 	[CommandVar("bypassadmincooldowns", "Bypasses the command cooldowns for admin-authed players.")]
 	[AuthLevel(2)]
-	private bool BypassAdminCooldowns { get { return Community.Runtime.Config.Permissions.BypassAdminCooldowns; } set { Community.Runtime.Config.Permissions.BypassAdminCooldowns = value; Community.Runtime.SaveConfig(); } }
+	private bool BypassAdminCooldowns { get { return Community.Runtime.Config.Misc.BypassAdminCooldowns; } set { Community.Runtime.Config.Misc.BypassAdminCooldowns = value; Community.Runtime.SaveConfig(); } }
 
 	[CommandVar("logsplitsize", "The size for each log (in megabytes) required for it to be split into separate chunks.")]
 	[AuthLevel(2)]
@@ -116,7 +113,6 @@ public partial class CorePlugin
 		set
 		{
 			Community.Runtime.Config.Processors.ScriptProcessingRate = value;
-			Community.Runtime.ScriptProcessor.RefreshRate();
 			Community.Runtime.SaveConfig();
 		}
 	}
@@ -129,15 +125,11 @@ public partial class CorePlugin
 		set
 		{
 			Community.Runtime.Config.Processors.ZipScriptProcessingRate = value;
-			Community.Runtime.ZipScriptProcessor.RefreshRate();
-#if DEBUG
-			Community.Runtime.ZipDevScriptProcessor.RefreshRate();
-#endif
 			Community.Runtime.SaveConfig();
 		}
 	}
 
-	[CommandVar("enableproxy", "Enabling proxies will make certain plugins to compile on Carbon and not Oxide; adds proxies for features Rust no longer supports. (Enabled by default)")]
+	[CommandVar("enableproxy", "Enabling proxies adds compatibility shims for features Rust no longer supports. (Enabled by default)")]
 	[AuthLevel(2)]
 	private bool EnableProxy { get { return Community.Runtime.Config.Compiler.EnableProxy; } set { Community.Runtime.Config.Compiler.EnableProxy = value; Community.Runtime.SaveConfig(); } }
 
@@ -281,6 +273,17 @@ public partial class CorePlugin
 
 		var tag = arg.GetString(0, "edge").Replace("_build", string.Empty);
 		var config = arg.GetString(1, "Debug");
+#if FERRITE
+		if (!tag.EndsWith("_ferrite"))
+		{
+			tag += "_ferrite";
+		}
+
+		if (!config.Contains(".Ferrite"))
+		{
+			config += ".Ferrite";
+		}
+#endif
 		var os =
 #if UNIX
 			"Linux";

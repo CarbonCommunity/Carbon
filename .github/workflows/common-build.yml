@@ -47,6 +47,11 @@ jobs:
       prerelease: ${{ steps.config.outputs.prerelease }}
       major_ver: ${{ steps.config.outputs.major_ver }}
       release_name: ${{ steps.config.outputs.release_name }}
+      archive_config: ${{ steps.config.outputs.archive_config }}
+      ferrite: ${{ steps.config-preloader.outputs.ferrite }}
+      ferrite_branch: ${{ steps.config.outputs.ferrite_branch }}
+      ferrite_tag_name: ${{ steps.config.outputs.ferrite_tag_name }}
+      commit_sha: ${{ steps.config-ferrite.outputs.commit_sha }}
       version: ${{ steps.config-iden.outputs.version }}
       date: ${{ steps.config-iden.outputs.date }}
       clock: ${{ steps.config-iden.outputs.clock }}
@@ -74,7 +79,7 @@ jobs:
           CREATE_GIT_TAG="false"
           GIT_TAG_SUFFIX=""
           PRERELEASE="true"
-          MAJOR_VER="2.1"
+          MAJOR_VER="3.1"
           RELEASE_NAME="Edge"
 
           case "$REF" in
@@ -82,15 +87,8 @@ jobs:
               API_ID="edge"
               BUILD_DEFINE="EDGE"
               TAG_NAME="edge_build"
-              MAJOR_VER="2.1"
+              MAJOR_VER="3.1"
               RELEASE_NAME="Edge"
-              ;;
-            "carbon_3.0")
-              API_ID="carbon3"
-              BUILD_DEFINE="EDGE"
-              TAG_NAME="edge_3.0_build"
-              MAJOR_VER="3.0"
-              RELEASE_NAME="Edge (3.0)"
               ;;
             "experimental")
               API_ID="experimental"
@@ -99,7 +97,7 @@ jobs:
               UPDATE_ARG="release"
               NATIVE_MODE="both"
               CS_MODE="full"
-              MAJOR_VER="2.9"
+              MAJOR_VER="3.9"
               RELEASE_NAME="Experimental"
               ;;
             "production")
@@ -111,7 +109,7 @@ jobs:
               RUN_NUGET="true"
               CREATE_GIT_TAG="true"
               PRERELEASE="false"
-              MAJOR_VER="2.0"
+              MAJOR_VER="3.0"
               RELEASE_NAME="Production"
               ;;
             "rust_beta/aux01")
@@ -119,7 +117,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX01"
               TAG_NAME="rustbeta_aux01_build"
               UPDATE_ARG="aux01"
-              MAJOR_VER="2.5"
+              MAJOR_VER="3.5"
               RELEASE_NAME="Rust (Aux01)"
               ;;
             "rust_beta/aux02")
@@ -127,7 +125,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX02"
               TAG_NAME="rustbeta_aux02_build"
               UPDATE_ARG="aux02"
-              MAJOR_VER="2.6"
+              MAJOR_VER="3.6"
               RELEASE_NAME="Rust (Aux02)"
               ;;
             "rust_beta/aux03")
@@ -135,7 +133,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX03"
               TAG_NAME="rustbeta_aux03_build"
               UPDATE_ARG="aux03"
-              MAJOR_VER="2.7"
+              MAJOR_VER="3.7"
               RELEASE_NAME="Rust (Aux03)"
               ;;
             "rust_beta/aux04")
@@ -143,7 +141,7 @@ jobs:
               BUILD_DEFINE="RUST_AUX04"
               TAG_NAME="rustbeta_aux04_build"
               UPDATE_ARG="aux04"
-              MAJOR_VER="2.8"
+              MAJOR_VER="3.8"
               RELEASE_NAME="Rust (Aux04)"
               ;;
             "rust_beta/staging")
@@ -151,7 +149,7 @@ jobs:
               BUILD_DEFINE="RUST_STAGING"
               TAG_NAME="rustbeta_staging_build"
               UPDATE_ARG="staging"
-              MAJOR_VER="2.3"
+              MAJOR_VER="3.3"
               RELEASE_NAME="Rust (Staging)"
               ;;
             "rust_beta/release")
@@ -163,7 +161,7 @@ jobs:
               CS_MODE="full"
               CREATE_GIT_TAG="true"
               GIT_TAG_SUFFIX="-beta"
-              MAJOR_VER="2.4"
+              MAJOR_VER="3.4"
               RELEASE_NAME="Rust (Release)"
               ;;
             *)
@@ -177,6 +175,27 @@ jobs:
             UPDATE_ARG="$UPDATE_ARG_OVERRIDE"
           fi
 
+          # Ferrite counterpart of the Rust branch
+          case "${UPDATE_ARG:-release}" in
+            "public")  FERRITE_BRANCH="new-engine" ;;
+            "release") FERRITE_BRANCH="new-engine-release" ;;
+            "staging") FERRITE_BRANCH="new-engine-staging" ;;
+            *)         FERRITE_BRANCH="" ;;
+          esac
+
+          FERRITE="false"
+          if [ -n "$FERRITE_BRANCH" ]; then
+            FERRITE="true"
+          fi
+
+          FERRITE_TAG_NAME="${TAG_NAME%_build}_ferrite_build"
+
+          case "$CS_MODE" in
+            "debug")   ARCHIVE_CONFIG="Debug" ;;
+            "release") ARCHIVE_CONFIG="Release" ;;
+            *)         ARCHIVE_CONFIG="[Debug|Release]" ;;
+          esac
+
           echo "api_id=$API_ID" >> $GITHUB_OUTPUT
           echo "update_arg=$UPDATE_ARG" >> $GITHUB_OUTPUT
           echo "build_define=$BUILD_DEFINE" >> $GITHUB_OUTPUT
@@ -189,6 +208,68 @@ jobs:
           echo "prerelease=$PRERELEASE" >> $GITHUB_OUTPUT
           echo "major_ver=$MAJOR_VER" >> $GITHUB_OUTPUT
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
+          echo "archive_config=$ARCHIVE_CONFIG" >> $GITHUB_OUTPUT
+          echo "ferrite=$FERRITE" >> $GITHUB_OUTPUT
+          echo "ferrite_branch=$FERRITE_BRANCH" >> $GITHUB_OUTPUT
+          echo "ferrite_tag_name=$FERRITE_TAG_NAME" >> $GITHUB_OUTPUT
+
+      - name: Git Clone (Ferrite Check)
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+          ref: ${{ inputs.CHECKOUT_REF || inputs.GIT_BRANCH }}
+          sparse-checkout: |
+            src/Carbon.Components/Carbon.Ferrite
+
+      - name: Configure Ferrite
+        id: config-ferrite
+        shell: bash
+        env:
+          FERRITE: ${{ steps.config.outputs.ferrite }}
+        run: |
+          if [[ "$FERRITE" == "true" ]] && [ ! -f src/Carbon.Components/Carbon.Ferrite/src/Preloader.cs ]; then
+            echo "::warning::${{ inputs.GIT_BRANCH }} has no Ferrite support (Carbon.Ferrite preloader), skipping the Ferrite build."
+            FERRITE="false"
+          fi
+
+          echo "ferrite=$FERRITE" >> $GITHUB_OUTPUT
+          echo "commit_sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Setup .NET 10 SDK (Ferrite) (Cond)
+        if: steps.config-ferrite.outputs.ferrite == 'true'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Check Ferrite Preloader
+        id: config-preloader
+        shell: bash
+        env:
+          FERRITE: ${{ steps.config-ferrite.outputs.ferrite }}
+          FERRITE_BRANCH: ${{ steps.config.outputs.ferrite_branch }}
+        run: |
+          # Skips Ferrite for as long as its Rust branch ships without the preloader Carbon starts from
+          if [[ "$FERRITE" == "true" ]]; then
+            PRELOADER="bin/Ferrite.Mods.Preload.dll"
+            CHECK="$RUNNER_TEMP/ferrite-preloader"
+            mkdir -p "$CHECK"
+            echo "$PRELOADER" > "$CHECK/files.txt"
+
+            git submodule update --init --depth 1 tools/depot &&
+              dotnet run --project tools/depot/DepotDownloader -- -os windows -app 258550 \
+                -branch "$FERRITE_BRANCH" -filelist "$CHECK/files.txt" -dir "$CHECK/server" || true
+
+            if [ -f "$CHECK/server/$PRELOADER" ]; then
+              echo "Rust's $FERRITE_BRANCH branch has the preloader."
+            elif [ -n "$(find "$CHECK/server" -name '*.manifest' 2>/dev/null)" ]; then
+              echo "::warning::Rust's $FERRITE_BRANCH branch has no Ferrite preloader yet, skipping the Ferrite build."
+              FERRITE="false"
+            else
+              echo "::warning::Could not check Rust's $FERRITE_BRANCH branch for the Ferrite preloader, building Ferrite anyway."
+            fi
+          fi
+
+          echo "ferrite=$FERRITE" >> $GITHUB_OUTPUT
 
       - name: Configure Identity
         id: config-iden
@@ -217,7 +298,7 @@ jobs:
 
   build:
     name: Build
-    needs: configure
+    needs: [ "configure" ]
     runs-on: ubuntu-24.04
     continue-on-error: false
 
@@ -251,6 +332,17 @@ jobs:
           ref: ${{ inputs.CHECKOUT_REF || inputs.GIT_BRANCH }}
           submodules: recursive
 
+      - name: Pin Commit
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ needs.configure.outputs.commit_sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$COMMIT_SHA" ]; then
+            git fetch --depth 1 origin "$COMMIT_SHA"
+            git reset --hard "$COMMIT_SHA"
+            git submodule update --init --recursive
+          fi
+
       - name: Environment Setup
         id: step1
         shell: bash
@@ -270,11 +362,12 @@ jobs:
 
           echo "ref=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
-      - name: Setup .NET 10 SDK
+      - name: Setup .NET 10 and 11 SDKs
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
             10.0.x
+            11.0.x
 
       - name: Generate Rust Hash
         id: rust-hash
@@ -405,7 +498,7 @@ jobs:
         shell: bash
         env:
           UPDATE_ARG: ${{ needs.configure.outputs.update_arg }}
-        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs $UPDATE_ARG
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs "${UPDATE_ARG:-release}" -unity
 
       - name: Carbon Build
         shell: bash
@@ -416,18 +509,24 @@ jobs:
           ARG: ${{ matrix.build_arg }}
           MODE: ${{ needs.configure.outputs.cs_mode }}
         run: |
+          # Every configuration ships in two flavors: Carbon, and "Carbon Vanilla" without Oxide (*.Vanilla archives)
+          build() {
+            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean
+            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -vanilla
+          }
+
           # Debug Build
           if [[ "$MODE" == "debug" || "$MODE" == "full" ]]; then
-            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs Debug$ARG $DEFINE $TAG -noclean
+            build Debug
           fi
-          
+
           # Release Build
           if [[ "$MODE" == "release" || "$MODE" == "full" ]]; then
-            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs Release$ARG $DEFINE $TAG -noclean
+            build Release
           fi
-          
+
           # Minimal is always built
-          dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs Minimal$ARG $DEFINE $TAG -noclean
+          build Minimal
 
       - name: Carbon Nuget Pack (Cond)
         if: needs.configure.outputs.run_nuget == 'true' && matrix.group == 'Windows' && github.event_name != 'pull_request'
@@ -466,46 +565,140 @@ jobs:
             release/*.zip
             release/*.info
 
-  release:
-    name: Release (${{ needs.configure.outputs.release_name }}) (${{ needs.configure.outputs.tag_name }})
-    if: github.event_name != 'pull_request'
-    needs: [ "configure", "build" ]
+  build-ferrite:
+    name: Build (Ferrite)
+    needs: [ "configure" ]
+    if: needs.configure.outputs.ferrite == 'true'
     runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: Linux
+            build_arg: Unix
+          - group: Windows
+            build_arg: ""
+
     steps:
+      - name: Configure Git
+        shell: bash
+        run: |
+          git config --global fetch.parallel 0
+          git config --global submodule.fetchJobs 0
+          git config --global --add safe.directory "*"
+
       - name: Git Clone
         uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+          ref: ${{ inputs.CHECKOUT_REF || inputs.GIT_BRANCH }}
+          submodules: recursive
 
-      - name: 🗑️ Delete existing release tag
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.configure.outputs.tag_name }}
-        run: |
-          gh release delete $TAG --cleanup-tag --yes || echo "Release/Tag not found, nothing to delete"
-
-      - name: 💤 Sleep for 5 seconds
-        run: sleep 5s
+      - name: Pin Commit
         shell: bash
+        env:
+          COMMIT_SHA: ${{ needs.configure.outputs.commit_sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$COMMIT_SHA" ]; then
+            git fetch --depth 1 origin "$COMMIT_SHA"
+            git reset --hard "$COMMIT_SHA"
+            git submodule update --init --recursive
+          fi
 
-      - name: ⬇️ Download artifacts
-        uses: actions/download-artifact@v8
+      - name: Setup .NET 10 and 11 SDKs
+        uses: actions/setup-dotnet@v5
         with:
-          path: release
-          merge-multiple: true
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
-      - name: Display structure
-        run: ls -R
-        working-directory: release
+      - name: Pre-build Carbon Runner
+        run: dotnet build src/Carbon.Tools/Carbon.Runner/Carbon.Runner.csproj -c Debug -o ./runner-bin
 
-      - name: 🏷️ Create Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      - name: Carbon Bootstrap CS
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/bootstrap.cs
+
+      - name: Carbon Update CS (Ferrite)
+        shell: bash
+        env:
+          FERRITE_BRANCH: ${{ needs.configure.outputs.ferrite_branch }}
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs "$FERRITE_BRANCH"
+
+      - name: Carbon Build (Ferrite)
+        shell: bash
+        env:
+          VERSION: ${{ needs.configure.outputs.version }}
+          DEFINE: ${{ needs.configure.outputs.build_define }}
+          TAG: ${{ needs.configure.outputs.ferrite_tag_name }}
+          ARG: ${{ matrix.build_arg }}
+          MODE: ${{ needs.configure.outputs.cs_mode }}
+        run: |
+          # *.Ferrite and *.Ferrite.Vanilla archives
+          build() {
+            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -ferrite
+            dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/build.cs "$1$ARG" $DEFINE $TAG -noclean -ferrite -vanilla
+          }
+
+          # Debug Build
+          if [[ "$MODE" == "debug" || "$MODE" == "full" ]]; then
+            build Debug
+          fi
+
+          # Release Build
+          if [[ "$MODE" == "release" || "$MODE" == "full" ]]; then
+            build Release
+          fi
+
+          # Minimal is always built
+          build Minimal
+
+      - name: Artifacts
+        uses: actions/upload-artifact@v7
         with:
-          draft: false
-          prerelease: ${{ needs.configure.outputs.prerelease }}
-          tag_name: ${{ needs.configure.outputs.tag_name }}
-          target_commitish: ${{ needs.build.outputs.commit_sha }}
-          name: "${{ needs.configure.outputs.release_name }} Build — v${{ needs.build.outputs.version }}"
-          body: ${{ inputs.RELEASE_BODY }}
-          files: |
+          name: ferrite-${{ matrix.group }}
+          path: |
             release/*.tar.gz
             release/*.zip
             release/*.info
+
+  release:
+    name: Release (${{ needs.configure.outputs.release_name }})
+    if: github.event_name != 'pull_request'
+    needs: [ "configure", "build" ]
+    uses: ./.github/workflows/common-release.yml
+    with:
+      TAG_NAME: ${{ needs.configure.outputs.tag_name }}
+      RELEASE_NAME: "${{ needs.configure.outputs.release_name }} Build — v${{ needs.build.outputs.version }}"
+      RELEASE_BODY: ${{ inputs.RELEASE_BODY }}
+      LINKED_RELEASE: ${{ needs.configure.outputs.ferrite == 'true' && needs.configure.outputs.ferrite_tag_name || '' }}
+      LINKED_TEXT: "Running Rust's Ferrite (.NET 11) server on the `${{ needs.configure.outputs.ferrite_branch }}` branch? Use the **Ferrite version** of this build"
+      COMMIT_SHA: ${{ needs.build.outputs.commit_sha }}
+      SOURCE_REPOSITORY: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+      ARTIFACT_PATTERN: build-*
+      PRERELEASE: ${{ needs.configure.outputs.prerelease == 'true' }}
+      LATEST: ${{ needs.configure.outputs.prerelease == 'false' }}
+
+  release-ferrite:
+    name: Release (${{ needs.configure.outputs.release_name }}, Ferrite)
+    if: github.event_name != 'pull_request'
+    needs: [ "configure", "build-ferrite" ]
+    uses: ./.github/workflows/common-release.yml
+    with:
+      TAG_NAME: ${{ needs.configure.outputs.ferrite_tag_name }}
+      RELEASE_NAME: "${{ needs.configure.outputs.release_name }} Ferrite Build — v${{ needs.configure.outputs.version }}"
+      RELEASE_BODY: |
+        This is the Ferrite version of the Carbon build based on the `${{ inputs.GIT_BRANCH }}` branch, for Rust's .NET 11 server.
+        Use this build on the `${{ needs.configure.outputs.ferrite_branch }}` Rust server branch. It does not run on Rust's Unity server.
+
+        ### How to install
+        1. Download the `Carbon.[Windows|Linux].${{ needs.configure.outputs.archive_config }}.Ferrite` archive from the attachments below.
+        2. Unzip the archive to the root of your Rust Dedicated Server.
+        3. Restart the server and enjoy.
+      LINKED_RELEASE: ${{ needs.configure.outputs.tag_name }}
+      LINKED_TEXT: "Running Rust's regular (Unity) server? Use the **Unity version** of this build"
+      COMMIT_SHA: ${{ needs.configure.outputs.commit_sha }}
+      SOURCE_REPOSITORY: ${{ inputs.CHECKOUT_REPOSITORY || github.repository }}
+      ARTIFACT_PATTERN: ferrite-*
+      PRERELEASE: ${{ needs.configure.outputs.prerelease == 'true' }}
+      LATEST: false

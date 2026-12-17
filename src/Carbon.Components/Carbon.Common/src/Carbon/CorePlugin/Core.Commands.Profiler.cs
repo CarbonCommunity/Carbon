@@ -1,6 +1,4 @@
-﻿using API.Events;
-using Carbon.Profiler;
-using Timer = Oxide.Plugins.Timer;
+﻿using Carbon.Profiler;
 
 namespace Carbon.Core;
 
@@ -13,7 +11,7 @@ public partial class CorePlugin
 	private string _pluginProfile;
 	private float _pluginProfileDuration;
 	private MonoProfiler.ProfilerArgs _pluginProfileFlags;
-	private Timer _pluginProfileTimeout;
+	private Scheduler.Delay _pluginProfileTimeout;
 
 	[CommandVar("profilestatus", "Mono profiling status.")]
 	[AuthLevel(2)]
@@ -134,19 +132,19 @@ public partial class CorePlugin
 
 		Community.Runtime.MonoProfilerConfig.TemporaryPlugins.Add(plugin.Name);
 		Community.Runtime.Events.Subscribe(CarbonEvent.PluginLoaded, OnProfiledPluginLoaded);
-		_pluginProfileTimeout = timer.In(60f, () =>
+		_pluginProfileTimeout = Community.Runtime.Scheduler.In(60f, () =>
 		{
 			Logger.Warn($"'{_pluginProfile}' didn't load within 60s, cancelled profiling it");
 			EndPluginProfile();
 		});
 
-		plugin.ProcessorProcess.MarkDirty();
+		plugin.Source.MarkDirty();
 		arg.ReplyWith($"Recompiling '{plugin.Name}' with profiler hooks; profiling starts once it has loaded");
 	}
 
 	private void OnProfiledPluginLoaded(EventArgs args)
 	{
-		if (args is not CarbonEventArgs { Payload: RustPlugin plugin } || plugin.Name != _pluginProfile)
+		if (args is not CarbonEventArgs { Payload: Plugin plugin } || plugin.Name != _pluginProfile)
 		{
 			return;
 		}
@@ -203,7 +201,7 @@ public partial class CorePlugin
 
 		if (Community.Runtime.MonoProfilerConfig.TemporaryPlugins.Remove(name))
 		{
-			ModLoader.FindPlugin(name)?.ProcessorProcess?.MarkDirty();
+			ModLoader.FindPlugin(name)?.Source?.MarkDirty();
 		}
 	}
 

@@ -7,7 +7,7 @@ on:
       protocol:
         description: 'Carbon Protocol'
         required: true
-        default: '2026.MM.DD.0'
+        default: '2027.MM.DD.0'
         type: string
 
       carbon_branch:
@@ -25,7 +25,6 @@ on:
           - rust_beta/aux02
           - rust_beta/aux03
           - rust_beta/aux04
-          - carbon_3.0
 
       rust_branch:
         description: 'Rust Branch'
@@ -41,6 +40,12 @@ on:
           - aux03
           - aux04
 
+      ferrite_branch:
+        description: 'Ferrite Rust Branch (empty uses the counterpart of the Rust Branch: new-engine[-release|-staging])'
+        required: false
+        default: ''
+        type: string
+
       debug:
         description: 'Debug Hooks'
         required: true
@@ -49,6 +54,12 @@ on:
 
       release:
         description: 'Release Hooks'
+        required: true
+        default: 'true'
+        type: boolean
+
+      ferrite:
+        description: 'Ferrite Hooks'
         required: true
         default: 'true'
         type: boolean
@@ -65,6 +76,9 @@ env:
   RUST_BRANCH: ${{ inputs.rust_branch }}
   DEBUG_BUILD: ${{ inputs.debug }}
   RELEASE_BUILD: ${{ inputs.release }}
+  FERRITE_BUILD: ${{ inputs.ferrite && (inputs.ferrite_branch != '' || !startsWith(inputs.rust_branch, 'aux')) }}
+  FERRITE_BRANCH: ${{ inputs.ferrite_branch || (inputs.rust_branch == 'public' && 'new-engine') || format('new-engine-{0}', inputs.rust_branch) }}
+  CARBON_BRANCH: ${{ inputs.carbon_branch }}
   OXIDE_HOOKS: ${{ inputs.oxide_hooks_override || format('https://api.carbonmod.gg/oxide/{0}.opj', inputs.rust_branch) }}
   ACTION_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
@@ -87,11 +101,12 @@ jobs:
           ref: ${{ inputs.carbon_branch }}
           submodules: recursive
 
-      - name: Setup .NET 10 SDK
+      - name: Setup .NET 10 and 11 SDKs
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: |
             10.0.x
+            11.0.x
 
       - name: Build Hooks
         shell: cmd
@@ -113,6 +128,35 @@ jobs:
           ) else (
               echo Release build is disabled.
           )
+
+      - name: Build Ferrite Hooks
+        if: env.FERRITE_BUILD == 'true'
+        shell: cmd
+        run: |
+          set ROOT=%GITHUB_WORKSPACE%\src\Carbon.Hooks\Carbon.Hooks.Generator\scripts
+
+          rem Branches without Ferrite (no build_ferrite.bat) skip it, and the upload with it
+          if not exist "%ROOT%\build_ferrite.bat" (
+              echo ::warning::%CARBON_BRANCH% has no Ferrite hook build, skipping Ferrite hooks.
+              exit /b 0
+          )
+
+          if %DEBUG_BUILD% EQU true call :build Debug || exit /b 1
+          if defined SKIPPED exit /b 0
+          if %RELEASE_BUILD% EQU true call :build Release || exit /b 1
+          exit /b 0
+
+          :build
+          echo Ferrite %1 build is enabled.
+          call "%ROOT%\build_ferrite.bat" %1 %PROTOCOL% %RUST_BRANCH% %OXIDE_HOOKS% %FERRITE_BRANCH%
+          set RESULT=%ERRORLEVEL%
+          if %RESULT% EQU 3 echo ::warning::Rust's %FERRITE_BRANCH% branch has no Ferrite preloader yet, skipping Ferrite hooks.
+          if %RESULT% EQU 3 set SKIPPED=1
+          if defined SKIPPED (
+              echo FERRITE_SKIPPED=true>>"%GITHUB_ENV%"
+              exit /b 0
+          )
+          exit /b %RESULT%
 
       - name: ⬆️ Artifacts - Upload
         uses: actions/upload-artifact@v7
@@ -159,18 +203,26 @@ jobs:
             $targets = @()
             if ($env:DEBUG_BUILD -eq 'true') { $targets += 'debug', 'debugunix' }
             if ($env:RELEASE_BUILD -eq 'true') { $targets += 'release', 'releaseunix' }
+            if ($env:FERRITE_BUILD -eq 'true' -and $env:FERRITE_SKIPPED -ne 'true' -and (Test-Path 'src/Carbon.Hooks/Carbon.Hooks.Generator/scripts/build_ferrite.bat')) {
+              # Carbon.Hooks.Oxide downloads Ferrite hooks from '<target>_ferrite[unix]'
+              if ($env:DEBUG_BUILD -eq 'true') { $targets += 'debug_ferrite', 'debug_ferriteunix' }
+              if ($env:RELEASE_BUILD -eq 'true') { $targets += 'release_ferrite', 'release_ferriteunix' }
+            }
 
             $commands = [Collections.Generic.List[string]]::new()
             foreach ($target in $targets) {
-              $remote = "$env:SFTP_ROOT/server/$target/$env:PROTOCOL"
+              $protocol = $env:PROTOCOL
+              $remote = "$env:SFTP_ROOT/server/$target/$protocol"
 
-              # mkdir isn't recursive, the '-' prefix ignores folders that already exist
+              # mkdir isn't recursive, the '-' prefix ignores folders that already exist. Start at the target's own
+              # folder: a new target (e.g. debug_ferrite) doesn't have one yet
+              $commands.Add("-mkdir `"$env:SFTP_ROOT/server/$target`"")
               foreach ($folder in '', '/carbon', '/carbon/managed', '/carbon/managed/hooks') {
                 $commands.Add("-mkdir `"$remote$folder`"")
               }
 
               foreach ($dll in 'Carbon.Hooks.Community.dll', 'Carbon.Hooks.Oxide.dll') {
-                $file = "src/Carbon.Hooks/Carbon.Hooks.Generator/ftp/server/$target/$env:PROTOCOL/carbon/managed/hooks/$dll"
+                $file = "src/Carbon.Hooks/Carbon.Hooks.Generator/ftp/server/$target/$protocol/carbon/managed/hooks/$dll"
                 if (-not (Test-Path $file)) { throw "Missing build output: $file" }
                 $commands.Add("put `"$file`" `"$remote/carbon/managed/hooks/$dll`"")
               }

@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 
 using System.Reflection;
 using System.Text;
@@ -38,6 +38,8 @@ internal static partial class Helper
 	[ThreadStatic] public static List<string> PendingOriginalLabelAssignments;
 	[ThreadStatic] public static int ModifyAnchorBaseIndex;
 	[ThreadStatic] public static string PendingExitLeaveLabel;
+
+	[ThreadStatic] public static bool PendingExitLeaveValue;
 	[ThreadStatic] private static bool DeterministicNames;
 	[ThreadStatic] private static int GeneratedNameIndex;
 
@@ -58,6 +60,7 @@ internal static partial class Helper
 		PendingOriginalLabelAssignments = [];
 		ModifyAnchorBaseIndex = 0;
 		PendingExitLeaveLabel = null;
+		PendingExitLeaveValue = false;
 		DeterministicNames = deterministicNames;
 		GeneratedNameIndex = 0;
 	}
@@ -253,6 +256,19 @@ internal static partial class Helper
 	{
 		instructions.AppendLine(line);
 		return true;
+	}
+
+	internal static void AddExit(ref StringBuilder instructions)
+	{
+		if (PendingExitLeaveValue)
+		{
+			AddYieldInstruction(ref instructions, nameof(System.Reflection.Emit.OpCodes.Stloc), "exitValue", false);
+			AddYieldInstruction(ref instructions, nameof(System.Reflection.Emit.OpCodes.Leave), "exitLabel", false);
+		}
+		else
+		{
+			AddYieldInstruction(ref instructions, nameof(System.Reflection.Emit.OpCodes.Ret));
+		}
 	}
 
 	internal static void AddOpCodeWithLabel(

@@ -1,4 +1,4 @@
 @echo off
 
-call "%~dp0build.bat" Release EDGE edge_build -noarchive %*
+call "%~dp0_build_all.bat" Release auto auto -noarchive %*
 exit /b %ERRORLEVEL%

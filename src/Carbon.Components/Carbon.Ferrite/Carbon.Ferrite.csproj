@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
+	<PropertyGroup>
+		<Product>Carbon.Ferrite</Product>
+		<OutputType>Library</OutputType>
+		<CarbonSkipReferences>true</CarbonSkipReferences>
+		<RootNamespace>Carbon.Loader</RootNamespace>
+	</PropertyGroup>
+
+	<Import Project="$(SolutionDir)\.msbuild\Common.props" />
+
+	<!-- Ferrite's preloader (docs/FERRITE.md): <server>/preload/Carbon.Ferrite.dll, which the server calls before Rust's assemblies load -->
+	<PropertyGroup Condition="'$(CarbonFerrite)' == 'true'">
+		<TargetFramework>net11.0</TargetFramework>
+		<PlatformTarget>AnyCPU</PlatformTarget>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(CarbonFerrite)' == 'true'">
+		<Reference Include="Ferrite.Mods.Preload" HintPath="$(SolutionDir)..\rust\$(OperatingSystem)_ferrite\bin\Ferrite.Mods.Preload.dll" Private="false" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(CarbonFerrite)' != 'true'">
+		<Compile Remove="@(Compile)" />
+	</ItemGroup>
+
+	<Target Name="CustomRelease" AfterTargets="Build" DependsOnTargets="PrepareRelease" Condition="'$(CarbonFerrite)' == 'true'">
+		<Copy SourceFiles="$(OutputPath)$(Product).dll" DestinationFolder="$(CarbonBaseDir)\preload" />
+	</Target>
+</Project>

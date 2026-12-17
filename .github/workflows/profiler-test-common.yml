@@ -57,7 +57,7 @@ jobs:
       - name: Carbon Update CS
         shell: bash
         run: |
-          dotnet run --project src/Carbon.Tools/Carbon.Runner tools/build/runners/update.cs ${{ inputs.rust_branch }}
+          dotnet run --project src/Carbon.Tools/Carbon.Runner tools/build/runners/update.cs ${{ inputs.rust_branch }} -unity
 
       - name: Build Test Harness
         shell: bash
