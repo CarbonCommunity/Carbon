@@ -193,6 +193,11 @@ public class AssemblyManager : FacepunchBehaviour
 		"System.Core",
 		"System.Data",
 		"System.Drawing",
+#if FERRITE
+		"System.Drawing.Common",
+		"System.Private.Windows.Core",
+		"System.Private.Windows.GdiPlus",
+#endif
 		"System.Globalization",
 		"System.Management",
 		"System.Net.Http",
