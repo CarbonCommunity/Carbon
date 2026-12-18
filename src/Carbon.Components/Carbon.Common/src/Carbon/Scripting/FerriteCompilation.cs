@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using Ferrite.Mods;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Carbon.Jobs;
 
@@ -122,14 +123,59 @@ public static class FerriteCompilation
 				Logger.Warn($"[{pluginName}] {finding}");
 			}
 
+			var result = fix.Text;
+			var missing = fix.Changed ? text.AsSpan().Count('\n') - result.AsSpan().Count('\n') : 0;
+			if (missing > 0)
+			{
+				result = RestoreRemovedLines(text, result, missing);
+			}
+
 			// Per file rather than ModFix.GlobalUsings, which clashes in files that never imported UnityEngine (Oxide.Core.Random)
-			return UnityImport.Replace(fix.Text, "$1 using Ferrite;");
+			return UnityImport.Replace(result, "$1 using Ferrite;");
 		}
 		catch (Exception ex)
 		{
 			Logger.Error($"[{pluginName}] Ferrite's source fix failed; compiling the file as it is", ex);
 			return text;
 		}
+	}
+
+	private static string RestoreRemovedLines(string original, string result, int missing)
+	{
+		// ModFix drops imports that would duplicate an existing Ferrite import.
+		var before = SourceText.From(original).Lines;
+		var after = SourceText.From(result);
+		var padding = new List<TextChange>();
+		var offset = 0;
+		var start = 0;
+		for (var i = 0; i < after.Lines.Count && offset < missing; i++)
+		{
+			var line = after.Lines[i].Span;
+			var content = result.AsSpan(line.Start, line.Length);
+			for (var shift = offset; shift <= missing && i + shift < before.Count; shift++)
+			{
+				var candidate = before[i + shift].Span;
+				if (!content.SequenceEqual(original.AsSpan(candidate.Start, candidate.Length)))
+				{
+					continue;
+				}
+
+				if (shift != offset)
+				{
+					padding.Add(new TextChange(new TextSpan(start, 0), new string('\n', shift - offset)));
+					offset = shift;
+				}
+				start = after.Lines[i].EndIncludingLineBreak;
+				break;
+			}
+		}
+
+		if (offset < missing)
+		{
+			padding.Add(new TextChange(new TextSpan(start, 0), new string('\n', missing - offset)));
+		}
+
+		return after.WithChanges(padding).ToString();
 	}
 }
 #endif

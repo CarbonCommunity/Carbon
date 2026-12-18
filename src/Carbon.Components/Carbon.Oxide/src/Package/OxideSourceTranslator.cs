@@ -1,6 +1,7 @@
 ﻿using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Oxide.Compatibility;
 
@@ -125,8 +126,9 @@ public static class OxideSourceTranslator
 
 	private static string Rewrite(CompilationUnitSyntax root, Dictionary<string, string> namespaceAliases, HashSet<(string, string)> declaredTypes)
 	{
-		var result = new Rewriter(namespaceAliases, declaredTypes).Visit(root);
-		return result == root ? null : result.ToFullString();
+		using var changes = Facepunch.Pool.Get<PooledList<TextChange>>();
+		new Rewriter(namespaceAliases, declaredTypes, changes).Visit(root);
+		return changes.Count == 0 ? null : root.SyntaxTree.GetText().WithChanges(changes).ToString();
 	}
 
 	private static HashSet<(string, string)> GetBatchTypes(IReadOnlyList<SourceFile> batch, CSharpParseOptions options)
@@ -243,7 +245,7 @@ public static class OxideSourceTranslator
 
 	private static bool StartsWithOxide(SyntaxNode node) => Head(node)?.Identifier.ValueText == "Oxide";
 
-	private sealed class Rewriter(Dictionary<string, string> namespaceAliases, HashSet<(string, string)> declaredTypes) : CSharpSyntaxRewriter
+	private sealed class Rewriter(Dictionary<string, string> namespaceAliases, HashSet<(string, string)> declaredTypes, List<TextChange> changes) : CSharpSyntaxWalker
 	{
 		/// <summary>The namespace being visited, which relative names are looked up from.</summary>
 		private string _namespace;
@@ -251,56 +253,70 @@ public static class OxideSourceTranslator
 		/// <summary>Whether <see cref="_namespace"/> is an Oxide namespace, the only ones relative names resolve from.</summary>
 		private bool _inOxideNamespace;
 
-		public override SyntaxNode VisitQualifiedName(QualifiedNameSyntax node)
+		private void Replace(SyntaxNode node, string replacement)
 		{
-			var mapped = CanMap(node) ? Resolve(Normalize(node)) : null;
-			return mapped != null ? SyntaxFactory.ParseName(GlobalPrefix + mapped).WithTriviaFrom(node) : base.VisitQualifiedName(node);
+			var span = node.SyntaxTree.GetLineSpan(node.Span);
+			var breaks = span.EndLinePosition.Line - span.StartLinePosition.Line;
+			changes.Add(new TextChange(node.Span, breaks == 0 ? replacement : replacement + new string('\n', breaks)));
 		}
 
-		public override SyntaxNode VisitAliasQualifiedName(AliasQualifiedNameSyntax node)
+		public override void VisitQualifiedName(QualifiedNameSyntax node)
 		{
 			var mapped = CanMap(node) ? Resolve(Normalize(node)) : null;
-			return mapped != null ? SyntaxFactory.ParseName(GlobalPrefix + mapped).WithTriviaFrom(node) : base.VisitAliasQualifiedName(node);
+			if (mapped != null)
+				Replace(node, GlobalPrefix + mapped);
+			else
+				base.VisitQualifiedName(node);
 		}
 
-		public override SyntaxNode VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+		public override void VisitAliasQualifiedName(AliasQualifiedNameSyntax node)
+		{
+			var mapped = CanMap(node) ? Resolve(Normalize(node)) : null;
+			if (mapped != null)
+				Replace(node, GlobalPrefix + mapped);
+			else
+				base.VisitAliasQualifiedName(node);
+		}
+
+		public override void VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
 		{
 			if (CanMap(node) && IsDottedChain(node))
 			{
 				var mapped = Resolve(Normalize(node));
 				if (mapped != null)
 				{
-					return SyntaxFactory.ParseExpression(GlobalPrefix + mapped).WithTriviaFrom(node);
+					Replace(node, GlobalPrefix + mapped);
+					return;
 				}
 			}
 
-			return base.VisitMemberAccessExpression(node);
+			base.VisitMemberAccessExpression(node);
 		}
 
-		public override SyntaxNode VisitCompilationUnit(CompilationUnitSyntax node)
+		public override void VisitCompilationUnit(CompilationUnitSyntax node)
 		{
-			node = (CompilationUnitSyntax)base.VisitCompilationUnit(node);
-			return node.WithUsings(ProcessUsings(node.Usings, scope: null));
+			ProcessUsings(node.Usings, null, 0);
+			base.VisitCompilationUnit(node);
 		}
 
-		public override SyntaxNode VisitNamespaceDeclaration(NamespaceDeclarationSyntax node)
-		{
-			var name = FullNamespaceName(node);
-			var previous = _namespace;
-			EnterNamespace(name);
-			node = (NamespaceDeclarationSyntax)base.VisitNamespaceDeclaration(node);
-			EnterNamespace(previous);
-			return node.WithUsings(ProcessUsings(node.Usings, name));
-		}
-
-		public override SyntaxNode VisitFileScopedNamespaceDeclaration(FileScopedNamespaceDeclarationSyntax node)
+		public override void VisitNamespaceDeclaration(NamespaceDeclarationSyntax node)
 		{
 			var name = FullNamespaceName(node);
 			var previous = _namespace;
 			EnterNamespace(name);
-			node = (FileScopedNamespaceDeclarationSyntax)base.VisitFileScopedNamespaceDeclaration(node);
+			ProcessUsings(node.Usings, name, node.Externs.Count == 0 ? node.OpenBraceToken.Span.End : node.Externs.Last().Span.End);
+			base.VisitNamespaceDeclaration(node);
 			EnterNamespace(previous);
-			return node.WithUsings(ProcessUsings(node.Usings, name));
+		}
+
+		public override void VisitFileScopedNamespaceDeclaration(FileScopedNamespaceDeclarationSyntax node)
+		{
+			var name = FullNamespaceName(node);
+			var previous = _namespace;
+			EnterNamespace(name);
+			ProcessUsings(node.Usings, name, node.Externs.Count == 0 ? node.SemicolonToken.Span.End : node.Externs.Last().Span.End);
+			base.VisitFileScopedNamespaceDeclaration(node);
+			EnterNamespace(previous);
 		}
 
 		private void EnterNamespace(string name)
@@ -317,13 +333,15 @@ public static class OxideSourceTranslator
 			return head != null && (head == "Oxide" || (namespaceAliases?.ContainsKey(head) ?? false) || (_inOxideNamespace && RelativeHeads.Contains(head)));
 		}
 
+		private static string MapExactType(string name) => OxideTypeMap.Types.TryGetValue(name, out var type) ? type : null;
+
 		/// <summary>
 		/// Maps a name the way C# binds it: fully qualified, through an alias of an Oxide namespace,
 		/// or relative to the enclosing Oxide namespaces ('Core.Libraries.Permission' inside 'Oxide.Plugins').
 		/// </summary>
 		private string Resolve(string name)
 		{
-			var mapped = OxideTypeMap.Map(name);
+			var mapped = MapExactType(name);
 
 			if (mapped != null)
 			{
@@ -341,7 +359,7 @@ public static class OxideSourceTranslator
 
 			if (namespaceAliases != null && namespaceAliases.TryGetValue(head, out var target))
 			{
-				return OxideTypeMap.Map($"{target}.{name.Substring(head.Length + (aliasSplit >= 0 ? 2 : 1))}");
+				return MapExactType($"{target}.{name.Substring(head.Length + (aliasSplit >= 0 ? 2 : 1))}");
 			}
 
 			if (aliasSplit >= 0 || !_inOxideNamespace)
@@ -353,7 +371,7 @@ public static class OxideSourceTranslator
 			{
 				if (KnownNamespaces.Contains($"{scope}.{head}"))
 				{
-					return OxideTypeMap.Map($"{scope}.{name}");
+					return MapExactType($"{scope}.{name}");
 				}
 			}
 
@@ -363,27 +381,24 @@ public static class OxideSourceTranslator
 		/// <summary>
 		/// Swaps Oxide namespace imports for aliases of the native types that lived there.
 		/// Code inside an Oxide namespace implicitly sees that namespace's types, so those get aliases too.
-		/// Returns <paramref name="usings"/> itself when there's nothing to change.
 		/// </summary>
-		private SyntaxList<UsingDirectiveSyntax> ProcessUsings(SyntaxList<UsingDirectiveSyntax> usings, string scope)
+		private void ProcessUsings(SyntaxList<UsingDirectiveSyntax> usings, string scope, int position)
 		{
 			var aliases = Facepunch.Pool.Get<Dictionary<string, string>>();
-			using var result = Facepunch.Pool.Get<PooledList<UsingDirectiveSyntax>>();
-			var changed = false;
 
 			try
 			{
 				foreach (var directive in usings)
 				{
+					position = directive.Span.End;
 					if (directive.Alias != null && directive.Name != null && IsRemovedNamespace(directive.Name))
 					{
-						changed = true;
+						Replace(directive, string.Empty);
 						continue;
 					}
 
 					if (directive.Alias != null || directive.StaticKeyword != default || directive.Name == null)
 					{
-						result.Add(directive);
 						continue;
 					}
 
@@ -393,12 +408,9 @@ public static class OxideSourceTranslator
 
 						if (IsRemovedNamespace(directive.Name))
 						{
-							changed = true;
-							continue;
+							Replace(directive, string.Empty);
 						}
 					}
-
-					result.Add(directive);
 				}
 
 				for (var ns = scope; !string.IsNullOrEmpty(ns); ns = ParentNamespace(ns))
@@ -413,15 +425,8 @@ public static class OxideSourceTranslator
 						continue;
 					}
 
-					changed = true;
-					result.Add(SyntaxFactory.UsingDirective(
-							SyntaxFactory.NameEquals(alias.Key),
-							SyntaxFactory.ParseName(GlobalPrefix + alias.Value))
-						.NormalizeWhitespace()
-						.WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed));
+					changes.Add(new TextChange(new TextSpan(position, 0), $" using {alias.Key} = {GlobalPrefix}{alias.Value};"));
 				}
-
-				return changed ? SyntaxFactory.List(result) : usings;
 			}
 			finally
 			{
