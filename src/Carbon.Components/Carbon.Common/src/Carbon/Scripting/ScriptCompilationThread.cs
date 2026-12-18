@@ -680,7 +680,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 					trees.Add(tree);
 				}
 
-				Usings.AddRange(root.Usings.Select(x => x.ToString()));
+				InternalCallHook.AddFileUsings(root, Usings);
 			}
 
 			if (!containsInternalCallHookOverride && foundPluginClass)
