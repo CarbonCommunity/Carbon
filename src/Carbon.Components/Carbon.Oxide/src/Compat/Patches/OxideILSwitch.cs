@@ -44,7 +44,7 @@ public class OxideILSwitch : BaseOxidePatch
 
         foreach (TypeDefinition type in assembly.GetAllTypes())
         {
-            bool classIsRustPlugin = type.IsBaseType(x => x.FullName is "Oxide.Plugins.RustPlugin" or "Oxide.Plugins.CSharpPlugin" or "Oxide.Core.Plugins.CSPlugin" && IsCarbon(x));
+            bool classIsRustPlugin = type.IsBaseType(OxideHelpers.IsCSharpPluginBase);
             bool classOxideExtension = type.IsBaseType(x => x.FullName == "Oxide.Core.Extensions.Extension" && IsCarbon(x));
 
             foreach (MethodDefinition method in type.Methods)
