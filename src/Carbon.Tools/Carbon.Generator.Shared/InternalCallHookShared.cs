@@ -178,7 +178,7 @@ public static class InternalCallHookEmitter
 				continue;
 			}
 
-			AppendLine(builder, indent, $"var {guardName} = narg{parameterIndex} is {GetPatternTypeName(parameter.TypeName)} or null;");
+			AppendLine(builder, indent, $"var {guardName} = narg{parameterIndex} is null || narg{parameterIndex} is {GetPatternTypeName(parameter.TypeName)} _;");
 			AppendLine(builder, indent,
 				$"var {argName} = {guardName} ? ({parameter.TypeName})(narg{parameterIndex} ?? ({parameter.TypeName})default) : ({parameter.TypeName})default;");
 
