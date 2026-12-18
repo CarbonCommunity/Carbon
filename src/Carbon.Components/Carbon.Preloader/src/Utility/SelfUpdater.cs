@@ -366,6 +366,13 @@ public static class SelfUpdater
 		rustGlobalAssembly.Dispose();
 		rustGlobalAssembly = null;
 
+		// Installs that never self-updated have no .protocol, they start from this build's protocol on the current Rust
+		if ((LocalCarbonProtocol == null || LocalRustProtocol == null) && GetBuildProtocol() is { } buildProtocol)
+		{
+			LocalRustProtocol = rustProtocol;
+			LocalCarbonProtocol = buildProtocol;
+			WriteLocalProtocol(currentRustProtocol, buildProtocol.ToString());
+		}
 		if (LocalCarbonProtocol == null || LocalRustProtocol == null)
 		{
 			return true;
@@ -394,6 +401,16 @@ public static class SelfUpdater
 
 		// Don't update Carbon if the pending Carbon update protocol changed and the Rust server hasn't updated yet
 		return false;
+	}
+
+	/// <summary>Carbon protocol this build was made for, stored as its file version.</summary>
+	internal static Version GetBuildProtocol()
+	{
+		var fileVersion = typeof(SelfUpdater).Assembly.GetCustomAttributes(typeof(AssemblyFileVersionAttribute), false)
+			.Cast<AssemblyFileVersionAttribute>()
+			.FirstOrDefault()?.Version;
+
+		return Version.TryParse(fileVersion, out var protocol) ? protocol : null;
 	}
 
 	internal static void WriteLocalProtocol(string rustProtocol, string carbonProtocol)
