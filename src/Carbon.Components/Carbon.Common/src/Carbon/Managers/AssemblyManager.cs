@@ -217,6 +217,9 @@ public class AssemblyManager : FacepunchBehaviour
 		"Carbon.Startup",
 		"Carbon.Profiler",
 
+#if FERRITE
+		"JetBrains.Annotations",
+#endif
 		"MySql.Data",
 		"MySqlConnector",
 		"protobuf-net.Core",
