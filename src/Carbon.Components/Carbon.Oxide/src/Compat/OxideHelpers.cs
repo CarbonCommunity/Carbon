@@ -26,6 +26,11 @@ public static class OxideHelpers
 		return name == CompatManager.Common.Name?.Value || name == OxideAssembly.Name?.Value || name == CompatManager.SDK.Name?.Value;
 	}
 
+	internal static bool IsCSharpPluginBase(ITypeDefOrRef type)
+	{
+		return type.FullName is "Oxide.Plugins.RustPlugin" or "Oxide.Plugins.CSharpPlugin" or "Oxide.Core.Plugins.CSPlugin" && IsCarbon(type);
+	}
+
 	private static System.Reflection.Assembly _newtonsoft;
 
 	private static System.Reflection.Assembly Newtonsoft
