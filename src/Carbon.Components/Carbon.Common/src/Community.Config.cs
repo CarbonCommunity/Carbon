@@ -58,6 +58,11 @@ public partial class Community
 			if (!Config.Compiler.ConditionalCompilationSymbols.Contains("RUST"))
 				Config.Compiler.ConditionalCompilationSymbols.Add("RUST");
 
+#if FERRITE
+			if (!Config.Compiler.ConditionalCompilationSymbols.Contains("FERRITE"))
+				Config.Compiler.ConditionalCompilationSymbols.Add("FERRITE");
+#endif
+
 			Config.Compiler.ConditionalCompilationSymbols =
 				Config.Compiler.ConditionalCompilationSymbols.Distinct().ToList();
 
