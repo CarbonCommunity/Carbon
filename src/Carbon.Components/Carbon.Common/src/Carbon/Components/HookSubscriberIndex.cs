@@ -6,13 +6,14 @@ public static class HookSubscriberIndex
 {
 	private const BindingFlags DefaultFlags = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public;
 
-	private static readonly Dictionary<uint, BaseHookable[]> _index = new();
+	private static readonly object _lock = new();
+	private static Dictionary<uint, BaseHookable[]> _index = new();
 	private static int _version;
 	private static int _builtVersion = -1;
 
-	public static int Version => _version;
-	public static int BuiltVersion => _builtVersion;
-	public static IReadOnlyDictionary<uint, BaseHookable[]> Current => _index;
+	public static int Version => Volatile.Read(ref _version);
+	public static int BuiltVersion => Volatile.Read(ref _builtVersion);
+	public static IReadOnlyDictionary<uint, BaseHookable[]> Current => Volatile.Read(ref _index);
 
 	public static void Invalidate()
 	{
@@ -26,22 +27,35 @@ public static class HookSubscriberIndex
 
 	public static BaseHookable[] Get(uint hookId, BindingFlags flag)
 	{
-		if (_builtVersion != _version)
+		if (Volatile.Read(ref _builtVersion) == Volatile.Read(ref _version) && Volatile.Read(ref _index).TryGetValue(hookId, out var subscribers))
 		{
-			Refresh(flag);
+			return subscribers;
 		}
 
-		if (!_index.TryGetValue(hookId, out var subscribers))
+		lock (_lock)
 		{
-			_index[hookId] = subscribers = Collect(hookId);
-		}
+			if (_builtVersion != Volatile.Read(ref _version))
+			{
+				Refresh(flag);
+			}
 
-		return subscribers;
+			var index = _index;
+
+			if (index.TryGetValue(hookId, out subscribers))
+			{
+				return subscribers;
+			}
+
+			subscribers = Collect(hookId);
+			Volatile.Write(ref _index, new Dictionary<uint, BaseHookable[]>(index) { [hookId] = subscribers });
+			return subscribers;
+		}
 	}
 
 	private static void Refresh(BindingFlags flag)
 	{
-		_index.Clear();
+		var version = Volatile.Read(ref _version);
+		Volatile.Write(ref _index, new Dictionary<uint, BaseHookable[]>());
 
 		var modules = Community.Runtime.ModuleProcessor.Modules;
 
@@ -74,7 +88,7 @@ public static class HookSubscriberIndex
 			}
 		}
 
-		_builtVersion = _version;
+		Volatile.Write(ref _builtVersion, version);
 	}
 
 	private static void EnsureCache(BaseHookable hookable, BindingFlags flag)
