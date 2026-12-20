@@ -132,3 +132,73 @@ dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.Ferr
 Set `FERRITE_REFS_DIR` to Ferrite's managed `bin` directory to run the real-reference compile
 test. The CI workflow also builds Carbon for Ferrite and checks that the deployed
 `Carbon.Common.dll` contains the generated provider marker.
+
+The suite keeps separate evidence layers:
+
+| Layer | What it proves |
+| --- | --- |
+| Golden snapshots | Generated source changes are intentional and deterministic |
+| Reflection parity | Generated dispatch matches Ferrite's reflection oracle |
+| Compilation tests | Generated source compiles against the target surface |
+| Real Ferrite smoke | Integration works in the actual runtime |
+
+Golden fixtures are component types under `Fixtures/` (`BasicComponent.cs` and
+`AdvancedComponent.cs`) and committed output lives in `Snapshots/`. The snapshot test compiles
+the fixture, runs the generator, normalizes line endings, and compares the full source without
+sorting it. Regenerate snapshots only when the generated contract intentionally changes:
+
+```
+FERRITE_LIFECYCLE_UPDATE_SNAPSHOTS=1 dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f net10.0
+```
+
+Review the resulting `.g.cs` diff before committing. Exhaustive parity tests also cover every
+ordered subset of representative overloads and the numeric source/target conversion matrix.
+
+## Performance validation
+
+The microbenchmark compiles the same 501 component types twice, once with the generator and once
+without it, then resolves the real Ferrite `ScriptRegistry` tables and measures:
+
+- cold table creation (`ScriptRegistry.For`) for generated tables versus reflection fallback;
+- `UpdateOne` and `Invoke` dispatch cost per call;
+- `SendMessage` overload matching, including `params` and value-type dispatch;
+- managed allocations per call.
+
+Run it with the .NET 11 SDK and Ferrite's managed references:
+
+```
+dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- "<Ferrite managed bin directory>"
+```
+
+Server measurements complement the microbenchmark. The Ferrite runtime supports
+`CARBON_FERRITE_LIFECYCLE=reflection` as a diagnostic override that compiles plugins without the
+lifecycle generator; the default is generated tables. Compare the same world and plugin set in
+three modes:
+
+| Mode | How |
+| --- | --- |
+| Unity baseline | Unity server with its normal Carbon build |
+| Ferrite reflection | Set `CARBON_FERRITE_LIFECYCLE=reflection` before starting Ferrite |
+| Ferrite generated | Start Ferrite without that variable |
+
+`tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh` runs one mode, waits for
+`Server startup complete`, records startup time, sampled peak working set and fallback warnings,
+then stops the server. Run it from Git Bash on Windows:
+
+```
+bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode ferrite-generated --server "<server directory>" --timeout 120
+bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode ferrite-reflection --server "<server directory>" --timeout 120
+bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode unity --server "<server directory>" --timeout 120
+```
+
+Use the same `--identity`, `--seed` and `--world-size` for all three modes. Copy the
+`proceduralmap.<world-size>.<seed>.<protocol>*` files into each server's
+`server/<identity>/` directory before running so every mode loads the same world. Use a
+dedicated benchmark identity (for example `my_server_identity`) so a run does not touch a live
+save.
+
+Run each mode several times and compare medians. Startup wall time is dominated by world and
+plugin loading, so use it for integration-level regressions; use the microbenchmark for the
+generator's isolated table-creation and dispatch cost. A valid reflection run emits no `FER3002`
+messages and falls back for component types at runtime; a generated run emits `FER3002` only for
+types that intentionally cannot be represented safely.

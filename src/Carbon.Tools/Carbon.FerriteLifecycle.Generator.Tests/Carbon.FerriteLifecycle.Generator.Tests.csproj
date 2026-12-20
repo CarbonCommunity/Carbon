@@ -20,4 +20,9 @@
 	<ItemGroup>
 		<ProjectReference Include="..\Carbon.FerriteLifecycle.Generator\Carbon.FerriteLifecycle.Generator.csproj" />
 	</ItemGroup>
+
+	<ItemGroup>
+		<Compile Remove="Fixtures\**\*.cs;Snapshots\**\*.cs" />
+		<Content Include="Fixtures\**\*.cs;Snapshots\**\*.cs" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
 </Project>
