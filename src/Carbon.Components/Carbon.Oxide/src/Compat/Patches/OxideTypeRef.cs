@@ -17,6 +17,15 @@ namespace Carbon.Compat.Patches.Oxide;
 
 public class OxideTypeRef : BaseOxidePatch
 {
+#if FERRITE
+    private static readonly AssemblyReference SystemRuntime = new("System.Runtime", new Version(0, 0, 0, 0));
+    private static readonly AssemblyReference SystemInterop = new("System.Runtime.InteropServices", new Version(0, 0, 0, 0));
+    private static readonly AssemblyReference NetStandard = new("netstandard", new Version(0, 0, 0, 0));
+    private static readonly Assembly RuntimeFacade = Assembly.Load(SystemRuntime.Name.Value);
+    private static readonly Assembly InteropFacade = Assembly.Load(SystemInterop.Name.Value);
+    private static readonly Assembly StandardFacade = Assembly.Load(NetStandard.Name.Value);
+#endif
+
     public static List<string> PluginToBaseHookable = new()
 	{
         "System.Void Oxide.Core.Libraries.Permission::RegisterPermission(System.String, Oxide.Core.Plugins.Plugin)",
@@ -142,12 +151,37 @@ public class OxideTypeRef : BaseOxidePatch
 
     public static bool ProcessTypeRef(TypeReference type, ReferenceImporter importer)
     {
-	    if (type == null)
+	    if (type?.Scope is not AssemblyReference aref)
 	    {
 		    return false;
 	    }
 
-        if (type.Scope is not AssemblyReference aref || !OxideHelpers.IsOxideASM(aref))
+#if FERRITE
+        // The exported extension must also bind against the SDK, which does not reference System.Private.CoreLib.
+        if (aref.Name == "Oxide.Common" && type.Namespace?.Value.StartsWith("System.", StringComparison.Ordinal) == true)
+        {
+            var name = type.FullName;
+            if (RuntimeFacade.GetType(name)?.IsPublic == true)
+            {
+                type.Scope = SystemRuntime.ImportWith(importer);
+                return true;
+            }
+            if (InteropFacade.GetType(name)?.IsPublic == true)
+            {
+                type.Scope = SystemInterop.ImportWith(importer);
+                return true;
+            }
+        }
+
+        // The SDK forwards fewer legacy types than the runtime does.
+        if (aref.Name?.Value is "mscorlib" or "System" or "System.Core" && StandardFacade.GetType(type.FullName)?.IsPublic == true)
+        {
+            type.Scope = NetStandard.ImportWith(importer);
+            return true;
+        }
+#endif
+
+        if (!OxideHelpers.IsOxideASM(aref))
         {
 	        return false;
         }
