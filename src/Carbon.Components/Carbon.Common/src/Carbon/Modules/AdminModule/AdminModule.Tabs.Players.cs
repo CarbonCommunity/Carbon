@@ -12,6 +12,34 @@ public partial class AdminModule
 		2068884361
 	};
 
+	static Tab.OptionButton BanButton(BasePlayer player)
+	{
+		return new Tab.OptionButton("Ban", ap =>
+		{
+			var until = ModalModule.Modal.ButtonField.MakeButton("Until", "Select Date", modal =>
+			{
+				Core.NextTick(() => Singleton.DatePicker.Draw(ap.Player, date =>
+				{
+					var button = (ModalModule.Modal.ButtonField)modal.Fields["until"];
+					button.Value = date;
+					button.ButtonName = date.ToString("yyyy-MM-dd");
+					modal.Draw(ap.Player);
+				}, modal.Get<DateTime?>("until")));
+			});
+			until.CustomIsInvalid = field => field.Value is DateTime date && date <= DateTime.UtcNow.Date ? "Select a future date." : null;
+
+			Singleton.Modal.Open(ap.Player, $"Ban {player.displayName}", new Dictionary<string, ModalModule.Modal.Field>
+			{
+				["reason"] = ModalModule.Modal.Field.Make("Reason", ModalModule.Modal.Field.FieldTypes.String, @default: "Stop doing that."),
+				["until"] = until
+			}, onConfirm: (_, modal) =>
+			{
+				var duration = modal.Get<DateTime?>("until") - DateTime.UtcNow.Date;
+				player.Ban(modal.Get<string>("reason"), duration.GetValueOrDefault());
+			});
+		});
+	}
+
 	public class PlayersTab
 	{
 		public static readonly List<BasePlayer> BlindedPlayers = [];
@@ -128,25 +156,7 @@ public partial class AdminModule
 					{
 						player.Kick(m.Get<string>("reason"));
 					});
-				}), new Tab.OptionButton("Ban", ap =>
-				{
-					Singleton.Modal.Open(aap.Player, $"Ban {player.displayName}", new Dictionary<string, ModalModule.Modal.Field>
-					{
-						["reason"] = ModalModule.Modal.Field.Make("Reason", ModalModule.Modal.Field.FieldTypes.String, @default: "Stop doing that."),
-						["until"] = ModalModule.Modal.ButtonField.MakeButton("Until", "Select Date", _ =>
-						{
-							Core.NextTick(() => Singleton.DatePicker.Draw(ap.Player, date => ap.SetStorage(tab, "date", date)));
-						})
-					}, onConfirm: (_, m) =>
-					{
-						var date = ap.GetStorage(tab, "date", DateTime.UtcNow.AddYears(100));
-						var now = DateTime.UtcNow;
-						date = new DateTime(date.Year, date.Month, date.Day, now.Hour, now.Minute, now.Second, DateTimeKind.Utc);
-						var then = now - date;
-
-						player.Ban(m.Get<string>("reason"), then);
-					});
-				}), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
+				}), BanButton(player), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
 				{
 					if (player.IsSleeping())
 					{
