@@ -8,7 +8,7 @@ namespace Oxide.Core;
 /// <summary>
 /// The "Interface.Oxide" singleton. Most of it forwards to Carbon's native systems.
 /// </summary>
-public class OxideMod
+public partial class OxideMod
 {
 	/// <summary>JSON data files under carbon/data.</summary>
 	public DataFileSystem DataFileSystem { get; private set; } = new(Defines.GetDataFolder());

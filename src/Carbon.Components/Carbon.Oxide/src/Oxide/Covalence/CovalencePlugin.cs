@@ -5,8 +5,11 @@ namespace Oxide.Plugins
 	/// <summary>
 	/// Oxide's game-agnostic plugin base, exposing the covalence players/server API.
 	/// </summary>
-	public class CovalencePlugin : RustPlugin
+	public partial class CovalencePlugin : RustPlugin
 	{
+		public void LogError(string message, Exception ex) => base.LogError(message, ex);
+		public void LogError(string message, Exception ex, params object[] args) => base.LogError(message, ex, args);
+
 		protected string game = "Rust";
 
 		public PlayerManager players = new();
