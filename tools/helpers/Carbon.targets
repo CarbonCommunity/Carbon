@@ -19,6 +19,19 @@
     <ItemGroup Condition="Exists('$(CarbonManagedPath)/Carbon.CompilerPolyfills.Generator.dll')">
         <Analyzer Include="$(CarbonManagedPath)/Carbon.CompilerPolyfills.Generator.dll" />
     </ItemGroup>
+    <PropertyGroup>
+        <CarbonExtensionsPath Condition="'$(CarbonExtensionsPath)' == ''">$(RustServerRootPath)carbon/extensions</CarbonExtensionsPath>
+        <_CarbonExtensionReferences>$(RustServerRootPath)carbon/developer/extension_references</_CarbonExtensionReferences>
+    </PropertyGroup>
+    <Import Project="$(_CarbonExtensionReferences)/References.props" Condition="Exists('$(_CarbonExtensionReferences)/References.props')" />
+    <ItemGroup>
+        <_CarbonExtension Include="$(_CarbonExtensionReferences)/*/*.dll.active">
+            <Installed Condition="Exists('$(CarbonExtensionsPath)/%(Filename)')">true</Installed>
+        </_CarbonExtension>
+        <Reference Include="@(_CarbonExtension->WithMetadataValue('Installed','true')->'%(RootDir)%(Directory)%(Filename)'->Exists())">
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
     <ItemGroup>
 		<Reference Include="$(RustServerManagedPath)/*.dll">
           <Private>false</Private>
