@@ -42,7 +42,7 @@ jobs:
 
       - name: Test
         shell: pwsh
-        run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f ${{ matrix.framework }} ${{ matrix.properties }} --nologo
+        run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f ${{ matrix.framework }} ${{ matrix.properties }} -p:CollectCoverage=true -p:CoverletOutputFormat=cobertura -p:CoverletOutput=TestResults/coverage-${{ matrix.framework }}.cobertura.xml -p:Threshold=85 -p:ThresholdType=line -p:ThresholdStat=total --nologo
 
   ferrite-build:
     name: Ferrite Build
@@ -94,3 +94,9 @@ jobs:
           }
 
           Write-Host "Verified generated lifecycle provider in $dll"
+
+      - name: Test Against Real Ferrite References
+        shell: pwsh
+        env:
+          FERRITE_REFS_DIR: ${{ github.workspace }}\rust\windows_ferrite\bin
+        run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f net11.0 -p:FerriteNet11=true --filter "FullyQualifiedName~GeneratedTablesCompileAgainstRealFerriteReferences" --nologo

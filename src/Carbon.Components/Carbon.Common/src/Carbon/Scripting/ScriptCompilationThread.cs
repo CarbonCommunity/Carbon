@@ -719,7 +719,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 				OptimizationLevel.Release,
 #endif
 				deterministic: true, warningLevel: 4,
-				allowUnsafe: true
+				allowUnsafe: true,
+				metadataImportOptions: MetadataImportOptions.All
 			);
 
 			_stopwatch.Restart();

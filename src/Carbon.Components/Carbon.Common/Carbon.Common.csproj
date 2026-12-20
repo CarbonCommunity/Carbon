@@ -54,4 +54,8 @@
 		<Copy SourceFiles="$(OutputPath)$(Product).dll" DestinationFolder="$(c_managed)" />
 		<Copy Condition="$(Configuration.Contains('Debug'))" SourceFiles="$(OutputPath)$(Product).xml" DestinationFolder="$(c_managed)" />
 	</Target>
+
+	<PropertyGroup>
+		<NoWarn>$(NoWarn);RS1036;RS1041;RS1042;RS2008</NoWarn>
+	</PropertyGroup>
 </Project>

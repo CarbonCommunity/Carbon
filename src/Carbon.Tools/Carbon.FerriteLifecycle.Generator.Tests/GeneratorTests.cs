@@ -874,6 +874,25 @@ public sealed partial class GeneratorTests
 		}
 	}
 
+	private static MetadataReference CompileReference(string source, string assemblyName)
+	{
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+		var compilation = CSharpCompilation.Create(
+			assemblyName,
+			new[]
+			{
+				CSharpSyntaxTree.ParseText(Stubs, parseOptions, "Stubs.cs"),
+				CSharpSyntaxTree.ParseText(source, parseOptions, "External.cs")
+			},
+			References,
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
+
+		using var stream = new MemoryStream();
+		var emit = compilation.Emit(stream);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error)));
+		return MetadataReference.CreateFromImage(stream.ToArray());
+	}
+
 	private static (Generated Generated, string Source, Compilation Compilation) Build(string source, bool compile = true)
 	{
 		return Build(new[] { source }, compile);
@@ -892,7 +911,11 @@ public sealed partial class GeneratorTests
 			"Tests_" + Guid.NewGuid().ToString("N"),
 			trees,
 			References,
-			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
+			new CSharpCompilationOptions(
+				OutputKind.DynamicallyLinkedLibrary,
+				allowUnsafe: true,
+				nullableContextOptions: NullableContextOptions.Disable,
+				metadataImportOptions: MetadataImportOptions.All));
 
 		var inputErrors = compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
 		Assert.True(inputErrors.Count == 0, string.Join(Environment.NewLine, inputErrors));

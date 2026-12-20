@@ -16,13 +16,14 @@
 	<ItemGroup Condition="'$(CarbonFerrite)' != 'true'">
 		<PackageReference Include="Lib.Harmony" Version="2.4.3" />
 		<PackageReference Include="Mono.Data.Sqlite" Version="1.0.61" />
-		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
-		<PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
 		<PackageReference Include="Mono.Cecil" Version="0.11.6" />
 		<PackageReference Include="Roslynator.CSharp" Version="4.15.0" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(CarbonFerrite)' == 'true'">
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" ExcludeAssets="analyzers;runtime" />
 		<PackageReference Include="JetBrains.Annotations" Version="2024.3.0" PrivateAssets="all" />
 	</ItemGroup>
 

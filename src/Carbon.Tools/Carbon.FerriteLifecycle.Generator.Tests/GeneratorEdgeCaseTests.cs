@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -899,6 +901,232 @@ public sealed partial class GeneratorTests
 			second.GeneratorDiagnostics.Select(x => x.Id + ":" + x.Location.SourceSpan));
 		Assert.True(firstSource.IndexOf("class S_global__Tests_Alpha", StringComparison.Ordinal) < firstSource.IndexOf("class S_global__Tests_Middle", StringComparison.Ordinal));
 		Assert.True(firstSource.IndexOf("class S_global__Tests_Middle", StringComparison.Ordinal) < firstSource.IndexOf("class S_global__Tests_Zeta", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void RecompilationAddsNewTablesAndKeepsFallback()
+	{
+		var first = """
+			using Ferrite;
+
+			namespace Tests
+			{
+				public class HostA : MonoBehaviour { public void Update() { } }
+			}
+			""";
+		var second = """
+			using Ferrite;
+
+			namespace Tests
+			{
+				public class HostA : MonoBehaviour { public void Update() { } }
+				public class HostB : MonoBehaviour { public void Start() { } }
+
+				public class Broken : MonoBehaviour
+				{
+					private sealed class Hidden { }
+					private void HiddenCall(Hidden value) { }
+					public void UseHidden() { HiddenCall(new Hidden()); }
+				}
+			}
+			""";
+
+		var (before, _, _) = Build(first);
+		Assert.NotNull(before.Table("Tests.HostA"));
+
+		var (after, _, _) = Build(second);
+		Assert.NotNull(after.Table("Tests.HostA"));
+		Assert.NotNull(after.Table("Tests.HostB"));
+		Assert.Null(after.Table("Tests.Broken"));
+		Assert.Contains(after.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.Broken", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void LargeAssemblyUsesDictionaryLookup()
+	{
+		var types = string.Join(
+			"\n",
+			Enumerable.Range(0, 100).Select(i =>
+				$"\t\t\t\tpublic class Host{i} : MonoBehaviour {{ public void Update() {{ Tracker.Log.Add(\"u{i}\"); }} }}"));
+		var source = "using System.Collections.Generic;\n"
+			+ "using Ferrite;\n"
+			+ "using Ferrite.Lifecycle;\n"
+			+ "namespace Tests\n"
+			+ "{\n"
+			+ "\tpublic static class Tracker { public static List<string> Log = new List<string>(); }\n"
+			+ types + "\n"
+			+ "}\n";
+
+		var stopwatch = Stopwatch.StartNew();
+		var (generated, generatedSource, _) = Build(source);
+		stopwatch.Stop();
+
+		Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(60), $"Generation took {stopwatch.Elapsed}");
+		Assert.Contains("Tables.TryGetValue", generatedSource);
+		Assert.NotNull(generated.Table("Tests.Host0"));
+		Assert.NotNull(generated.Table("Tests.Host99"));
+	}
+
+	[Fact]
+	public void ExternalAssemblyBasesAndPrivateMembersCompile()
+	{
+		var pluginName = "ExternalConsumer_" + Guid.NewGuid().ToString("N");
+		var external = CompileReference($$"""
+			using System.Runtime.CompilerServices;
+			using Ferrite;
+
+			[assembly: InternalsVisibleTo("{{pluginName}}")]
+
+			namespace External
+			{
+				public class Base<T> : MonoBehaviour where T : class, new()
+				{
+					private void Awake() { }
+					protected void OnEnable() { }
+					public void Update() { }
+					private void Echo(int value) { }
+				}
+
+				public class ClosedBase : Base<object>
+				{
+					public void Start() { }
+				}
+
+				internal class InternalBase : MonoBehaviour
+				{
+					internal void Awake() { }
+					private void Update() { }
+				}
+
+				public class BrokenBase : MonoBehaviour
+				{
+					private sealed class Hidden { }
+					private void HiddenCall(Hidden value) { }
+					public void UseHidden() { HiddenCall(new Hidden()); }
+					public void Update() { }
+				}
+			}
+			""", "External_" + Guid.NewGuid().ToString("N"));
+
+		var source = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+			using External;
+
+			namespace Tests
+			{
+				public class Host : ClosedBase
+				{
+					private void LateUpdate() { }
+					public void Echo(string value) { }
+				}
+
+				internal class InternalHost : InternalBase
+				{
+				}
+
+				public class BrokenHost : BrokenBase
+				{
+					public void Start() { }
+				}
+			}
+			""";
+
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+		var compilation = CSharpCompilation.Create(
+			pluginName,
+			new[] { CSharpSyntaxTree.ParseText(source, parseOptions, "Test.cs") },
+			References.Append(external),
+			new CSharpCompilationOptions(
+				OutputKind.DynamicallyLinkedLibrary,
+				allowUnsafe: true,
+				nullableContextOptions: NullableContextOptions.Disable,
+				metadataImportOptions: MetadataImportOptions.All));
+
+		var inputErrors = compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
+		Assert.True(inputErrors.Count == 0, string.Join(Environment.NewLine, inputErrors));
+
+		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
+		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
+
+		var generatedSource = outputCompilation.SyntaxTrees.Single(x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal)).ToString();
+		Assert.Contains("global::Tests.Host", generatedSource);
+		Assert.Contains("global::Tests.InternalHost", generatedSource);
+		Assert.DoesNotContain("global::Tests.BrokenHost", generatedSource);
+		Assert.Contains(generatorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.BrokenHost", StringComparison.Ordinal));
+
+		var errors = outputCompilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
+		Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+
+		using var stream = new MemoryStream();
+		var emit = outputCompilation.Emit(stream);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error)));
+	}
+
+	[Fact]
+	public void GeneratedTablesCompileAgainstRealFerriteReferences()
+	{
+		var directory = Environment.GetEnvironmentVariable("FERRITE_REFS_DIR");
+		if (string.IsNullOrWhiteSpace(directory) || Environment.Version.Major < 11)
+		{
+			return;
+		}
+
+		var enginePath = Path.Combine(directory, "Ferrite.Engine.dll");
+		Assert.True(File.Exists(enginePath), "Ferrite.Engine.dll was not found in FERRITE_REFS_DIR");
+
+		var source = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public class RequiredComponent : MonoBehaviour { }
+
+				[DefaultExecutionOrder(15)]
+				[DisallowMultipleComponent]
+				[RequireComponent(typeof(RequiredComponent))]
+				public class RealHost : MonoBehaviour
+				{
+					public void Awake() { }
+					private void Update() { }
+					protected void OnEnable() { }
+					public void Echo(int value) { }
+					public void Echo(string value) { }
+				}
+			}
+			""";
+
+		var runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+		var references = References
+			.Append(MetadataReference.CreateFromFile(enginePath))
+			.Append(MetadataReference.CreateFromFile(Path.Combine(runtimeDirectory, "System.Runtime.dll")))
+			.ToArray();
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+		var compilation = CSharpCompilation.Create(
+			"RealFerrite_" + Guid.NewGuid().ToString("N"),
+			new[] { CSharpSyntaxTree.ParseText(source, parseOptions, "Test.cs") },
+			references,
+			new CSharpCompilationOptions(
+				OutputKind.DynamicallyLinkedLibrary,
+				allowUnsafe: true,
+				nullableContextOptions: NullableContextOptions.Disable,
+				metadataImportOptions: MetadataImportOptions.All));
+
+		var inputErrors = compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
+		Assert.True(inputErrors.Count == 0, string.Join(Environment.NewLine, inputErrors));
+
+		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
+		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
+
+		var errors = outputCompilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
+		Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+
+		using var stream = new MemoryStream();
+		var emit = outputCompilation.Emit(stream);
+		Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error)));
 	}
 
 	[Fact]

@@ -203,15 +203,17 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 		source.AppendLine("\t[global::System.CodeDom.Compiler.GeneratedCode(\"Carbon.FerriteLifecycle.Generator\", \"1\")]");
 		source.Append("\tinternal sealed class ").Append(ProviderName).AppendLine(" : global::Ferrite.Lifecycle.ScriptTableProvider");
 		source.AppendLine("\t{");
-		source.AppendLine("\t\tpublic override global::Ferrite.Lifecycle.ScriptType Create(global::System.Type type)");
+		source.AppendLine("\t\tprivate static readonly global::System.Collections.Generic.Dictionary<global::System.Type, global::System.Func<global::Ferrite.Lifecycle.ScriptType>> Tables = new global::System.Collections.Generic.Dictionary<global::System.Type, global::System.Func<global::Ferrite.Lifecycle.ScriptType>>");
 		source.AppendLine("\t\t{");
-
 		foreach (var item in emitted)
 		{
-			source.Append("\t\t\tif (type == typeof(").Append(TypeName(item.Type)).Append(")) return new ").Append(item.Name).AppendLine("();");
+			source.Append("\t\t\t[typeof(").Append(TypeName(item.Type)).Append(")] = () => new ").Append(item.Name).AppendLine("(),");
 		}
-
-		source.AppendLine("\t\t\treturn null;");
+		source.AppendLine("\t\t};");
+		source.AppendLine();
+		source.AppendLine("\t\tpublic override global::Ferrite.Lifecycle.ScriptType Create(global::System.Type type)");
+		source.AppendLine("\t\t{");
+		source.AppendLine("\t\t\treturn type != null && Tables.TryGetValue(type, out var factory) ? factory() : null;");
 		source.AppendLine("\t\t}");
 		source.AppendLine("\t}");
 		source.AppendLine();

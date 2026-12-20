@@ -501,6 +501,85 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
+	public void RandomCallbackCombinationsMatchReflection()
+	{
+		var pool = new (string Name, string Parameters, string Log)[]
+		{
+			("Awake", "", "awake"),
+			("Start", "", "start"),
+			("Update", "", "update"),
+			("FixedUpdate", "", "fixed"),
+			("LateUpdate", "", "late"),
+			("OnEnable", "", "enable"),
+			("OnDisable", "", "disable"),
+			("OnDestroy", "", "destroy"),
+			("OnApplicationQuit", "", "quit"),
+			("OnCollisionEnter", "Collision value", "collision"),
+			("OnTriggerEnter", "Collider value", "trigger"),
+			("OnJointBreak", "float value", "joint"),
+			("Take", "int value", "take-int"),
+			("Take", "string value", "take-string"),
+			("Echo", "int? value", "echo-nullable"),
+			("Echo", "int value", "echo-int"),
+			("Ping", "object value", "ping-object"),
+			("Ping", "string value", "ping-string")
+		};
+
+		for (var iteration = 0; iteration < 5; iteration++)
+		{
+			var random = new Random(1000 + iteration);
+			var selected = new HashSet<string>(StringComparer.Ordinal);
+			var methods = new List<string>();
+			foreach (var item in pool.OrderBy(_ => random.Next()))
+			{
+				var key = item.Name + "(" + item.Parameters + ")";
+				if (!selected.Add(key))
+				{
+					continue;
+				}
+
+				if (methods.Count >= 12)
+				{
+					break;
+				}
+
+				var visibility = random.Next(3) == 0 ? "private" : "public";
+				methods.Add($"\t\t\t\t{visibility} void {item.Name}({item.Parameters}) {{ Tracker.Log.Add(\"{item.Log}\"); }}");
+			}
+
+			var source = "using System.Collections.Generic;\n"
+				+ "using Ferrite;\n"
+				+ "using Ferrite.Lifecycle;\n"
+				+ "namespace Tests\n"
+				+ "{\n"
+				+ "\tpublic static class Tracker { public static List<string> Log = new List<string>(); }\n"
+				+ "\tpublic class FuzzHost : MonoBehaviour\n"
+				+ "\t{\n"
+				+ string.Join("\n", methods)
+				+ "\n\t}\n"
+				+ "}\n";
+
+			AssertParity(source, "Tests.FuzzHost", (table, results) =>
+			{
+				var target = table.CreateInstance("Tests.FuzzHost");
+				table.UpdateOne(target);
+				foreach (var name in new[] { "Awake", "OnEnable", "OnDisable", "OnDestroy", "OnApplicationQuit" })
+				{
+					table.InvokeMessage(target, name);
+				}
+
+				results.Add("msg-take-int:" + table.SendMessage(target, "Take", 5));
+				results.Add("msg-take-string:" + table.SendMessage(target, "Take", "x"));
+				results.Add("msg-echo-int:" + table.SendMessage(target, "Echo", 5));
+				results.Add("msg-echo-null:" + table.SendMessage(target, "Echo", null));
+				results.Add("msg-collision:" + table.SendMessage(target, "OnCollisionEnter", null));
+				results.Add("send-take-int:" + table.Send(target, "Take", 5, out var intCalled) + ":" + intCalled);
+				results.Add("send-take-string:" + table.Send(target, "Take", "x", out var stringCalled) + ":" + stringCalled);
+			});
+		}
+	}
+
+	[Fact]
 	public void PartialDeclarationMetadataOrderMatchesReflection()
 	{
 		var first = """
