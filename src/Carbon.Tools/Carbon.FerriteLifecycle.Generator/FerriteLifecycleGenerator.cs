@@ -18,6 +18,22 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 
 	private static readonly SymbolDisplayFormat FullyQualified = SymbolDisplayFormat.FullyQualifiedFormat;
 
+	private static readonly DiagnosticDescriptor GenerationFailed = new(
+		id: "FER3001",
+		title: "Ferrite lifecycle table generation failed",
+		messageFormat: "Failed to generate Ferrite lifecycle table for '{0}': {1}. Reflection fallback will be used.",
+		category: "Ferrite.Lifecycle",
+		defaultSeverity: DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
+	private static readonly DiagnosticDescriptor TableSkipped = new(
+		id: "FER3002",
+		title: "Ferrite lifecycle table skipped",
+		messageFormat: "Skipped Ferrite lifecycle table for '{0}': {1}. Reflection fallback will be used.",
+		category: "Ferrite.Lifecycle",
+		defaultSeverity: DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
 	private static readonly Dictionary<string, ScriptMessages> NoArgumentLifecycle = new(StringComparer.Ordinal)
 	{
 		["Awake"] = ScriptMessages.Awake,
@@ -68,41 +84,104 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 		var scriptMessage = context.Compilation.GetTypeByMetadataName("Ferrite.Lifecycle.ScriptMessage");
 		var scriptMessages = context.Compilation.GetTypeByMetadataName("Ferrite.Lifecycle.ScriptMessages");
 		var iEnumerator = context.Compilation.GetTypeByMetadataName("System.Collections.IEnumerator");
+		var defaultExecutionOrder = context.Compilation.GetTypeByMetadataName("Ferrite.DefaultExecutionOrder");
+		var disallowMultiple = context.Compilation.GetTypeByMetadataName("Ferrite.DisallowMultipleComponent");
+		var requireComponent = context.Compilation.GetTypeByMetadataName("Ferrite.RequireComponent");
 
 		if (monoBehaviour == null || providerBase == null || scriptType == null || scriptMessage == null || scriptMessages == null)
 		{
 			return;
 		}
 
+		context.CancellationToken.ThrowIfCancellationRequested();
+
 		var all = new List<INamedTypeSymbol>();
 		CollectTypes(context.Compilation.Assembly.GlobalNamespace, all);
+		all.Sort((left, right) => string.CompareOrdinal(left.ToDisplayString(FullyQualified), right.ToDisplayString(FullyQualified)));
 
 		var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-		var candidates = new List<INamedTypeSymbol>();
+		var usedNames = new HashSet<string>(StringComparer.Ordinal);
+		var emitted = new List<(INamedTypeSymbol Type, string Name, string Source)>();
 		foreach (var type in all)
 		{
-			if (type.TypeKind != TypeKind.Class || type.IsStatic || type.IsGenericType || type.IsImplicitlyDeclared || IsFileLocal(type) || IsObsoleteError(type) || GetAllTypeParameters(type).Count > 0)
+			context.CancellationToken.ThrowIfCancellationRequested();
+
+			if (type.TypeKind != TypeKind.Class
+			    || type.IsStatic
+			    || type.IsImplicitlyDeclared
+			    || (type.Name.Length > 0 && type.Name[0] == '<'))
 			{
 				continue;
 			}
 
-			if (type.Name.Length > 0 && type.Name[0] == '<')
+			try
 			{
-				continue;
-			}
+				if (!DerivesFrom(type, monoBehaviour))
+				{
+					continue;
+				}
 
-			if (!IsAccessible(type, context.Compilation)
-			    || !DerivesFrom(type, monoBehaviour)
-			    || HasUnsupportedDispatchSignatures(type, monoBehaviour, context.Compilation)
-			    || !seen.Add(type))
+				if (type.IsGenericType || GetAllTypeParameters(type).Count > 0)
+				{
+					ReportSkip(context, type, "generic MonoBehaviour types cannot be emitted");
+					continue;
+				}
+
+				if (IsFileLocal(type))
+				{
+					ReportSkip(context, type, "file-local types are not accessible to generated code");
+					continue;
+				}
+
+				if (IsObsoleteError(type))
+				{
+					ReportSkip(context, type, "the type is marked obsolete as error");
+					continue;
+				}
+
+				if (!IsAccessible(type, context.Compilation))
+				{
+					ReportSkip(context, type, "the type is not accessible to generated code");
+					continue;
+				}
+
+				if (HasUnsupportedDispatchSignatures(type, monoBehaviour, context.Compilation))
+				{
+					ReportSkip(context, type, "a dispatch signature cannot be emitted safely");
+					continue;
+				}
+
+				if (HasUnsupportedRequiredComponents(type, requireComponent, context.Compilation))
+				{
+					ReportSkip(context, type, "RequireComponent references an inaccessible type");
+					continue;
+				}
+
+				if (!seen.Add(type))
+				{
+					continue;
+				}
+
+				var name = SafeName(type, usedNames);
+				var typeSource = new StringBuilder();
+				EmitType(typeSource, type, name, monoBehaviour, iEnumerator, defaultExecutionOrder, disallowMultiple, requireComponent, context.Compilation);
+				emitted.Add((type, name, typeSource.ToString()));
+			}
+			catch (OperationCanceledException)
 			{
-				continue;
+				throw;
 			}
-
-			candidates.Add(type);
+			catch (Exception ex)
+			{
+				context.ReportDiagnostic(Diagnostic.Create(
+					GenerationFailed,
+					LocationOf(type),
+					type.ToDisplayString(),
+					ex.GetType().Name + ": " + ex.Message));
+			}
 		}
 
-		if (candidates.Count == 0)
+		if (emitted.Count == 0)
 		{
 			return;
 		}
@@ -127,13 +206,9 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 		source.AppendLine("\t\tpublic override global::Ferrite.Lifecycle.ScriptType Create(global::System.Type type)");
 		source.AppendLine("\t\t{");
 
-		var usedNames = new HashSet<string>(StringComparer.Ordinal);
-		var emitted = new List<(INamedTypeSymbol Type, string Name)>();
-		foreach (var type in candidates)
+		foreach (var item in emitted)
 		{
-			var name = SafeName(type, usedNames);
-			emitted.Add((type, name));
-			source.Append("\t\t\tif (type == typeof(").Append(TypeName(type)).Append(")) return new ").Append(name).AppendLine("();");
+			source.Append("\t\t\tif (type == typeof(").Append(TypeName(item.Type)).Append(")) return new ").Append(item.Name).AppendLine("();");
 		}
 
 		source.AppendLine("\t\t\treturn null;");
@@ -141,14 +216,24 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 		source.AppendLine("\t}");
 		source.AppendLine();
 
-		foreach (var (type, name) in emitted)
+		foreach (var item in emitted)
 		{
-			EmitType(source, type, name, monoBehaviour, iEnumerator, context.Compilation);
+			source.Append(item.Source);
 		}
 
 		source.AppendLine("}");
 
 		context.AddSource("FerriteLifecycleTables.g.cs", SourceText.From(source.ToString(), Encoding.UTF8));
+	}
+
+	private static void ReportSkip(GeneratorExecutionContext context, INamedTypeSymbol type, string reason)
+	{
+		context.ReportDiagnostic(Diagnostic.Create(TableSkipped, LocationOf(type), type.ToDisplayString(), reason));
+	}
+
+	private static Location LocationOf(INamedTypeSymbol type)
+	{
+		return type.Locations.FirstOrDefault() ?? Location.None;
 	}
 
 	private sealed class TypeLevel
@@ -183,7 +268,16 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 		public Dictionary<ITypeParameterSymbol, string> Renames;
 	}
 
-	private static void EmitType(StringBuilder source, INamedTypeSymbol type, string className, INamedTypeSymbol monoBehaviour, INamedTypeSymbol iEnumerator, Compilation compilation)
+	private static void EmitType(
+		StringBuilder source,
+		INamedTypeSymbol type,
+		string className,
+		INamedTypeSymbol monoBehaviour,
+		INamedTypeSymbol iEnumerator,
+		INamedTypeSymbol defaultExecutionOrder,
+		INamedTypeSymbol disallowMultiple,
+		INamedTypeSymbol requireComponent,
+		Compilation compilation)
 	{
 		var typeName = TypeName(type);
 		var methodTargets = new Dictionary<IMethodSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
@@ -534,6 +628,10 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 			source.AppendLine();
 		}
 
+		var executionOrder = GetExecutionOrder(type, defaultExecutionOrder);
+		var disallowMultipleValue = HasDisallowMultiple(type, disallowMultiple);
+		var requiredComponents = GetRequiredComponents(type, requireComponent);
+
 		var constructor = type.IsAbstract ? null : type.InstanceConstructors.FirstOrDefault(x => x.Parameters.Length == 0);
 		var canCreate = constructor != null;
 		var directCreate = canCreate
@@ -555,10 +653,25 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 
 		source.Append("\t\tpublic ").Append(className).AppendLine("()");
 		source.Append("\t\t\t: base(typeof(").Append(typeName).Append("), (global::Ferrite.Lifecycle.ScriptMessages)(")
-			.Append(MessageExpression(messages)).Append("), 0, null)");
+			.Append(MessageExpression(messages)).Append("), ").Append(executionOrder).AppendLine(", null)");
 		source.AppendLine("\t\t{");
 		source.AppendLine("\t\t}");
 		source.AppendLine();
+
+		if (disallowMultipleValue)
+		{
+			source.AppendLine("\t\tpublic override bool DisallowMultiple => true;");
+			source.AppendLine();
+		}
+
+		if (requiredComponents.Count > 0)
+		{
+			source.Append("\t\tprivate static readonly global::System.Type[] RequiredComponentsValue = new global::System.Type[] { ")
+				.Append(string.Join(", ", requiredComponents.Select(x => "typeof(" + TypeName(x) + ")")))
+				.AppendLine(" };");
+			source.AppendLine("\t\tpublic override global::System.Type[] RequiredComponents => RequiredComponentsValue;");
+			source.AppendLine();
+		}
 
 		if (canCreate)
 		{
@@ -720,7 +833,6 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 
 				if (method.MethodKind != MethodKind.Ordinary
 				    || method.IsStatic
-				    || method.IsAbstract
 				    || method.IsGenericMethod)
 				{
 					continue;
@@ -1517,6 +1629,70 @@ public sealed class FerriteLifecycleGenerator : ISourceGenerator
 		}
 
 		return false;
+	}
+
+	private static int GetExecutionOrder(INamedTypeSymbol type, INamedTypeSymbol attributeType)
+	{
+		if (attributeType == null)
+		{
+			return 0;
+		}
+
+		for (var current = type; current != null; current = current.BaseType)
+		{
+			foreach (var attribute in current.GetAttributes())
+			{
+				if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType)
+				    && attribute.ConstructorArguments.Length == 1
+				    && attribute.ConstructorArguments[0].Value is int order)
+				{
+					return order;
+				}
+			}
+		}
+
+		return 0;
+	}
+
+	private static bool HasDisallowMultiple(INamedTypeSymbol type, INamedTypeSymbol attributeType)
+	{
+		return attributeType != null
+			&& type.GetAttributes().Any(x => SymbolEqualityComparer.Default.Equals(x.AttributeClass, attributeType));
+	}
+
+	private static List<ITypeSymbol> GetRequiredComponents(INamedTypeSymbol type, INamedTypeSymbol attributeType)
+	{
+		var required = new List<ITypeSymbol>();
+		if (attributeType == null)
+		{
+			return required;
+		}
+
+		for (var current = type; current != null; current = current.BaseType)
+		{
+			foreach (var attribute in current.GetAttributes())
+			{
+				if (!SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType))
+				{
+					continue;
+				}
+
+				foreach (var argument in attribute.ConstructorArguments)
+				{
+					if (argument.Kind == TypedConstantKind.Type && argument.Value is ITypeSymbol component)
+					{
+						required.Add(component);
+					}
+				}
+			}
+		}
+
+		return required;
+	}
+
+	private static bool HasUnsupportedRequiredComponents(INamedTypeSymbol type, INamedTypeSymbol attributeType, Compilation compilation)
+	{
+		return GetRequiredComponents(type, attributeType).Any(x => !IsAccessible(x, compilation));
 	}
 
 	private static bool IsFileLocal(INamedTypeSymbol type)

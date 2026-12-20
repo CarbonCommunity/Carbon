@@ -736,7 +736,19 @@ public class ScriptCompilationThread : BaseThreadedJob
 			var lifecycleDriver = CSharpGeneratorDriver.Create(
 				new global::Microsoft.CodeAnalysis.ISourceGenerator[] { new global::Carbon.FerriteLifecycle.FerriteLifecycleGenerator() },
 				parseOptions: parseOptions);
-			lifecycleDriver.RunGeneratorsAndUpdateCompilation(compilation, out var lifecycleCompilation, out _);
+			lifecycleDriver.RunGeneratorsAndUpdateCompilation(compilation, out var lifecycleCompilation, out var lifecycleDiagnostics, cancellationToken: CancellationToken);
+			foreach (var diagnostic in lifecycleDiagnostics)
+			{
+				var message = $"Ferrite lifecycle generator [{diagnostic.Id}]: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
+				if (diagnostic.Severity == DiagnosticSeverity.Error)
+				{
+					Logger.Error(message);
+				}
+				else if (diagnostic.Severity == DiagnosticSeverity.Warning)
+				{
+					Logger.Warn(message);
+				}
+			}
 			compilation = (CSharpCompilation)lifecycleCompilation;
 #endif
 

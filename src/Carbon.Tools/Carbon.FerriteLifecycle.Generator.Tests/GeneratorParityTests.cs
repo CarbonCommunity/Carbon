@@ -23,7 +23,12 @@ public sealed partial class GeneratorTests
 
 	private static void AssertParityMany(string source, params (string TypeName, Action<ScriptTable, List<string>> Scenario)[] cases)
 	{
-		WithGenerated(source, generated =>
+		AssertParityManySources(new[] { source }, cases);
+	}
+
+	private static void AssertParityManySources(string[] sources, params (string TypeName, Action<ScriptTable, List<string>> Scenario)[] cases)
+	{
+		WithGenerated(sources, generated =>
 		{
 			foreach (var item in cases)
 			{
@@ -31,6 +36,9 @@ public sealed partial class GeneratorTests
 				var reflectionTable = generated.Reflection(item.TypeName);
 				Assert.Equal(reflectionTable.Messages, generatedTable.Messages);
 				Assert.Equal(reflectionTable.CanCreate, generatedTable.CanCreate);
+				Assert.Equal(reflectionTable.DefaultOrder, generatedTable.DefaultOrder);
+				Assert.Equal(reflectionTable.DisallowMultiple, generatedTable.DisallowMultiple);
+				Assert.Equal(reflectionTable.RequiredComponents, generatedTable.RequiredComponents);
 
 				var expected = RunParityScenario(generated, reflectionTable, item.TypeName, item.Scenario);
 				var actual = RunParityScenario(generated, generatedTable, item.TypeName, item.Scenario);
@@ -493,6 +501,49 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
+	public void PartialDeclarationMetadataOrderMatchesReflection()
+	{
+		var first = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+				public interface IA { }
+				public interface IB { }
+
+				public partial class PartialHost : MonoBehaviour
+				{
+					public void Take(IB value) { Tracker.Log.Add("IB"); }
+				}
+			}
+			""";
+		var second = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public partial class PartialHost
+				{
+					public void Take(IA value) { Tracker.Log.Add("IA"); }
+				}
+			}
+			""";
+
+		AssertParityManySources(
+			new[] { first, second },
+			("Tests.PartialHost", (table, results) =>
+			{
+				var target = table.CreateInstance("Tests.PartialHost");
+				results.Add("msg:" + table.SendMessage(target, "Take", null));
+				results.Add("send:" + table.Send(target, "Take", null, out var called) + ":" + called);
+			}));
+	}
+
+	[Fact]
 	public void CollectLevelsNewOverrideSealedAndAbstractMatchReflection()
 	{
 		var source = """
@@ -542,6 +593,8 @@ public sealed partial class GeneratorTests
 
 		AssertParityMany(
 			source,
+			("Tests.AbstractBase", (table, results) => { }),
+			("Tests.AbstractMid", (table, results) => { }),
 			("Tests.ConcreteDerived", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.ConcreteDerived");

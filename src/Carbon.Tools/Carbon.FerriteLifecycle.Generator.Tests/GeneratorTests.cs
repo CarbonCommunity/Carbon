@@ -36,6 +36,48 @@ public sealed partial class GeneratorTests
 					return new Coroutine();
 				}
 			}
+
+			[AttributeUsage(AttributeTargets.Class)]
+			public class DefaultExecutionOrder : Attribute
+			{
+				public int order { get; }
+
+				public DefaultExecutionOrder(int order)
+				{
+					this.order = order;
+				}
+			}
+
+			[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+			public sealed class RequireComponent : Attribute
+			{
+				internal readonly Type m_Type0;
+				internal readonly Type m_Type1;
+				internal readonly Type m_Type2;
+
+				public RequireComponent(Type requiredComponent)
+				{
+					m_Type0 = requiredComponent;
+				}
+
+				public RequireComponent(Type requiredComponent, Type requiredComponent2)
+				{
+					m_Type0 = requiredComponent;
+					m_Type1 = requiredComponent2;
+				}
+
+				public RequireComponent(Type requiredComponent, Type requiredComponent2, Type requiredComponent3)
+				{
+					m_Type0 = requiredComponent;
+					m_Type1 = requiredComponent2;
+					m_Type2 = requiredComponent3;
+				}
+			}
+
+			[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+			public sealed class DisallowMultipleComponent : Attribute
+			{
+			}
 		}
 
 		namespace Ferrite.Lifecycle
@@ -97,12 +139,16 @@ public sealed partial class GeneratorTests
 				public Type Type { get; }
 				public ScriptMessages Messages { get; protected set; }
 				public Type OutsideBase { get; }
+				public int DefaultOrder { get; }
+				public virtual bool DisallowMultiple => false;
+				public virtual Type[] RequiredComponents => null;
 
 				protected ScriptType(Type type, ScriptMessages messages, int executionOrder, Type outsideBase)
 				{
 					Type = type;
 					Messages = messages;
 					OutsideBase = outsideBase;
+					DefaultOrder = executionOrder;
 				}
 
 				public virtual bool CanCreate => false;
@@ -385,13 +431,35 @@ public sealed partial class GeneratorTests
 				private readonly Dictionary<string, MessageTarget> _sendMessages = new Dictionary<string, MessageTarget>(StringComparer.Ordinal);
 				private readonly Type _type;
 				private readonly ConstructorInfo _constructor;
+				private readonly bool _disallowMultiple;
+				private readonly Type[] _required;
 
 				public override bool CanCreate => (object)_constructor != null;
+				public override bool DisallowMultiple => _disallowMultiple;
+				public override Type[] RequiredComponents => _required;
 
 				public ReflectionScriptType(Type type)
-					: base(type, Find(type), 0, null)
+					: base(type, Find(type), OrderOf(type), null)
 				{
 					_type = type;
+					_disallowMultiple = type.IsDefined(typeof(DisallowMultipleComponent), inherit: false);
+					var required = new List<Type>();
+					foreach (RequireComponent component in type.GetCustomAttributes<RequireComponent>(inherit: true))
+					{
+						if (component.m_Type0 != null)
+						{
+							required.Add(component.m_Type0);
+						}
+						if (component.m_Type1 != null)
+						{
+							required.Add(component.m_Type1);
+						}
+						if (component.m_Type2 != null)
+						{
+							required.Add(component.m_Type2);
+						}
+					}
+					_required = required.Count == 0 ? null : required.ToArray();
 					for (ScriptMessage scriptMessage = ScriptMessage.Awake; scriptMessage <= ScriptMessage.OnTransformChildrenChanged; scriptMessage++)
 					{
 						_messages[(int)scriptMessage] = Lookup(type, scriptMessage.ToString(), scriptMessage == ScriptMessage.Start);
@@ -508,6 +576,11 @@ public sealed partial class GeneratorTests
 					}
 					value2.Send(target, name, value);
 					return true;
+				}
+
+				private static int OrderOf(Type type)
+				{
+					return type.GetCustomAttribute<DefaultExecutionOrder>(inherit: true)?.order ?? 0;
 				}
 
 				private static ScriptMessages Find(Type type)
@@ -683,6 +756,7 @@ public sealed partial class GeneratorTests
 		public required Assembly Assembly { get; init; }
 		public required string Source { get; init; }
 		public required Compilation Compilation { get; init; }
+		public required Diagnostic[] GeneratorDiagnostics { get; init; }
 
 		public Type Type(string name) => Assembly.GetType(name, throwOnError: true)!;
 
@@ -717,6 +791,9 @@ public sealed partial class GeneratorTests
 		public uint Messages => Convert.ToUInt32(_table.GetType().GetProperty("Messages")!.GetValue(_table)!);
 		public Type? OutsideBase => (Type?)_table.GetType().GetProperty("OutsideBase")!.GetValue(_table);
 		public bool CanCreate => (bool)_table.GetType().GetProperty("CanCreate")!.GetValue(_table)!;
+		public int DefaultOrder => (int)_table.GetType().GetProperty("DefaultOrder")!.GetValue(_table)!;
+		public bool DisallowMultiple => (bool)_table.GetType().GetProperty("DisallowMultiple")!.GetValue(_table)!;
+		public Type[]? RequiredComponents => (Type[]?)_table.GetType().GetProperty("RequiredComponents")!.GetValue(_table);
 
 		public uint Flag(string name) => Convert.ToUInt32(Enum.Parse(_assembly.GetType("Ferrite.Lifecycle.ScriptMessages")!, name));
 
@@ -799,12 +876,21 @@ public sealed partial class GeneratorTests
 
 	private static (Generated Generated, string Source, Compilation Compilation) Build(string source, bool compile = true)
 	{
+		return Build(new[] { source }, compile);
+	}
+
+	private static (Generated Generated, string Source, Compilation Compilation) Build(string[] sources, bool compile = true)
+	{
 		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 		var stubTree = CSharpSyntaxTree.ParseText(Stubs, parseOptions, "Stubs.cs");
-		var testTree = CSharpSyntaxTree.ParseText(source, parseOptions, "Test.cs");
+		var trees = new List<SyntaxTree> { stubTree };
+		for (var i = 0; i < sources.Length; i++)
+		{
+			trees.Add(CSharpSyntaxTree.ParseText(sources[i], parseOptions, "Test" + i + ".cs"));
+		}
 		var compilation = CSharpCompilation.Create(
 			"Tests_" + Guid.NewGuid().ToString("N"),
-			new[] { stubTree, testTree },
+			trees,
 			References,
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
 
@@ -832,7 +918,7 @@ public sealed partial class GeneratorTests
 		assembly.GetType("Ferrite.Lifecycle.ScriptType")!.GetField("Diagnostics")!.SetValue(null, new List<string>());
 		assembly.GetType("Ferrite.MonoBehaviour")!.GetField("StartCoroutineCalls")!.SetValue(null, 0);
 		assembly.GetType("Ferrite.MonoBehaviour")!.GetField("StartedRoutines")!.SetValue(null, new List<object>());
-		return (new Generated { Assembly = assembly, Source = generatedSource, Compilation = outputCompilation }, generatedSource, outputCompilation);
+		return (new Generated { Assembly = assembly, Source = generatedSource, Compilation = outputCompilation, GeneratorDiagnostics = generatorDiagnostics.ToArray() }, generatedSource, outputCompilation);
 	}
 
 	private static List<string> Trace(Generated g)
@@ -865,9 +951,14 @@ public sealed partial class GeneratorTests
 
 	private static T WithGenerated<T>(string source, Func<Generated, T> action)
 	{
+		return WithGenerated(new[] { source }, action);
+	}
+
+	private static T WithGenerated<T>(string[] sources, Func<Generated, T> action)
+	{
 		lock (Lock)
 		{
-			var (generated, _, _) = Build(source);
+			var (generated, _, _) = Build(sources);
 			return action(generated);
 		}
 	}

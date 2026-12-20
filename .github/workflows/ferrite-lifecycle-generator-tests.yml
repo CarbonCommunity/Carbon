@@ -5,18 +5,32 @@ on:
     paths:
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator/**"
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/**"
+      - "src/Carbon.Components/Carbon.Common/**"
+      - "src/Carbon.Components/Carbon.Compat/**"
       - ".github/workflows/ferrite-lifecycle-generator-tests.yml"
   pull_request:
     paths:
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator/**"
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/**"
+      - "src/Carbon.Components/Carbon.Common/**"
+      - "src/Carbon.Components/Carbon.Compat/**"
       - ".github/workflows/ferrite-lifecycle-generator-tests.yml"
   workflow_dispatch:
 
 jobs:
   test:
-    name: Test
+    name: Test (${{ matrix.framework }})
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - framework: net10.0
+            dotnet: "10.0.x"
+            properties: ""
+          - framework: net11.0
+            dotnet: "11.0.x"
+            properties: "-p:FerriteNet11=true"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,8 +38,59 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: ${{ matrix.dotnet }}
 
       - name: Test
         shell: pwsh
-        run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release --nologo
+        run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f ${{ matrix.framework }} ${{ matrix.properties }} --nologo
+
+  ferrite-build:
+    name: Ferrite Build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build Carbon Runner
+        shell: pwsh
+        run: dotnet build src/Carbon.Tools/Carbon.Runner/Carbon.Runner.csproj -c Debug -o ./runner-bin --nologo
+
+      - name: Bootstrap
+        shell: pwsh
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/bootstrap.cs
+
+      - name: Download Ferrite References
+        shell: pwsh
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs new-engine
+
+      - name: Build Ferrite Carbon.Common and Carbon.Compat
+        shell: pwsh
+        run: |
+          $solutionDir = (Resolve-Path src).Path + '\'
+          dotnet build src/Carbon.Components/Carbon.Compat/Carbon.Compat.csproj -c Release -p:Platform=Ferrite "-p:SolutionDir=$solutionDir" --nologo
+
+      - name: Verify Generated Lifecycle Provider
+        shell: pwsh
+        run: |
+          $dll = "src/Carbon.Components/Carbon.Common/bin/Release/Ferrite/Carbon.Common.dll"
+          if (-not (Test-Path $dll)) {
+            throw "Carbon.Common.dll was not built at $dll"
+          }
+
+          $text = [System.Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($dll))
+          foreach ($marker in @("Ferrite.Generated.Lifecycle.ScriptTables", "Carbon.FerriteLifecycle.Generator")) {
+            if (-not $text.Contains($marker)) {
+              throw "Carbon.Common.dll is missing required marker '$marker'"
+            }
+          }
+
+          Write-Host "Verified generated lifecycle provider in $dll"

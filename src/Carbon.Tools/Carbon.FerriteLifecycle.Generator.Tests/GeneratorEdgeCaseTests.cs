@@ -646,7 +646,8 @@ public sealed partial class GeneratorTests
 		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 
-		Assert.Empty(generatorDiagnostics);
+		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
+		Assert.Contains(generatorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("generic MonoBehaviour", StringComparison.Ordinal));
 		var generatedTree = outputCompilation.SyntaxTrees.Single(x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal));
 		var generatedDiagnostics = generatedTree.GetDiagnostics().Where(x => x.Severity >= DiagnosticSeverity.Warning).ToList();
 		Assert.Empty(generatedDiagnostics);
@@ -690,6 +691,55 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
+	public void ScriptTypeAttributesMatchReflection()
+	{
+		var source = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public class RequiredA : MonoBehaviour { }
+				public class RequiredB : MonoBehaviour { }
+				public class RequiredC : MonoBehaviour { }
+				public class BaseRequired : MonoBehaviour { }
+				public class DerivedRequired : MonoBehaviour { }
+
+				[DefaultExecutionOrder(25)]
+				[DisallowMultipleComponent]
+				[RequireComponent(typeof(RequiredA))]
+				[RequireComponent(typeof(RequiredB), typeof(RequiredC))]
+				public class AttributeHost : MonoBehaviour { }
+
+				[RequireComponent(typeof(RequiredA), typeof(RequiredB), typeof(RequiredC))]
+				public class ThreeRequiredHost : MonoBehaviour { }
+
+				[DefaultExecutionOrder(10)]
+				[DisallowMultipleComponent]
+				[RequireComponent(typeof(BaseRequired))]
+				public class AttributeBase : MonoBehaviour { }
+
+				[RequireComponent(typeof(DerivedRequired))]
+				public class AttributeDerived : AttributeBase { }
+
+				public class InheritedAttributeDerived : AttributeBase { }
+
+				[DefaultExecutionOrder(30)]
+				public class OverrideOrderDerived : AttributeBase { }
+			}
+			""";
+
+		AssertParityMany(
+			source,
+			("Tests.AttributeHost", (table, results) => { }),
+			("Tests.ThreeRequiredHost", (table, results) => { }),
+			("Tests.AttributeBase", (table, results) => { }),
+			("Tests.AttributeDerived", (table, results) => { }),
+			("Tests.InheritedAttributeDerived", (table, results) => { }),
+			("Tests.OverrideOrderDerived", (table, results) => { }));
+	}
+
+	[Fact]
 	public void InaccessibleSignaturesFallBackForWholeType()
 	{
 		var source = """
@@ -713,13 +763,29 @@ public sealed partial class GeneratorTests
 				{
 					public void Update() { Tracker.Log.Add("normal"); }
 				}
+
+				public class Container
+				{
+					private class HiddenRequired : MonoBehaviour { }
+
+					[RequireComponent(typeof(HiddenRequired))]
+					public class AttributeHost : MonoBehaviour
+					{
+						public void Update() { Tracker.Log.Add("attribute-host"); }
+					}
+				}
 			}
 			""";
 
 		var (generated, generatedSource, _) = Build(source);
 		Assert.DoesNotContain("InaccessibleSignature", generatedSource);
+		Assert.DoesNotContain("Container.AttributeHost", generatedSource);
 		Assert.Null(generated.Table("Tests.InaccessibleSignature"));
+		Assert.Null(generated.Table("Tests.Container+AttributeHost"));
 		Assert.NotNull(generated.Table("Tests.NormalBehaviour"));
+		Assert.DoesNotContain(generated.GeneratorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
+		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.InaccessibleSignature", StringComparison.Ordinal));
+		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("RequireComponent", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -806,5 +872,54 @@ public sealed partial class GeneratorTests
 			results.Add("message-params-dynamic:" + table.SendMessage(target, "ParamsDynamic", 11));
 			results.Add("message-params-nullable:" + table.SendMessage(target, "ParamsNullable", 12));
 		});
+	}
+
+	[Fact]
+	public void GeneratedSourceAndDiagnosticsAreDeterministic()
+	{
+		var source = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public class Zeta : MonoBehaviour { public void Update() { } }
+				public class Alpha : MonoBehaviour { public void Awake() { } }
+				public class Generic<T> : MonoBehaviour { }
+				public class Middle : MonoBehaviour { public void Start() { } }
+			}
+			""";
+
+		var (first, firstSource, _) = Build(source);
+		var (second, secondSource, _) = Build(source);
+
+		Assert.Equal(firstSource, secondSource);
+		Assert.Equal(
+			first.GeneratorDiagnostics.Select(x => x.Id + ":" + x.Location.SourceSpan),
+			second.GeneratorDiagnostics.Select(x => x.Id + ":" + x.Location.SourceSpan));
+		Assert.True(firstSource.IndexOf("class S_global__Tests_Alpha", StringComparison.Ordinal) < firstSource.IndexOf("class S_global__Tests_Middle", StringComparison.Ordinal));
+		Assert.True(firstSource.IndexOf("class S_global__Tests_Middle", StringComparison.Ordinal) < firstSource.IndexOf("class S_global__Tests_Zeta", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void GeneratorHonorsCancellation()
+	{
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+		var compilation = CSharpCompilation.Create(
+			"Cancellation_" + Guid.NewGuid().ToString("N"),
+			new[]
+			{
+				CSharpSyntaxTree.ParseText(Stubs, parseOptions, "Stubs.cs"),
+				CSharpSyntaxTree.ParseText("using Ferrite; namespace Tests { public class Host : MonoBehaviour { } }", parseOptions, "Test.cs")
+			},
+			References,
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
+
+		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		using var cancellation = new System.Threading.CancellationTokenSource();
+		cancellation.Cancel();
+
+		Assert.Throws<OperationCanceledException>(() =>
+			driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out _, cancellation.Token));
 	}
 }
