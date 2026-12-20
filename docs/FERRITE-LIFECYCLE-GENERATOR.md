@@ -159,16 +159,34 @@ ordered subset of representative overloads and the numeric source/target convers
 The microbenchmark compiles the same 501 component types twice, once with the generator and once
 without it, then resolves the real Ferrite `ScriptRegistry` tables and measures:
 
-- cold table creation (`ScriptRegistry.For`) for generated tables versus reflection fallback;
-- `UpdateOne` and `Invoke` dispatch cost per call;
-- `SendMessage` overload matching, including `params` and value-type dispatch;
-- managed allocations per call.
+- compile cost, generated source size and emitted assembly size;
+- cold table creation (`ScriptRegistry.For`) median, p95 and allocated bytes per type;
+- `UpdateOne`, `FixedUpdateOne` and `LateUpdateOne` dispatch cost and throughput;
+- `Invoke` cost for `Awake`, `Start`, `OnEnable`, `OnDisable` and `OnDestroy`;
+- `SendMessage` overload matching for `int`, `string`, `object`, `params` and a missing method;
+- managed allocations and calls per second for every measured operation.
 
 Run it with the .NET 11 SDK and Ferrite's managed references:
 
 ```
 dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- "<Ferrite managed bin directory>"
 ```
+
+Example local run on .NET 11, 501 component types:
+
+| Metric | Generated | Reflection |
+| --- | ---: | ---: |
+| Compile | 3579 ms | 206 ms |
+| Generated source / assembly | 1.82 MB / 403 KB | 0 B / 46 KB |
+| Cold table creation | 0.20 ms, 139 B/type | 10.69 ms, 18.3 KB/type |
+| `UpdateOne` | 3.93 ns/call | 19.36 ns/call |
+| `Invoke(OnDestroy)` | 3.74 ns/call | 18.65 ns/call |
+| `SendMessage(Take, int)` | 26.51 ns/call, 0 B | 183.64 ns/call, 96 B |
+| `SendMessage(Take, object)` | 9.29 ns/call, 0 B | 123.92 ns/call, 192 B |
+
+The generator trades a one-time compile cost and larger assembly for much cheaper cold table
+creation and steady-state dispatch, with no per-call allocation on generated `SendMessage` paths.
+These are illustrative local numbers, not CI thresholds; compare medians on the target machine.
 
 Server measurements complement the microbenchmark. The Ferrite runtime supports
 `CARBON_FERRITE_LIFECYCLE=reflection` as a diagnostic override that compiles plugins without the
@@ -182,14 +200,27 @@ three modes:
 | Ferrite generated | Start Ferrite without that variable |
 
 `tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh` runs one mode, waits for
-`Server startup complete`, records startup time, sampled peak working set and fallback warnings,
-then stops the server. Run it from Git Bash on Windows:
+`Server startup complete`, records startup time, plugin batch time and count, sampled peak working
+set and fallback warnings, then stops the server. Run it from Git Bash on Windows:
 
 ```
 bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode ferrite-generated --server "<server directory>" --timeout 120
 bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode ferrite-reflection --server "<server directory>" --timeout 120
 bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode unity --server "<server directory>" --timeout 120
 ```
+
+Example local run with the same 4500/1337 map and plugin sources:
+
+| Mode | Startup | Plugins ready | Plugins | Peak | Fallback warnings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unity baseline | 93.7 s | 90.5 s | 25 | 6504 MB | 0 |
+| Ferrite generated | 48.4 s | 46.4 s | 26 | 5120 MB | 7 |
+| Ferrite reflection | 49.9 s | 48.8 s | 26 | 5111 MB | 2 |
+
+The Unity baseline rejected Ferrite's navmesh and rebuilt it, so its startup is not a pure engine
+comparison. Both logs show the same 24 loaded plugin names; the batch counter differs (25 vs 26),
+which appears to be a Carbon build accounting difference. Use these numbers as an integration
+smoke test, not as a generator microbenchmark.
 
 Use the same `--identity`, `--seed` and `--world-size` for all three modes. Copy the
 `proceduralmap.<world-size>.<seed>.<protocol>*` files into each server's
@@ -199,6 +230,9 @@ save.
 
 Run each mode several times and compare medians. Startup wall time is dominated by world and
 plugin loading, so use it for integration-level regressions; use the microbenchmark for the
-generator's isolated table-creation and dispatch cost. A valid reflection run emits no `FER3002`
-messages and falls back for component types at runtime; a generated run emits `FER3002` only for
-types that intentionally cannot be represented safely.
+generator's isolated table-creation and dispatch cost.
+
+`FER3002` is a warning, not an error: the generator intentionally skips types that generated code
+cannot access or whose dispatch signature cannot be emitted safely, and Ferrite falls back to
+reflection for those types. A reflection-mode run emits no `FER3002`; a generated run emits it
+only for intentional fallback cases, plus a runtime notice when the fallback table is first used.

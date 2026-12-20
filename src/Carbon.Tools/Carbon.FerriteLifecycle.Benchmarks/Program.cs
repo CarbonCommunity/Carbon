@@ -13,11 +13,21 @@ namespace Carbon.FerriteLifecycle.Benchmarks;
 internal static class Program
 {
 	private const int TypeCount = 500;
-	private const int CreationRounds = 5;
+	private const int CreationRounds = 9;
 	private const int DispatchRounds = 5;
 	private const int UpdateIterations = 2_000_000;
 	private const int InvokeIterations = 1_000_000;
 	private const int SendMessageIterations = 1_000_000;
+	private const int WarmupIterations = 100_000;
+
+	private static readonly string[] LifecycleMessages =
+	{
+		"Awake",
+		"OnEnable",
+		"OnDisable",
+		"OnDestroy",
+		"Start"
+	};
 
 	private static int Main(string[] args)
 	{
@@ -54,8 +64,8 @@ internal static class Program
 
 		var engine = AssemblyLoadContext.Default.LoadFromAssemblyPath(enginePath);
 		var source = BuildSource();
-		var generatedAssembly = Compile(source, "Benchmarks.Generated", refsDirectory, enginePath, generated: true);
-		var reflectionAssembly = Compile(source, "Benchmarks.Reflection", refsDirectory, enginePath, generated: false);
+		var generated = Compile(source, "Benchmarks.Generated", refsDirectory, enginePath, generated: true);
+		var reflection = Compile(source, "Benchmarks.Reflection", refsDirectory, enginePath, generated: false);
 
 		var registry = engine.GetType("Ferrite.Lifecycle.ScriptRegistry", throwOnError: true)!;
 		var scriptType = engine.GetType("Ferrite.Lifecycle.ScriptType", throwOnError: true)!;
@@ -67,13 +77,21 @@ internal static class Program
 		Console.WriteLine("Ferrite lifecycle benchmark");
 		Console.WriteLine($"Refs: {refsDirectory}");
 		Console.WriteLine($"Component types: {TypeCount + 1}");
+		Console.WriteLine($"Runtime: {Environment.Version}, processors: {Environment.ProcessorCount}");
 		Console.WriteLine();
 
-		var generatedTypes = GetTypes(generatedAssembly);
-		var reflectionTypes = GetTypes(reflectionAssembly);
+		PrintCompilation("Generated", generated);
+		PrintCompilation("Reflection", reflection);
+		Console.WriteLine($"Compile overhead: +{generated.CompileMs - reflection.CompileMs:F1} ms ({generated.CompileMs / reflection.CompileMs:F2}x generated cost)");
+		Console.WriteLine();
 
-		BenchmarkCreation("Generated", generatedTypes, forget, forType);
-		BenchmarkCreation("Reflection", reflectionTypes, forget, forType);
+		var generatedTypes = GetTypes(generated.Assembly);
+		var reflectionTypes = GetTypes(reflection.Assembly);
+
+		var generatedCreation = BenchmarkCreation("Generated", generatedTypes, forget, forType);
+		var reflectionCreation = BenchmarkCreation("Reflection", reflectionTypes, forget, forType);
+		Console.WriteLine($"Creation speedup: {reflectionCreation.MedianMs / generatedCreation.MedianMs:F2}x");
+		Console.WriteLine($"Allocation delta (generated - reflection): {FormatSigned(generatedCreation.MedianBytes - reflectionCreation.MedianBytes)}");
 
 		object generatedTable;
 		object reflectionTable;
@@ -81,8 +99,8 @@ internal static class Program
 		Console.SetError(TextWriter.Null);
 		try
 		{
-			generatedTable = ResolveTable(generatedAssembly.GetType("Benchmarks.BenchComponent", throwOnError: true)!, forType);
-			reflectionTable = ResolveTable(reflectionAssembly.GetType("Benchmarks.BenchComponent", throwOnError: true)!, forType);
+			generatedTable = ResolveTable(generated.Assembly.GetType("Benchmarks.BenchComponent", throwOnError: true)!, forType);
+			reflectionTable = ResolveTable(reflection.Assembly.GetType("Benchmarks.BenchComponent", throwOnError: true)!, forType);
 		}
 		finally
 		{
@@ -91,30 +109,76 @@ internal static class Program
 		var generatedTarget = CreateTarget(generatedTable);
 		var reflectionTarget = CreateTarget(reflectionTable);
 
-		var generatedUpdate = CreateUpdateOneDelegate(generatedTable, scriptType);
-		var reflectionUpdate = CreateUpdateOneDelegate(reflectionTable, scriptType);
-		BenchmarkDispatch("UpdateOne", generatedUpdate, reflectionUpdate, generatedTarget, reflectionTarget, UpdateIterations);
+		foreach (var updateMethod in new[] { "UpdateOne", "FixedUpdateOne", "LateUpdateOne" })
+		{
+			var generatedUpdate = CreateTableDelegate(generatedTable, scriptType, updateMethod);
+			var reflectionUpdate = CreateTableDelegate(reflectionTable, scriptType, updateMethod);
+			BenchmarkOperation(updateMethod, generatedUpdate, reflectionUpdate, generatedTarget, reflectionTarget, UpdateIterations);
+		}
 
-		var generatedInvoke = CreateInvokeDelegate(generatedTable, scriptType, Enum.Parse(scriptMessage, "Awake"));
-		var reflectionInvoke = CreateInvokeDelegate(reflectionTable, scriptType, Enum.Parse(scriptMessage, "Awake"));
-		BenchmarkDispatch("Invoke(Awake)", generatedInvoke, reflectionInvoke, generatedTarget, reflectionTarget, InvokeIterations);
+		foreach (var messageName in LifecycleMessages)
+		{
+			if (!Enum.IsDefined(scriptMessage, messageName))
+			{
+				Console.WriteLine();
+				Console.WriteLine($"Invoke({messageName}) skipped: message is not present in the runtime.");
+				continue;
+			}
 
-		var generatedSendMessage = CreateSendMessageDelegate(generatedTable, scriptType);
-		var reflectionSendMessage = CreateSendMessageDelegate(reflectionTable, scriptType);
-		BenchmarkSendMessage("SendMessage(Take, 5)", generatedSendMessage, reflectionSendMessage, generatedTarget, reflectionTarget, "Take", 5, SendMessageIterations);
+			var message = Enum.Parse(scriptMessage, messageName);
+			var generatedInvoke = CreateInvokeDelegate(generatedTable, scriptType, message);
+			var reflectionInvoke = CreateInvokeDelegate(reflectionTable, scriptType, message);
+			BenchmarkOperation($"Invoke({messageName})", generatedInvoke, reflectionInvoke, generatedTarget, reflectionTarget, InvokeIterations);
+		}
+
+		var sendCases = new (string Label, string Name, object? Value)[]
+		{
+			("Take(int)", "Take", 5),
+			("Take(string)", "Take", "value"),
+			("Take(object)", "Take", new object()),
+			("Take(params)", "Take", new object[] { 5, "value" }),
+			("Take(miss)", "Missing", null)
+		};
+		foreach (var sendCase in sendCases)
+		{
+			var generatedSend = CreateSendMessageDelegate(generatedTable, scriptType);
+			var reflectionSend = CreateSendMessageDelegate(reflectionTable, scriptType);
+			var generatedResult = generatedSend(generatedTarget, sendCase.Name, sendCase.Value);
+			var reflectionResult = reflectionSend(reflectionTarget, sendCase.Name, sendCase.Value);
+			if (generatedResult != reflectionResult)
+			{
+				Console.WriteLine();
+				Console.WriteLine($"SendMessage({sendCase.Label}) result mismatch: generated={generatedResult}, reflection={reflectionResult}");
+			}
+
+			Action<object> generatedAction = _ => { generatedSend(generatedTarget, sendCase.Name, sendCase.Value); };
+			Action<object> reflectionAction = _ => { reflectionSend(reflectionTarget, sendCase.Name, sendCase.Value); };
+			BenchmarkOperation($"SendMessage({sendCase.Label})", generatedAction, reflectionAction, generatedTarget, reflectionTarget, SendMessageIterations);
+		}
 
 		return 0;
 	}
 
-	private static void BenchmarkCreation(string name, Type[] types, Action forget, Func<Type, object> forType)
+	private static void PrintCompilation(string name, CompiledBenchmark compiled)
 	{
-		var samples = new List<double>(CreationRounds);
+		Console.WriteLine($"{name,-10}: {compiled.CompileMs,8:F1} ms compile, {compiled.GeneratedFiles,4} generated files, {FormatBytes(compiled.GeneratedSourceBytes),9} source, {FormatBytes(compiled.AssemblyBytes),9} assembly");
+	}
+
+	private static CreationSummary BenchmarkCreation(string name, Type[] types, Action forget, Func<Type, object> forType)
+	{
+		var samples = new List<CreationSample>(CreationRounds);
 		var previousOut = Console.Out;
 		var previousError = Console.Error;
 		Console.SetOut(TextWriter.Null);
 		Console.SetError(TextWriter.Null);
 		try
 		{
+			forget();
+			for (var i = 0; i < types.Length; i++)
+			{
+				forType(types[i]);
+			}
+
 			for (var round = 0; round < CreationRounds; round++)
 			{
 				forget();
@@ -122,13 +186,15 @@ internal static class Program
 				GC.WaitForPendingFinalizers();
 				GC.Collect();
 
+				var before = GC.GetAllocatedBytesForCurrentThread();
 				var stopwatch = Stopwatch.StartNew();
 				for (var i = 0; i < types.Length; i++)
 				{
 					forType(types[i]);
 				}
 				stopwatch.Stop();
-				samples.Add(stopwatch.Elapsed.TotalMilliseconds);
+				var after = GC.GetAllocatedBytesForCurrentThread();
+				samples.Add(new CreationSample(stopwatch.Elapsed.TotalMilliseconds, after - before));
 			}
 		}
 		finally
@@ -137,12 +203,15 @@ internal static class Program
 			Console.SetError(previousError);
 		}
 
-		samples.Sort();
-		var median = samples[samples.Count / 2];
-		Console.WriteLine($"Table creation {name,-10}: {median,8:F2} ms total, {median * 1000 / types.Length,8:F2} us/type (median of {CreationRounds})");
+		var medianMs = Median(samples.Select(x => x.Milliseconds));
+		var p95Ms = Percentile(samples.Select(x => x.Milliseconds), 0.95);
+		var medianBytes = Median(samples.Select(x => (double)x.Bytes));
+		Console.WriteLine();
+		Console.WriteLine($"Table creation {name,-10}: {medianMs,8:F2} ms median, {p95Ms,8:F2} ms p95, {medianMs * 1000 / types.Length,7:F2} us/type, {medianBytes / (1024.0 * 1024.0),6:F2} MB, {medianBytes / types.Length,7:F1} B/type");
+		return new CreationSummary(medianMs, p95Ms, medianBytes);
 	}
 
-	private static void BenchmarkDispatch(
+	private static void BenchmarkOperation(
 		string operation,
 		Action<object> generated,
 		Action<object> reflection,
@@ -157,40 +226,36 @@ internal static class Program
 		var reflectionSamples = new List<Sample>(DispatchRounds);
 		for (var round = 0; round < DispatchRounds; round++)
 		{
-			generatedSamples.Add(Measure(generated, generatedTarget, iterations));
-			reflectionSamples.Add(Measure(reflection, reflectionTarget, iterations));
+			if ((round & 1) == 0)
+			{
+				generatedSamples.Add(Measure(generated, generatedTarget, iterations));
+				reflectionSamples.Add(Measure(reflection, reflectionTarget, iterations));
+			}
+			else
+			{
+				reflectionSamples.Add(Measure(reflection, reflectionTarget, iterations));
+				generatedSamples.Add(Measure(generated, generatedTarget, iterations));
+			}
 		}
-		PrintDispatch(operation, Median(generatedSamples), Median(reflectionSamples), iterations);
+
+		var generatedMedian = MedianSample(generatedSamples);
+		var reflectionMedian = MedianSample(reflectionSamples);
+		Console.WriteLine();
+		Console.WriteLine($"{operation} ({iterations:N0} calls, median of {DispatchRounds})");
+		PrintSample("Generated", generatedMedian);
+		PrintSample("Reflection", reflectionMedian);
+		Console.WriteLine($"  Speedup   : {reflectionMedian.NanosecondsPerCall / generatedMedian.NanosecondsPerCall,8:F2}x, {reflectionMedian.BytesPerCall - generatedMedian.BytesPerCall,8:F2} B/call saved");
 	}
 
-	private static void BenchmarkSendMessage(
-		string operation,
-		Func<object, string, object?, bool> generated,
-		Func<object, string, object?, bool> reflection,
-		object generatedTarget,
-		object reflectionTarget,
-		string name,
-		object value,
-		int iterations)
+	private static void PrintSample(string name, Sample sample)
 	{
-		Action<object> generatedAction = _ => { generated(generatedTarget, name, value); };
-		Action<object> reflectionAction = _ => { reflection(reflectionTarget, name, value); };
-		Warmup(generatedAction, generatedTarget);
-		Warmup(reflectionAction, reflectionTarget);
-
-		var generatedSamples = new List<Sample>(DispatchRounds);
-		var reflectionSamples = new List<Sample>(DispatchRounds);
-		for (var round = 0; round < DispatchRounds; round++)
-		{
-			generatedSamples.Add(Measure(generatedAction, generatedTarget, iterations));
-			reflectionSamples.Add(Measure(reflectionAction, reflectionTarget, iterations));
-		}
-		PrintDispatch(operation, Median(generatedSamples), Median(reflectionSamples), iterations);
+		var millionCallsPerSecond = sample.NanosecondsPerCall <= 0 ? 0 : 1000.0 / sample.NanosecondsPerCall;
+		Console.WriteLine($"  {name,-10}: {sample.NanosecondsPerCall,8:F2} ns/call, {sample.BytesPerCall,8:F2} B/call, {millionCallsPerSecond,8:F1} M calls/s");
 	}
 
 	private static void Warmup(Action<object> action, object argument)
 	{
-		for (var i = 0; i < 100_000; i++)
+		for (var i = 0; i < WarmupIterations; i++)
 		{
 			action(argument);
 		}
@@ -212,19 +277,34 @@ internal static class Program
 		return new Sample(stopwatch.Elapsed.TotalNanoseconds / iterations, (after - before) / (double)iterations);
 	}
 
-	private static Sample Median(List<Sample> samples)
+	private static Sample MedianSample(List<Sample> samples)
 	{
-		samples.Sort((left, right) => left.NanosecondsPerCall.CompareTo(right.NanosecondsPerCall));
-		return samples[samples.Count / 2];
+		return new Sample(
+			Median(samples.Select(x => x.NanosecondsPerCall)),
+			Median(samples.Select(x => x.BytesPerCall)));
 	}
 
-	private static void PrintDispatch(string operation, Sample generated, Sample reflection, int iterations)
+	private static double Median(IEnumerable<double> values)
 	{
-		Console.WriteLine();
-		Console.WriteLine($"{operation} ({iterations} calls)");
-		Console.WriteLine($"  Generated : {generated.NanosecondsPerCall,8:F2} ns/call, {generated.BytesPerCall,8:F2} B/call");
-		Console.WriteLine($"  Reflection: {reflection.NanosecondsPerCall,8:F2} ns/call, {reflection.BytesPerCall,8:F2} B/call");
-		Console.WriteLine($"  Speedup   : {reflection.NanosecondsPerCall / generated.NanosecondsPerCall,8:F2}x");
+		var sorted = values.OrderBy(x => x).ToArray();
+		if (sorted.Length == 0)
+		{
+			return 0;
+		}
+		return (sorted.Length & 1) == 1
+			? sorted[sorted.Length / 2]
+			: (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]) / 2;
+	}
+
+	private static double Percentile(IEnumerable<double> values, double percentile)
+	{
+		var sorted = values.OrderBy(x => x).ToArray();
+		if (sorted.Length == 0)
+		{
+			return 0;
+		}
+		var index = (int)Math.Ceiling(percentile * sorted.Length) - 1;
+		return sorted[Math.Clamp(index, 0, sorted.Length - 1)];
 	}
 
 	private static Type[] GetTypes(Assembly assembly)
@@ -260,9 +340,9 @@ internal static class Program
 		return Expression.Lambda<Action<object>>(call, parameter).Compile();
 	}
 
-	private static Action<object> CreateUpdateOneDelegate(object table, Type scriptType)
+	private static Action<object> CreateTableDelegate(object table, Type scriptType, string methodName)
 	{
-		var method = scriptType.GetMethod("UpdateOne", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+		var method = scriptType.GetMethod(methodName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
 		return CreateAction(table, method);
 	}
 
@@ -305,8 +385,9 @@ internal static class Program
 		return Expression.Lambda<Func<Type, object>>(call, parameter).Compile();
 	}
 
-	private static Assembly Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated)
+	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated)
 	{
+		var stopwatch = Stopwatch.StartNew();
 		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 		var references = new List<MetadataReference>();
 		var tpa = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
@@ -336,6 +417,8 @@ internal static class Program
 			throw new InvalidOperationException(string.Join(Environment.NewLine, inputErrors));
 		}
 
+		var generatedFiles = 0;
+		long generatedSourceBytes = 0;
 		if (generated)
 		{
 			var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
@@ -345,6 +428,11 @@ internal static class Program
 			{
 				throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
 			}
+			var generatedTrees = outputCompilation.SyntaxTrees
+				.Where(tree => !compilation.SyntaxTrees.Contains(tree))
+				.ToArray();
+			generatedFiles = generatedTrees.Length;
+			generatedSourceBytes = generatedTrees.Sum(tree => Encoding.UTF8.GetByteCount(tree.GetText().ToString()));
 			compilation = (CSharpCompilation)outputCompilation;
 		}
 
@@ -361,7 +449,10 @@ internal static class Program
 			throw new InvalidOperationException(string.Join(Environment.NewLine, emit.Diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error)));
 		}
 
-		return Assembly.Load(stream.ToArray());
+		var assemblyBytes = stream.Length;
+		var assembly = Assembly.Load(stream.ToArray());
+		stopwatch.Stop();
+		return new CompiledBenchmark(assembly, generatedFiles, generatedSourceBytes, assemblyBytes, stopwatch.Elapsed.TotalMilliseconds);
 	}
 
 	private static string BuildSource()
@@ -387,6 +478,7 @@ internal static class Program
 		source.AppendLine("\tpublic class BenchComponent : MonoBehaviour");
 		source.AppendLine("\t{");
 		source.AppendLine("\t\tpublic void Awake() { }");
+		source.AppendLine("\t\tpublic void Start() { }");
 		source.AppendLine("\t\tpublic void OnEnable() { }");
 		source.AppendLine("\t\tpublic void OnDisable() { }");
 		source.AppendLine("\t\tpublic void OnDestroy() { }");
@@ -402,5 +494,26 @@ internal static class Program
 		return source.ToString();
 	}
 
+	private static string FormatBytes(long bytes)
+	{
+		if (bytes >= 1024 * 1024)
+		{
+			return $"{bytes / (1024.0 * 1024.0):F2} MB";
+		}
+		if (bytes >= 1024)
+		{
+			return $"{bytes / 1024.0:F1} KB";
+		}
+		return $"{bytes} B";
+	}
+
+	private static string FormatSigned(double bytes)
+	{
+		return bytes >= 0 ? $"+{FormatBytes((long)Math.Round(bytes))}" : $"-{FormatBytes((long)Math.Round(-bytes))}";
+	}
+
 	private readonly record struct Sample(double NanosecondsPerCall, double BytesPerCall);
+	private readonly record struct CreationSample(double Milliseconds, long Bytes);
+	private readonly record struct CreationSummary(double MedianMs, double P95Ms, double MedianBytes);
+	private readonly record struct CompiledBenchmark(Assembly Assembly, int GeneratedFiles, long GeneratedSourceBytes, long AssemblyBytes, double CompileMs);
 }

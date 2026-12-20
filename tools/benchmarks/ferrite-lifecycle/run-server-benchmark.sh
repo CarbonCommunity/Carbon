@@ -342,10 +342,12 @@ done
 sample_memory
 stop_server
 
+core_text="$(read_appended "$core_log" "$core_log_offset")"
+
 fallback_warnings="$(
 	{
 		cat "$stdout_path" "$stderr_path" 2>/dev/null || true
-		read_appended "$core_log" "$core_log_offset"
+		printf '%s\n' "$core_text"
 	} | grep -E 'FER3002|has no generated lifecycle table' \
 		| sed -E 's/\x1b\[[0-9;]*m//g; s/^\[[^]]*\][[:space:]]*\[[A-Z]+\][[:space:]]*//' \
 		| sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
@@ -353,6 +355,29 @@ fallback_warnings="$(
 		| wc -l || true
 )"
 fallback_warnings="${fallback_warnings//[^0-9]/}"
+
+batch_line="$(printf '%s\n' "$core_text" | grep -aE 'Batch completed! OSI on [0-9]+ plugins' | tail -n 1 || true)"
+if [[ -z "$batch_line" ]]; then
+	batch_line="$(grep -aE 'Batch completed! OSI on [0-9]+ plugins' "$stdout_path" 2>/dev/null | tail -n 1 || true)"
+fi
+
+plugin_count=""
+plugins_ready_ms=""
+if [[ -n "$batch_line" ]]; then
+	plugin_count="$(printf '%s\n' "$batch_line" | grep -oE 'OSI on [0-9]+ plugins' | grep -oE '[0-9]+' | tail -n 1 || true)"
+	if [[ "$batch_line" =~ \[([0-9]{4})\.([0-9]{2})\.([0-9]{2})\ ([0-9]{2}:[0-9]{2}:[0-9]{2})\] ]]; then
+		batch_timestamp="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}"
+		batch_ms="$(date -d "$batch_timestamp" +%s%3N 2>/dev/null || true)"
+		if [[ -n "$batch_ms" ]]; then
+			plugins_ready_ms=$((batch_ms - start_ms))
+		fi
+	elif [[ "$batch_line" =~ \[([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)\] ]]; then
+		batch_ms="$(date -d "${BASH_REMATCH[1]}" +%s%3N 2>/dev/null || true)"
+		if [[ -n "$batch_ms" ]]; then
+			plugins_ready_ms=$((batch_ms - start_ms))
+		fi
+	fi
+fi
 
 if [[ -z "$startup_ms" ]]; then
 	startup_display=""
@@ -364,6 +389,8 @@ printf 'Timestamp        : %s\n' "$timestamp"
 printf 'Mode             : %s\n' "$mode"
 printf 'Server           : %s\n' "$server_directory"
 printf 'StartupMs        : %s\n' "$startup_display"
+printf 'PluginsReadyMs   : %s\n' "$plugins_ready_ms"
+printf 'PluginCount      : %s\n' "$plugin_count"
 printf 'ExitedEarly      : %s\n' "$exited_early"
 printf 'Timeout          : %s\n' "$timed_out"
 printf 'PeakWorkingSetMB : %s\n' "$peak_working_set_mb"
@@ -378,13 +405,15 @@ csv_escape() {
 
 if [[ -n "$csv_path" ]]; then
 	if [[ ! -f "$csv_path" ]]; then
-		printf 'Timestamp,Mode,Server,StartupMs,ExitedEarly,Timeout,PeakWorkingSetMB,FallbackWarnings,OutputDirectory\n' >>"$csv_path"
+		printf 'Timestamp,Mode,Server,StartupMs,PluginsReadyMs,PluginCount,ExitedEarly,Timeout,PeakWorkingSetMB,FallbackWarnings,OutputDirectory\n' >>"$csv_path"
 	fi
-	printf '%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+	printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
 		"$(csv_escape "$timestamp")" \
 		"$(csv_escape "$mode")" \
 		"$(csv_escape "$server_directory")" \
 		"$(csv_escape "$startup_display")" \
+		"$(csv_escape "$plugins_ready_ms")" \
+		"$(csv_escape "$plugin_count")" \
 		"$(csv_escape "$exited_early")" \
 		"$(csv_escape "$timed_out")" \
 		"$(csv_escape "$peak_working_set_mb")" \
