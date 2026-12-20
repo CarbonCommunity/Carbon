@@ -1,0 +1,371 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Carbon.FerriteLifecycle;
+
+public sealed partial class FerriteLifecycleGenerator
+{
+	private static readonly Dictionary<string, ScriptMessages> NoArgumentLifecycle = new(StringComparer.Ordinal)
+	{
+		["Awake"] = ScriptMessages.Awake,
+		["OnEnable"] = ScriptMessages.OnEnable,
+		["OnDisable"] = ScriptMessages.OnDisable,
+		["OnDestroy"] = ScriptMessages.OnDestroy,
+		["OnApplicationQuit"] = ScriptMessages.OnApplicationQuit,
+		["OnBeforeTransformParentChanged"] = ScriptMessages.OnBeforeTransformParentChanged,
+		["OnTransformParentChanged"] = ScriptMessages.OnTransformParentChanged,
+		["OnTransformChildrenChanged"] = ScriptMessages.OnTransformChildrenChanged
+	};
+
+	private static readonly Dictionary<string, (ScriptMessages Message, string ParameterType)> ObjectArgumentLifecycle = new(StringComparer.Ordinal)
+	{
+		["OnCollisionEnter"] = (ScriptMessages.OnCollisionEnter, "Ferrite.Collision"),
+		["OnCollisionStay"] = (ScriptMessages.OnCollisionStay, "Ferrite.Collision"),
+		["OnCollisionExit"] = (ScriptMessages.OnCollisionExit, "Ferrite.Collision"),
+		["OnTriggerEnter"] = (ScriptMessages.OnTriggerEnter, "Ferrite.Collider"),
+		["OnTriggerStay"] = (ScriptMessages.OnTriggerStay, "Ferrite.Collider"),
+		["OnTriggerExit"] = (ScriptMessages.OnTriggerExit, "Ferrite.Collider"),
+		["OnJointBreak"] = (ScriptMessages.OnJointBreak, "System.Single")
+	};
+
+	private static void CollectTypes(INamespaceOrTypeSymbol symbol, List<INamedTypeSymbol> output)
+	{
+		foreach (var member in symbol.GetMembers())
+		{
+			if (member is INamespaceSymbol ns)
+			{
+				CollectTypes(ns, output);
+			}
+			else if (member is INamedTypeSymbol type)
+			{
+				output.Add(type);
+				CollectTypes(type, output);
+			}
+		}
+	}
+
+	private static bool IsObsoleteError(INamedTypeSymbol type)
+	{
+		for (var current = type; current != null; current = current.ContainingType)
+		{
+			foreach (var attribute in current.GetAttributes())
+			{
+				if (attribute.AttributeClass?.ToDisplayString() != "System.ObsoleteAttribute")
+				{
+					continue;
+				}
+
+				if (attribute.ConstructorArguments.Length == 2
+				    && attribute.ConstructorArguments[1].Value is bool isError
+				    && isError)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	private static int GetExecutionOrder(INamedTypeSymbol type, INamedTypeSymbol? attributeType)
+	{
+		if (attributeType == null)
+		{
+			return 0;
+		}
+
+		for (var current = type; current != null; current = current.BaseType)
+		{
+			foreach (var attribute in current.GetAttributes())
+			{
+				if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType)
+				    && attribute.ConstructorArguments.Length == 1
+				    && attribute.ConstructorArguments[0].Value is int order)
+				{
+					return order;
+				}
+			}
+		}
+
+		return 0;
+	}
+
+	private static bool HasDisallowMultiple(INamedTypeSymbol type, INamedTypeSymbol? attributeType)
+	{
+		return attributeType != null
+			&& type.GetAttributes().Any(x => SymbolEqualityComparer.Default.Equals(x.AttributeClass, attributeType));
+	}
+
+	private static List<ITypeSymbol> GetRequiredComponents(INamedTypeSymbol type, INamedTypeSymbol? attributeType)
+	{
+		var required = new List<ITypeSymbol>();
+		if (attributeType == null)
+		{
+			return required;
+		}
+
+		for (var current = type; current != null; current = current.BaseType)
+		{
+			foreach (var attribute in current.GetAttributes())
+			{
+				if (!SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType))
+				{
+					continue;
+				}
+
+				foreach (var argument in attribute.ConstructorArguments)
+				{
+					if (argument.Kind == TypedConstantKind.Type && argument.Value is ITypeSymbol component)
+					{
+						required.Add(component);
+					}
+				}
+			}
+		}
+
+		return required;
+	}
+
+	private static bool HasUnsupportedRequiredComponents(INamedTypeSymbol type, INamedTypeSymbol? attributeType, Compilation compilation)
+	{
+		return GetRequiredComponents(type, attributeType).Any(x => !IsAccessible(x, compilation));
+	}
+
+	private static bool IsFileLocal(INamedTypeSymbol type)
+	{
+		for (var current = type; current != null; current = current.ContainingType)
+		{
+			if (current.IsFileLocal)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool IsAccessible(ITypeSymbol type, Compilation compilation)
+	{
+		switch (type)
+		{
+			case ITypeParameterSymbol _:
+				return false;
+			case IArrayTypeSymbol array:
+				return IsAccessible(array.ElementType, compilation);
+			case IPointerTypeSymbol _:
+			case IFunctionPointerTypeSymbol _:
+				return false;
+			case INamedTypeSymbol named:
+				if (named.TypeKind == TypeKind.Error || named.IsRefLikeType)
+				{
+					return false;
+				}
+
+				if (!compilation.IsSymbolAccessibleWithin(named, compilation.Assembly))
+				{
+					return false;
+				}
+
+				return named.TypeArguments.All(x => IsAccessible(x, compilation));
+			default:
+				return true;
+		}
+	}
+
+	private static bool DerivesFrom(ITypeSymbol type, INamedTypeSymbol baseType)
+	{
+		for (var current = type.BaseType; current != null; current = current.BaseType)
+		{
+			if (SymbolEqualityComparer.Default.Equals(current, baseType))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static List<ITypeParameterSymbol> GetAllTypeParameters(INamedTypeSymbol type)
+	{
+		var parameters = new List<ITypeParameterSymbol>();
+		for (var current = type; current != null; current = current.ContainingType)
+		{
+			if (current.IsGenericType)
+			{
+				parameters.InsertRange(0, current.TypeParameters);
+			}
+		}
+
+		return parameters;
+	}
+
+	private static List<ITypeSymbol> GetAllTypeArguments(INamedTypeSymbol type)
+	{
+		var arguments = new List<ITypeSymbol>();
+		for (var current = type; current != null; current = current.ContainingType)
+		{
+			if (current.IsGenericType)
+			{
+				arguments.InsertRange(0, current.TypeArguments);
+			}
+		}
+
+		return arguments;
+	}
+
+	private static string TypeName(ITypeSymbol type)
+	{
+		return TypeName(type, null);
+	}
+
+	private static string TypeName(ITypeSymbol type, Dictionary<ITypeParameterSymbol, string>? renames)
+	{
+		if (type is IDynamicTypeSymbol)
+		{
+			return "object";
+		}
+
+		if (renames != null && renames.Count > 0)
+		{
+			if (type is ITypeParameterSymbol typeParameter && renames.TryGetValue(typeParameter, out var mapped))
+			{
+				return mapped;
+			}
+
+			if (type is IArrayTypeSymbol array)
+			{
+				return TypeName(array.ElementType, renames) + "[" + new string(',', array.Rank - 1) + "]";
+			}
+
+			if (type is INamedTypeSymbol named)
+			{
+				return NamedTypeName(named, renames);
+			}
+		}
+
+		return type.ToDisplayString(FullyQualified);
+	}
+
+	private static string PatternTypeName(ITypeSymbol type)
+	{
+		if (type is INamedTypeSymbol named
+		    && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+		    && named.TypeArguments.Length == 1)
+		{
+			return PatternTypeName(named.TypeArguments[0]);
+		}
+
+		return TypeName(type);
+	}
+
+	private static string NamedTypeName(INamedTypeSymbol named, Dictionary<ITypeParameterSymbol, string>? renames)
+	{
+		if (named.TypeKind == TypeKind.Error || (named.SpecialType != SpecialType.None && named.TypeArguments.Length == 0))
+		{
+			return named.ToDisplayString(FullyQualified);
+		}
+
+		var chain = new List<INamedTypeSymbol>();
+		for (var current = named; current != null; current = current.ContainingType)
+		{
+			chain.Add(current);
+		}
+
+		chain.Reverse();
+		var builder = new StringBuilder("global::");
+		var outer = chain[0];
+		if (outer.ContainingNamespace != null && !outer.ContainingNamespace.IsGlobalNamespace)
+		{
+			builder.Append(outer.ContainingNamespace.ToDisplayString()).Append('.');
+		}
+
+		for (var i = 0; i < chain.Count; i++)
+		{
+			if (i > 0)
+			{
+				builder.Append('.');
+			}
+
+			var part = chain[i];
+			builder.Append(EscapeIdentifier(part.Name));
+			if (part.TypeArguments.Length > 0)
+			{
+				builder.Append('<').Append(string.Join(", ", part.TypeArguments.Select(x => TypeName(x, renames)))).Append('>');
+			}
+		}
+
+		return builder.ToString();
+	}
+
+	private static void AppendConstraints(StringBuilder source, ITypeParameterSymbol parameter, Dictionary<ITypeParameterSymbol, string>? renames)
+	{
+		var constraints = new List<string>();
+		if (parameter.HasUnmanagedTypeConstraint)
+		{
+			constraints.Add("unmanaged");
+		}
+		else if (parameter.HasValueTypeConstraint)
+		{
+			constraints.Add("struct");
+		}
+		else if (parameter.HasReferenceTypeConstraint)
+		{
+			constraints.Add("class");
+		}
+
+		if (parameter.HasNotNullConstraint && !parameter.HasValueTypeConstraint && !parameter.HasUnmanagedTypeConstraint)
+		{
+			constraints.Add("notnull");
+		}
+
+		foreach (var type in parameter.ConstraintTypes)
+		{
+			constraints.Add(TypeName(type, renames));
+		}
+
+		if (parameter.HasConstructorConstraint && !parameter.HasValueTypeConstraint && !parameter.HasUnmanagedTypeConstraint)
+		{
+			constraints.Add("new()");
+		}
+
+		if (constraints.Count > 0)
+		{
+			var name = renames != null && renames.TryGetValue(parameter, out var mapped) ? mapped : parameter.Name;
+			source.Append("\t\t\twhere ").Append(name).Append(" : ").AppendLine(string.Join(", ", constraints));
+		}
+	}
+
+	private static string SafeName(INamedTypeSymbol type, HashSet<string> used)
+	{
+		var name = new StringBuilder("S_");
+		foreach (var character in type.ToDisplayString(FullyQualified))
+		{
+			name.Append(char.IsLetterOrDigit(character) ? character : '_');
+		}
+
+		var value = name.ToString();
+		var suffix = 1;
+		while (!used.Add(value))
+		{
+			value = name + "_" + suffix++;
+		}
+
+		return value;
+	}
+
+	private static string Escape(string value)
+	{
+		return value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+	}
+
+	private static string EscapeIdentifier(string value)
+	{
+		return SyntaxFacts.GetKeywordKind(value) == SyntaxKind.None ? value : "@" + value;
+	}
+}

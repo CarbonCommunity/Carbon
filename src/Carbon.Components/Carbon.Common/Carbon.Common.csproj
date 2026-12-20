@@ -47,7 +47,7 @@
 
 	<ItemGroup Condition="'$(CarbonFerrite)' == 'true'">
 		<ProjectReference Include="..\..\Carbon.Tools\Carbon.FerriteLifecycle.Generator\Carbon.FerriteLifecycle.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
-		<Compile Include="..\..\Carbon.Tools\Carbon.FerriteLifecycle.Generator\FerriteLifecycleGenerator.cs" Link="Carbon\Scripting\FerriteLifecycleGenerator.cs" />
+		<Compile Include="..\..\Carbon.Tools\Carbon.FerriteLifecycle.Generator\FerriteLifecycleGenerator*.cs" Link="Carbon\Scripting\%(Filename)%(Extension)" />
 	</ItemGroup>
 
 	<Target Name="CustomRelease" AfterTargets="Build" DependsOnTargets="PrepareRelease">

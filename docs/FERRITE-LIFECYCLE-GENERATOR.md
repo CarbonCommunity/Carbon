@@ -1,0 +1,134 @@
+# Ferrite Lifecycle Generator
+
+`Carbon.FerriteLifecycle.Generator` emits `Ferrite.Generated.Lifecycle.ScriptTables`, a
+`Ferrite.Lifecycle.ScriptTableProvider` that returns precomputed `ScriptType` tables for
+MonoBehaviour plugins. For supported types, lifecycle metadata and dispatch tables are generated
+at compile time, eliminating runtime reflection for table construction and callback discovery.
+Types that cannot be represented safely retain Ferrite's reflection fallback.
+
+The generator is an incremental source generator and is also compiled into Carbon.Common for
+plugin compilation. Generated source is written to `FerriteLifecycleTables.g.cs`.
+
+## Compatibility guarantees
+
+1. Generated dispatch must preserve Ferrite's reflection semantics for the supported surface.
+2. Unsupported types must retain the original reflection behavior for the entire type.
+3. Generator failures must not prevent plugin compilation or silently produce incomplete tables.
+
+## Supported callbacks
+
+No-argument callbacks:
+
+- `Awake`, `OnEnable`, `OnDisable`, `OnDestroy`, `OnApplicationQuit`
+- `OnBeforeTransformParentChanged`, `OnTransformParentChanged`, `OnTransformChildrenChanged`
+- `Start` returning `void` or `System.Collections.IEnumerator`
+- `FixedUpdate`, `Update`, `LateUpdate`
+
+Argument callbacks:
+
+- `OnCollisionEnter`, `OnCollisionStay`, `OnCollisionExit` with `Ferrite.Collision`
+- `OnTriggerEnter`, `OnTriggerStay`, `OnTriggerExit` with `Ferrite.Collider`
+- `OnJointBreak` with `float`
+
+Flag-only callbacks:
+
+- `OnApplicationFocus`, `OnBecameVisible`, `OnBecameInvisible`, `OnAnimatorMove`
+
+## Dispatch rules
+
+Dispatch walks the type hierarchy from the most-derived class toward `MonoBehaviour`, stopping
+before `MonoBehaviour` itself. Within each type, declared ordinary instance methods are
+considered in declaration/metadata order. Static, generic and compiler-generated/special methods
+are ignored. Non-public methods are included; generated accessors use `UnsafeAccessor`, and
+private methods on base levels are not treated as `SendMessage` candidates.
+
+### `Send`
+
+- The selected method is the first declaration with the requested name that has zero or one
+  parameter. Declarations with more parameters are skipped during selection.
+- A zero-parameter method is invoked when usable.
+- A one-parameter method is invoked only when `value` is non-null and matches the parameter by
+  runtime type or assignability (`is` pattern semantics). `Nullable<T>` matches its underlying
+  `T` pattern; a null value does not match.
+- `Send` does not perform numeric widening and does not expand `params` element values.
+- If a matching name is found, the generated handler returns `true`; `called` is set only when
+  the selected method is actually invoked.
+
+### `SendMessage`
+
+- The first declaration at the most-derived type containing the name decides the call shape.
+  That first declaration wins even when it has a different list of overloads.
+- A zero-parameter first declaration invokes that method and returns immediately.
+- A first declaration with more than one parameter reports `MessageArgumentCount` and does not
+  dispatch to other overloads.
+- A one-parameter first declaration with `ref`/`out`/`in` reports `MessageByRef`. A null value
+  for a one-parameter first declaration reports `MessageArgumentCount`.
+- Candidate overloads are collected from the first declaration's type and its bases: same name,
+  exactly one non-by-reference parameter, excluding private methods from base levels. Duplicate
+  candidate signatures are collapsed by rendered parameter type, keeping the first occurrence.
+- Candidate order is deterministic. More specific parameter types come first using
+  assignability, interfaces, variance and numeric widening. Ties retain the original
+  most-derived-then-declaration order, which makes ambiguous interface overloads resolve to the
+  first declaration encountered.
+- For a one-parameter first declaration, Ferrite's special `int`/`float`/`double` conversion
+  cases are attempted before the general candidate list. Candidates then try exact/assignable
+  pattern matching first (with `Nullable<T>` matching its underlying type), followed by allowed
+  numeric widening. `params` element expansion is attempted after all non-`params` candidates.
+- If no candidate matches, `MessageNotFound` is reported. Coroutine-returning callbacks are
+  started through `StartCoroutine` when dispatched through `SendMessage`.
+
+## ScriptType attributes
+
+- `DefaultExecutionOrder`: inherited. The most-derived matching attribute wins; its constructor
+  value is emitted as the base execution order.
+- `DisallowMultipleComponent`: not inherited. Only an attribute on the type itself applies.
+- `RequireComponent`: inherited. Attributes are collected from the most-derived type toward the
+  base, in attribute order within each type. All constructor arguments are flattened in order,
+  duplicates are preserved, and one to three required types per attribute are supported.
+
+If an attribute references an inaccessible type, the whole table is skipped so Ferrite can use
+its reflection fallback instead of silently changing behavior.
+
+## Fallback policy
+
+A table is emitted only when the complete type can be represented safely. A skipped type is
+never partially registered: no table is emitted for it and no provider entry is added, so Ferrite
+must use the original reflection path for the entire type. Skipped types are reported as
+`FER3002`; unexpected generation failures are reported as `FER3001`. Both are warnings and do not
+fail plugin compilation. A failure while generating one type skips that type and does not stop
+generation for other types.
+
+Types are skipped when they are:
+
+- open generic MonoBehaviour types, including non-generic nested types inside generic containing
+  types; non-generic types derived from closed generic base types are supported when their
+  signatures can be represented safely;
+- file-local;
+- obsolete as error;
+- inaccessible to generated code;
+- contain a dispatch signature that cannot be emitted safely; or
+- reference an inaccessible `RequireComponent` type.
+
+Private nested parameter types and other inaccessible signatures therefore fall back for the
+whole type rather than producing a partial table.
+
+Generated code is ordered deterministically: types are sorted by fully qualified name and
+diagnostics follow that order. Tables use a dictionary lookup in `Create(Type)` so runtime lookup
+does not scan the table list.
+
+## Generated code versioning
+
+Generated types and the provider carry
+`[GeneratedCode("Carbon.FerriteLifecycle.Generator", "1.1.0")]`. Bump the generator version when
+the generated schema or dispatch contract changes.
+
+## Tests
+
+```
+dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f net10.0
+dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f net11.0 -p:FerriteNet11=true
+```
+
+Set `FERRITE_REFS_DIR` to Ferrite's managed `bin` directory to run the real-reference compile
+test. The CI workflow also builds Carbon for Ferrite and checks that the deployed
+`Carbon.Common.dll` contains the generated provider marker.

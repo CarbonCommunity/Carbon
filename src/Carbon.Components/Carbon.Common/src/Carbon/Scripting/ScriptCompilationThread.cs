@@ -735,7 +735,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 #if FERRITE
 			var lifecycleDriver = CSharpGeneratorDriver.Create(
-				new global::Microsoft.CodeAnalysis.ISourceGenerator[] { new global::Carbon.FerriteLifecycle.FerriteLifecycleGenerator() },
+				new[] { new global::Carbon.FerriteLifecycle.FerriteLifecycleGenerator().AsSourceGenerator() },
 				parseOptions: parseOptions);
 			lifecycleDriver.RunGeneratorsAndUpdateCompilation(compilation, out var lifecycleCompilation, out var lifecycleDiagnostics, cancellationToken: CancellationToken);
 			foreach (var diagnostic in lifecycleDiagnostics)

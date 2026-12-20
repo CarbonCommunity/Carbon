@@ -920,7 +920,7 @@ public sealed partial class GeneratorTests
 		var inputErrors = compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
 		Assert.True(inputErrors.Count == 0, string.Join(Environment.NewLine, inputErrors));
 
-		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 
 		Assert.Empty(generatorDiagnostics.Where(x => x.Severity == DiagnosticSeverity.Error));

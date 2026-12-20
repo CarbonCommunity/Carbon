@@ -5,8 +5,7 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<IsRoslynAnalyzer>true</IsRoslynAnalyzer>
-		<EnforceExtendedAnalyzerRules>false</EnforceExtendedAnalyzerRules>
-		<NoWarn>$(NoWarn);RS1042;RS1035;CS8600</NoWarn>
+		<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
 	</PropertyGroup>
 
 	<ItemGroup>

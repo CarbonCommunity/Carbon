@@ -645,7 +645,7 @@ public sealed partial class GeneratorTests
 				allowUnsafe: true,
 				nullableContextOptions: NullableContextOptions.Enable));
 
-		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 
 		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
@@ -671,7 +671,7 @@ public sealed partial class GeneratorTests
 			new[] { CSharpSyntaxTree.ParseText("public class Plain { public void Update() { } }", parseOptions, "Test.cs") },
 			References,
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
 		driver.RunGeneratorsAndUpdateCompilation(withoutFerrite, out var withoutFerriteOutput, out var withoutFerriteDiagnostics);
 		Assert.Empty(withoutFerriteDiagnostics);
 		Assert.Single(withoutFerriteOutput.SyntaxTrees);
@@ -877,6 +877,23 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
+	public void GeneratedSourceUsesVersionedCodeAttribute()
+	{
+		var source = """
+			using Ferrite;
+
+			namespace Tests
+			{
+				public class Versioned : MonoBehaviour { public void Update() { } }
+			}
+			""";
+
+		var (_, generatedSource, _) = Build(source);
+		const string attribute = "[global::System.CodeDom.Compiler.GeneratedCode(\"Carbon.FerriteLifecycle.Generator\", \"1.1.0\")]";
+		Assert.Equal(2, generatedSource.Split(new[] { attribute }, StringSplitOptions.None).Length - 1);
+	}
+
+	[Fact]
 	public void GeneratedSourceAndDiagnosticsAreDeterministic()
 	{
 		var source = """
@@ -1046,7 +1063,7 @@ public sealed partial class GeneratorTests
 		var inputErrors = compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
 		Assert.True(inputErrors.Count == 0, string.Join(Environment.NewLine, inputErrors));
 
-		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
 
@@ -1117,7 +1134,7 @@ public sealed partial class GeneratorTests
 		var inputErrors = compilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
 		Assert.True(inputErrors.Count == 0, string.Join(Environment.NewLine, inputErrors));
 
-		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
 
@@ -1143,7 +1160,7 @@ public sealed partial class GeneratorTests
 			References,
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
 
-		var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[] { new FerriteLifecycleGenerator() });
+		var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
 		using var cancellation = new System.Threading.CancellationTokenSource();
 		cancellation.Cancel();
 
