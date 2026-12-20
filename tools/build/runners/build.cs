@@ -91,6 +91,10 @@ else
 }
 
 Files.Copy(Path(Home, "tools", "helpers", "Carbon.targets"), Path(Home, "release", ".tmp", output, "Carbon.targets"));
+// Rider only watches imports that exist when the project opens.
+var extensionReferences = Path(Home, "release", ".tmp", output, "carbon", "developer", "extension_references");
+Directories.Create(extensionReferences);
+System.IO.File.WriteAllText(Path(extensionReferences, "References.props"), "<Project />");
 Files.Copy(Path(Home, "src", "Carbon.Tools", "Carbon.CompilerPolyfills.Generator", "bin", target, "netstandard2.0", "Carbon.CompilerPolyfills.Generator.dll"), Path(Home, "release", ".tmp", output, "carbon", "managed", "Carbon.CompilerPolyfills.Generator.dll"));
 Files.Delete(Path(Home, "release", ".tmp", output, "carbon", "managed", "Carbon.Polyfills.dll"));
 Files.Delete(Path(Home, "release", ".tmp", output, "carbon", "managed", "Carbon.Polyfills.xml"));

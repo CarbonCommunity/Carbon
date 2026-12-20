@@ -1,4 +1,6 @@
-﻿using Carbon.Base;
+﻿using AsmResolver.DotNet.Serialized;
+using AsmResolver.PE.DotNet.Metadata.Tables;
+using Carbon.Base;
 using Carbon.Compat.Converters;
 using Carbon.Compat.Legacy.EventCompat;
 using Carbon.Compat.Lib;
@@ -17,6 +19,15 @@ namespace Carbon.Compat.Patches.Oxide;
 
 public class OxideTypeRef : BaseOxidePatch
 {
+#if FERRITE
+    private static readonly AssemblyReference SystemRuntime = new("System.Runtime", new Version(0, 0, 0, 0));
+    private static readonly AssemblyReference SystemInterop = new("System.Runtime.InteropServices", new Version(0, 0, 0, 0));
+    private static readonly AssemblyReference NetStandard = new("netstandard", new Version(0, 0, 0, 0));
+    private static readonly Assembly RuntimeFacade = Assembly.Load(SystemRuntime.Name.Value);
+    private static readonly Assembly InteropFacade = Assembly.Load(SystemInterop.Name.Value);
+    private static readonly Assembly StandardFacade = Assembly.Load(NetStandard.Name.Value);
+#endif
+
     public static List<string> PluginToBaseHookable = new()
 	{
         "System.Void Oxide.Core.Libraries.Permission::RegisterPermission(System.String, Oxide.Core.Plugins.Plugin)",
@@ -88,66 +99,109 @@ public class OxideTypeRef : BaseOxidePatch
             ProcessTypeRef(typeReference, importer);
         }
 
-        ProcessAttrList(assembly.CustomAttributes);
-
-        foreach (TypeDefinition type in assembly.GetAllTypes())
+        if (assembly is not SerializedModuleDefinition module)
         {
-            ProcessAttrList(type.CustomAttributes);
-
-            foreach (FieldDefinition field in type.Fields)
-            {
-                ProcessAttrList(field.CustomAttributes);
-            }
-
-            foreach (MethodDefinition method in type.Methods)
-            {
-                ProcessAttrList(method.CustomAttributes);
-            }
-
-            foreach (PropertyDefinition property in type.Properties)
-            {
-                ProcessAttrList(property.CustomAttributes);
-            }
+            return;
         }
 
-        void ProcessAttrList(IList<CustomAttribute> list)
+        int count = module.ReaderContext.TablesStream.GetTable<CustomAttributeRow>(TableIndex.CustomAttribute).Count;
+        for (uint rid = 1; rid <= count; rid++)
         {
-            for (int x = 0; x < list.Count; x++)
+            try
             {
-                CustomAttribute attr = list[x];
+                var attr = module.LookupMember<CustomAttribute>(new MetadataToken(TableIndex.CustomAttribute, rid));
+                var signature = Helpers.ReadSignature(assembly, attr);
+                bool changed = false;
+                for (int i = 0; i < signature?.FixedArguments.Count; i++)
+                {
+                    changed |= ProcessArgument(signature.FixedArguments[i]);
+                }
+                for (int i = 0; i < signature?.NamedArguments.Count; i++)
+                {
+                    var arg = signature.NamedArguments[i];
+                    changed |= ProcessSignature(arg.ArgumentType);
+                    changed |= ProcessArgument(arg.Argument);
+                }
 
-				try
-				{
-					CustomAttributeSignature signature = Helpers.ReadSignature(assembly, attr);
-					bool changed = false;
+                if (changed)
+                {
+                    attr.Signature = new CustomAttributeSignature(signature.FixedArguments, signature.NamedArguments);
+                }
+            }
+            catch { }
+        }
 
-					for (int y = 0; y < signature?.FixedArguments.Count; y++)
-					{
-						CustomAttributeArgument arg = signature.FixedArguments[y];
-						if (arg.Element is TypeDefOrRefSignature sig)
-						{
-							changed |= ProcessTypeRef(sig.Type as TypeReference, importer);
-						}
-					}
+        bool ProcessArgument(CustomAttributeArgument arg)
+        {
+            bool changed = false;
+            for (int i = 0; i < arg.Elements.Count; i++)
+            {
+                var value = arg.Elements[i];
+                if (value is BoxedArgument boxed)
+                {
+                    changed |= ProcessSignature(boxed.Type);
+                    value = boxed.Value;
+                }
+                if (value is TypeSignature signature)
+                {
+                    changed |= ProcessSignature(signature);
+                }
+            }
+            return changed;
+        }
 
-					if (changed)
-					{
-						attr.Signature = new CustomAttributeSignature(signature.FixedArguments, signature.NamedArguments);
-					}
-				}
-				catch { }
-			}
+        bool ProcessSignature(TypeSignature signature)
+        {
+            while (signature is TypeSpecificationSignature spec)
+            {
+                signature = spec.BaseType;
+            }
+
+            bool changed = ProcessTypeRef(signature.GetUnderlyingTypeDefOrRef() as TypeReference, importer);
+            if (signature is GenericInstanceTypeSignature generic)
+            {
+                for (int i = 0; i < generic.TypeArguments.Count; i++)
+                {
+                    changed |= ProcessSignature(generic.TypeArguments[i]);
+                }
+            }
+            return changed;
         }
     }
 
     public static bool ProcessTypeRef(TypeReference type, ReferenceImporter importer)
     {
-	    if (type == null)
+	    if (type?.Scope is not AssemblyReference aref)
 	    {
 		    return false;
 	    }
 
-        if (type.Scope is not AssemblyReference aref || !OxideHelpers.IsOxideASM(aref))
+#if FERRITE
+        // The exported extension must also bind against the SDK, which does not reference System.Private.CoreLib.
+        if (aref.Name == "Oxide.Common" && type.Namespace?.Value.StartsWith("System.", StringComparison.Ordinal) == true)
+        {
+            var name = type.FullName;
+            if (RuntimeFacade.GetType(name)?.IsPublic == true)
+            {
+                type.Scope = SystemRuntime.ImportWith(importer);
+                return true;
+            }
+            if (InteropFacade.GetType(name)?.IsPublic == true)
+            {
+                type.Scope = SystemInterop.ImportWith(importer);
+                return true;
+            }
+        }
+
+        // The SDK forwards fewer legacy types than the runtime does.
+        if (aref.Name?.Value is "mscorlib" or "System" or "System.Core" && StandardFacade.GetType(type.FullName)?.IsPublic == true)
+        {
+            type.Scope = NetStandard.ImportWith(importer);
+            return true;
+        }
+#endif
+
+        if (!OxideHelpers.IsOxideASM(aref))
         {
 	        return false;
         }

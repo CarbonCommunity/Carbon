@@ -9,18 +9,49 @@
         <RustServerManagedPath Condition="'$(RustFerrite)' == 'true'">$(RustServerRootPath)bin</RustServerManagedPath>
         <CarbonManagedPath>$(RustServerRootPath)carbon/managed</CarbonManagedPath>
         <CarbonManagedLibPath>$(CarbonManagedPath)/lib</CarbonManagedLibPath>
+        <LangVersion Condition="'$(LangVersion)' == ''">preview</LangVersion>
     </PropertyGroup>
+    <PropertyGroup Condition="'$(RustFerrite)' == 'true'">
+        <DefineConstants>$(DefineConstants);FERRITE</DefineConstants>
+        <CarbonWindows Condition="Exists('$(RustServerRootPath)RustDedicated.exe') Or Exists('$(RustServerManagedPath)/win-x64')">true</CarbonWindows>
+        <CarbonWindows Condition="'$(CarbonWindows)' == '' And !Exists('$(RustServerRootPath)RustDedicated') And !Exists('$(RustServerManagedPath)/linux-x64') And '$(OS)' == 'Windows_NT'">true</CarbonWindows>
+        <CarbonExcludedManagedFiles>$(RustServerManagedPath)/ferrite-*.dll;$(RustServerManagedPath)/Ferrite.Mods.Analyzers.dll;$(RustServerManagedPath)/Ferrite.Mods.CodeFixes.dll;$(RustServerManagedPath)/*.Tests.dll</CarbonExcludedManagedFiles>
+        <CarbonExcludedManagedFiles Condition="'$(CarbonWindows)' == 'true'">$(CarbonExcludedManagedFiles);$(RustServerManagedPath)/Facepunch.Steamworks.Posix.dll</CarbonExcludedManagedFiles>
+        <CarbonExcludedManagedFiles Condition="'$(CarbonWindows)' != 'true'">$(CarbonExcludedManagedFiles);$(RustServerManagedPath)/Facepunch.Steamworks.Win64.dll</CarbonExcludedManagedFiles>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(RustFerrite)' == 'true'">
+        <Using Include="Ferrite" />
+    </ItemGroup>
     <PropertyGroup Condition="'$(RustFerrite)' != 'true'">
         <NoStandardLibraries>true</NoStandardLibraries>
         <NoStdLib>true</NoStdLib>
         <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
         <NoCompilerStandardLib>true</NoCompilerStandardLib>
     </PropertyGroup>
+    <Target Name="CarbonUnityReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'$(RustFerrite)' != 'true' And Exists('$(RustServerManagedPath)/mscorlib.dll')">
+        <ItemGroup>
+            <Reference Remove="mscorlib" />
+        </ItemGroup>
+    </Target>
     <ItemGroup Condition="Exists('$(CarbonManagedPath)/Carbon.CompilerPolyfills.Generator.dll')">
         <Analyzer Include="$(CarbonManagedPath)/Carbon.CompilerPolyfills.Generator.dll" />
     </ItemGroup>
+    <PropertyGroup>
+        <CarbonExtensionsPath Condition="'$(CarbonExtensionsPath)' == ''">$(RustServerRootPath)carbon/extensions</CarbonExtensionsPath>
+        <_CarbonExtensionReferences>$(RustServerRootPath)carbon/developer/extension_references</_CarbonExtensionReferences>
+    </PropertyGroup>
+    <Import Project="$(_CarbonExtensionReferences)/References.props" Condition="Exists('$(_CarbonExtensionReferences)/References.props')" />
     <ItemGroup>
-		<Reference Include="$(RustServerManagedPath)/*.dll">
+        <_CarbonExtension Include="$(_CarbonExtensionReferences)/*/*.dll.active">
+            <Installed Condition="Exists('$(CarbonExtensionsPath)/%(Filename)')">true</Installed>
+        </_CarbonExtension>
+        <Reference Include="@(_CarbonExtension->WithMetadataValue('Installed','true')->'%(RootDir)%(Directory)%(Filename)'->Exists())">
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+    <ItemGroup>
+        <Compile Remove="$(RustServerRootPath)carbon/plugins/debug/*.Internal.cs" />
+        <Reference Include="$(RustServerManagedPath)/*.dll" Exclude="$(CarbonExcludedManagedFiles)">
           <Private>false</Private>
         </Reference>
         <Reference Include="$(RustPatchedManagedPath)/*.dll">
@@ -50,10 +81,10 @@
         <Reference Include="$(CarbonManagedPath)/Carbon.dll">
             <Private>false</Private>
         </Reference>
-        <Reference Include="$(CarbonManagedLibPath)/protobuf-net*.dll">
+        <Reference Include="$(CarbonManagedLibPath)/protobuf-net*.dll;$(CarbonManagedLibPath)/MySql.Data.dll;$(CarbonManagedLibPath)/MySqlConnector.dll;$(CarbonManagedLibPath)/websocket-sharp.dll">
             <Private>false</Private>
         </Reference>
-        <Reference Include="$(CarbonManagedLibPath)/JetBrains.Annotations.dll" Condition="'$(RustFerrite)' == 'true'">
+        <Reference Include="$(CarbonManagedLibPath)/JetBrains.Annotations.dll;$(CarbonManagedLibPath)/System.Drawing.Common.dll;$(CarbonManagedLibPath)/System.Private.Windows.Core.dll;$(CarbonManagedLibPath)/System.Private.Windows.GdiPlus.dll" Condition="'$(RustFerrite)' == 'true'">
             <Private>false</Private>
         </Reference>
         <!-- Optional packages, e.g. Carbon.Oxide (left out of "Carbon Vanilla" installs) -->
