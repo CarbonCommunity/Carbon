@@ -1,4 +1,3 @@
-#if FERRITE
 namespace System.Runtime.CompilerServices2;
 
 // Oxide's marker must not activate the CLR's inline array layout.
@@ -8,4 +7,3 @@ public sealed class InlineArrayAttribute(int length) : Attribute
 {
     public int Length { get; } = length;
 }
-#endif
