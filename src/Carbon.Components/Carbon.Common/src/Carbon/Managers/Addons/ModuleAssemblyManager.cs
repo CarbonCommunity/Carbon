@@ -28,7 +28,8 @@ public class ModuleAssemblyManager : AddonManager
 		Defines.GetExtensionsFolder(),
 		Defines.GetManagedFolder(),
 		Defines.GetLibFolder(),
-		Defines.GetRustManagedFolder()
+		Defines.GetRustManagedFolder(),
+		Path.GetDirectoryName(typeof(object).Assembly.Location)
 	};
 
 	public static Dictionary<string, Assembly> ModuleAssemblyCache = new();
