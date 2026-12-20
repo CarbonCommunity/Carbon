@@ -170,6 +170,7 @@ public partial class Community
 			}
 		}
 
+		AssemblyEx?.Extensions?.SetDeveloperMode(Config.DeveloperMode);
 		if (Config.Analytics.Enabled)
 		{
 			Logger.Warn($"Carbon Analytics are ON. They're entirely anonymous and help us to further improve.");
@@ -188,6 +189,7 @@ public partial class Community
 		Config ??= new Config();
 
 		OsEx.File.Create(Defines.GetConfigFile(), JsonConvert.SerializeObject(Config, Formatting.Indented));
+		AssemblyEx?.Extensions?.SetDeveloperMode(Config.DeveloperMode);
 	}
 
 	/// <summary>

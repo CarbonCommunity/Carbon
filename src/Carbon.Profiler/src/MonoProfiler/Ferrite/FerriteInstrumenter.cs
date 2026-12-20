@@ -142,7 +142,13 @@ public static class FerriteInstrumenter
 		var il = body.GetILProcessor();
 		body.SimplifyMacros();
 
-		var isVoid = method.ReturnType.MetadataType == MetadataType.Void;
+		var returnType = method.ReturnType;
+		while (returnType is IModifierType modifier)
+		{
+			returnType = modifier.ElementType;
+		}
+
+		var isVoid = returnType.MetadataType == MetadataType.Void;
 		var completed = new VariableDefinition(boolean);
 		body.Variables.Add(completed);
 
