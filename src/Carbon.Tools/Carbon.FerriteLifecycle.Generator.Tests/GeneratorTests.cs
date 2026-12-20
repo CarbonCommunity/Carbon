@@ -10,12 +10,13 @@ using Xunit;
 
 namespace Carbon.FerriteLifecycle.Tests;
 
-public sealed class GeneratorTests
+public sealed partial class GeneratorTests
 {
 	private const string Stubs = """
 		using System;
 		using System.Collections;
 		using System.Collections.Generic;
+		using System.Reflection;
 
 		namespace Ferrite
 		{
@@ -122,6 +123,528 @@ public sealed class GeneratorTests
 				public static void MessageByRef(MonoBehaviour target, string name) => Diagnostics.Add("byref:" + name);
 			}
 
+			public sealed class ReflectionScriptType : ScriptType
+			{
+				private sealed class MessageTarget
+				{
+					private const BindingFlags Visible = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+					private MethodInfo Method;
+					private MethodInfo[] Candidates;
+
+					public static MessageTarget Find(Type type, string name)
+					{
+						Type type2 = type;
+						while ((object)type2 != null && type2 != typeof(MonoBehaviour))
+						{
+							MethodInfo methodInfo = null;
+							MethodInfo[] methods = type2.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+							foreach (MethodInfo methodInfo2 in methods)
+							{
+								if (methodInfo2.Name == name && !methodInfo2.IsSpecialName && !methodInfo2.IsGenericMethodDefinition)
+								{
+									methodInfo = methodInfo2;
+									break;
+								}
+							}
+							if ((object)methodInfo != null)
+							{
+								List<MethodInfo> list = new List<MethodInfo>();
+								methods = type2.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+								foreach (MethodInfo methodInfo3 in methods)
+								{
+									if (!(methodInfo3.Name != name) && !methodInfo3.IsSpecialName && !methodInfo3.IsGenericMethodDefinition && typeof(MonoBehaviour).IsAssignableFrom(methodInfo3.DeclaringType) && !(methodInfo3.DeclaringType == typeof(MonoBehaviour)))
+									{
+										ParameterInfo[] parameters = methodInfo3.GetParameters();
+										if (parameters.Length == 1 && !parameters[0].ParameterType.IsByRef)
+										{
+											list.Add(methodInfo3);
+										}
+									}
+								}
+								return new MessageTarget
+								{
+									Method = methodInfo,
+									Candidates = BySpecificity(list)
+								};
+							}
+							type2 = type2.BaseType;
+						}
+						return null;
+					}
+
+					public void Send(MonoBehaviour target, string name, object value)
+					{
+						ParameterInfo[] parameters = Method.GetParameters();
+						if (parameters.Length == 0)
+						{
+							Call(Method, target, null);
+							return;
+						}
+						if (value == null || parameters.Length > 1)
+						{
+							ScriptType.MessageArgumentCount(target, name, (value != null) ? 1 : 0, parameters.Length);
+							return;
+						}
+						Type parameterType = parameters[0].ParameterType;
+						if (parameterType.IsByRef)
+						{
+							ScriptType.MessageByRef(target, name);
+							return;
+						}
+						if ((parameterType == typeof(int) || parameterType == typeof(float) || parameterType == typeof(double)) && (value is int || value is float || value is double) && value.GetType() != parameterType)
+						{
+							Call(Method, target, new object[1] { ToNumber(value, parameterType) });
+							return;
+						}
+						MethodInfo[] candidates = Candidates;
+						foreach (MethodInfo methodInfo in candidates)
+						{
+							if (Takes(methodInfo.GetParameters()[0].ParameterType, value, out var converted))
+							{
+								Call(methodInfo, target, new object[1] { converted });
+								return;
+							}
+						}
+						candidates = Candidates;
+						foreach (MethodInfo methodInfo2 in candidates)
+						{
+							ParameterInfo parameterInfo = methodInfo2.GetParameters()[0];
+							if (parameterInfo.ParameterType.IsArray && parameterInfo.IsDefined(typeof(ParamArrayAttribute), inherit: false) && Takes(parameterInfo.ParameterType.GetElementType(), value, out var converted2))
+							{
+								Array array = Array.CreateInstance(parameterInfo.ParameterType.GetElementType(), 1);
+								array.SetValue(converted2, 0);
+								Call(methodInfo2, target, new object[1] { array });
+								return;
+							}
+						}
+						ScriptType.MessageNotFound(target, name);
+					}
+
+					private static void Call(MethodInfo method, MonoBehaviour target, object[] arguments)
+					{
+						object obj = method.Invoke(target, BindingFlags.DoNotWrapExceptions, null, arguments, null);
+						if (method.ReturnType == typeof(IEnumerator) && obj is IEnumerator routine)
+						{
+							target.StartCoroutine(routine);
+						}
+					}
+
+					private static object ToNumber(object value, Type to)
+					{
+						if (to == typeof(int))
+						{
+							if (!(value is float num))
+							{
+								if (value is double num2)
+								{
+									return (int)num2;
+								}
+								return value;
+							}
+							return (int)num;
+						}
+						if (to == typeof(float))
+						{
+							if (!(value is int num3))
+							{
+								if (value is double num4)
+								{
+									return (float)num4;
+								}
+								return value;
+							}
+							return (float)num3;
+						}
+						if (!(value is int num5))
+						{
+							if (value is float num6)
+							{
+								return (double)num6;
+							}
+							return value;
+						}
+						return (double)num5;
+					}
+
+					private static bool Takes(Type parameter, object value, out object converted)
+					{
+						converted = value;
+						if (parameter.IsInstanceOfType(value))
+						{
+							return true;
+						}
+						Type type = value.GetType();
+						if (!type.IsPrimitive || !parameter.IsPrimitive || !Widens(Type.GetTypeCode(type), Type.GetTypeCode(parameter)))
+						{
+							return false;
+						}
+						object value2 = ((value is char c) ? ((object)(ushort)c) : value);
+						converted = ((parameter == typeof(char)) ? ((object)(char)Convert.ToUInt16(value2, System.Globalization.CultureInfo.InvariantCulture)) : Convert.ChangeType(value2, parameter, System.Globalization.CultureInfo.InvariantCulture));
+						return true;
+					}
+
+					public static bool Widens(TypeCode from, TypeCode to)
+					{
+						switch (to)
+						{
+						case TypeCode.Int16:
+							return from == TypeCode.SByte || from == TypeCode.Byte;
+						case TypeCode.UInt16:
+							return from == TypeCode.Char || from == TypeCode.Byte;
+						case TypeCode.Char:
+							return from == TypeCode.Byte || from == TypeCode.UInt16;
+						case TypeCode.Int32:
+							return (uint)(from - 4) <= 4u;
+						case TypeCode.UInt32:
+							return from == TypeCode.Char || from == TypeCode.Byte || from == TypeCode.UInt16;
+						case TypeCode.Int64:
+							return (uint)(from - 4) <= 6u;
+						case TypeCode.UInt64:
+						{
+							bool result;
+							switch (from)
+							{
+							case TypeCode.Char:
+							case TypeCode.Byte:
+							case TypeCode.UInt16:
+							case TypeCode.UInt32:
+								result = true;
+								break;
+							default:
+								result = false;
+								break;
+							}
+							return result;
+						}
+						case TypeCode.Single:
+							return (uint)(from - 4) <= 8u;
+						case TypeCode.Double:
+							return (uint)(from - 4) <= 9u;
+						default:
+							return false;
+						}
+					}
+
+					private static bool MoreSpecific(Type a, Type b)
+					{
+						if (a != b)
+						{
+							if (!b.IsAssignableFrom(a))
+							{
+								if (a.IsPrimitive && b.IsPrimitive)
+								{
+									return Widens(Type.GetTypeCode(a), Type.GetTypeCode(b));
+								}
+								return false;
+							}
+							return true;
+						}
+						return false;
+					}
+
+					private static MethodInfo[] BySpecificity(List<MethodInfo> candidates)
+					{
+						MethodInfo[] array = new MethodInfo[candidates.Count];
+						for (int i = 0; i < array.Length; i++)
+						{
+							int index = 0;
+							for (int j = 0; j < candidates.Count; j++)
+							{
+								Type parameterType = candidates[j].GetParameters()[0].ParameterType;
+								bool flag = false;
+								for (int k = 0; k < candidates.Count; k++)
+								{
+									if (flag)
+									{
+										break;
+									}
+									flag = k != j && MoreSpecific(candidates[k].GetParameters()[0].ParameterType, parameterType);
+								}
+								if (!flag)
+								{
+									index = j;
+									break;
+								}
+							}
+							array[i] = candidates[index];
+							candidates.RemoveAt(index);
+						}
+						return array;
+					}
+				}
+
+				private const BindingFlags Declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+				private readonly MethodInfo[] _messages = new MethodInfo[9];
+				private readonly MethodInfo[] _physics = new MethodInfo[7];
+				private readonly MethodInfo _fixedUpdate;
+				private readonly MethodInfo _update;
+				private readonly MethodInfo _lateUpdate;
+				private readonly Dictionary<string, MethodInfo> _byName = new Dictionary<string, MethodInfo>(StringComparer.Ordinal);
+				private readonly Dictionary<string, MessageTarget> _sendMessages = new Dictionary<string, MessageTarget>(StringComparer.Ordinal);
+				private readonly Type _type;
+				private readonly ConstructorInfo _constructor;
+
+				public override bool CanCreate => (object)_constructor != null;
+
+				public ReflectionScriptType(Type type)
+					: base(type, Find(type), 0, null)
+				{
+					_type = type;
+					for (ScriptMessage scriptMessage = ScriptMessage.Awake; scriptMessage <= ScriptMessage.OnTransformChildrenChanged; scriptMessage++)
+					{
+						_messages[(int)scriptMessage] = Lookup(type, scriptMessage.ToString(), scriptMessage == ScriptMessage.Start);
+					}
+					for (ScriptMessage scriptMessage2 = ScriptMessage.OnCollisionEnter; scriptMessage2 <= ScriptMessage.OnJointBreak; scriptMessage2++)
+					{
+						_physics[(int)(scriptMessage2 - 9)] = LookupWith(type, scriptMessage2.ToString(), ParameterOf(scriptMessage2));
+					}
+					_fixedUpdate = Lookup(type, "FixedUpdate", allowEnumerator: false);
+					_update = Lookup(type, "Update", allowEnumerator: false);
+					_lateUpdate = Lookup(type, "LateUpdate", allowEnumerator: false);
+					if (!type.IsAbstract)
+					{
+						_constructor = type.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
+					}
+					Type type2 = type;
+					while ((object)type2 != null && type2 != typeof(MonoBehaviour))
+					{
+						MethodInfo[] methods = type2.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+						foreach (MethodInfo methodInfo in methods)
+						{
+							if (!methodInfo.IsSpecialName && !methodInfo.IsGenericMethodDefinition && methodInfo.GetParameters().Length <= 1)
+							{
+								_byName.TryAdd(methodInfo.Name, methodInfo);
+							}
+						}
+						type2 = type2.BaseType;
+					}
+				}
+
+				public override MonoBehaviour Create()
+				{
+					return (MonoBehaviour)(_constructor ?? throw new InvalidOperationException($"{Type} has no parameterless constructor.")).Invoke(null);
+				}
+
+				public override void Invoke(MonoBehaviour target, ScriptMessage message)
+				{
+					_messages[(int)message]?.Invoke(target, null);
+				}
+
+				public override void InvokeWith(MonoBehaviour target, ScriptMessage message, object argument)
+				{
+					int num = (int)(message - 9);
+					if ((uint)num < (uint)_physics.Length)
+					{
+						MethodInfo methodInfo = _physics[num];
+						methodInfo?.Invoke(target, (methodInfo.GetParameters().Length == 0) ? null : new object[1] { argument });
+					}
+				}
+
+				public override void InvokeWith(MonoBehaviour target, ScriptMessage message, float value)
+				{
+					int num = (int)(message - 9);
+					if ((uint)num < (uint)_physics.Length)
+					{
+						MethodInfo methodInfo = _physics[num];
+						methodInfo?.Invoke(target, (methodInfo.GetParameters().Length == 0) ? null : new object[1] { value });
+					}
+				}
+
+				public override IEnumerator StartRoutine(MonoBehaviour target)
+				{
+					return _messages[2]?.Invoke(target, null) as IEnumerator;
+				}
+
+				public override void FixedUpdateOne(MonoBehaviour target)
+				{
+					_fixedUpdate?.Invoke(target, null);
+				}
+
+				public override void UpdateOne(MonoBehaviour target)
+				{
+					_update?.Invoke(target, null);
+				}
+
+				public override void LateUpdateOne(MonoBehaviour target)
+				{
+					_lateUpdate?.Invoke(target, null);
+				}
+
+				public override bool Send(MonoBehaviour target, string name, object value, ref bool called)
+				{
+					if (!_byName.TryGetValue(name, out var value2))
+					{
+						return false;
+					}
+					ParameterInfo[] parameters = value2.GetParameters();
+					if (parameters.Length == 0)
+					{
+						value2.Invoke(target, null);
+						called = true;
+					}
+					else if (value != null && parameters[0].ParameterType.IsInstanceOfType(value))
+					{
+						value2.Invoke(target, new object[1] { value });
+						called = true;
+					}
+					return true;
+				}
+
+				public override bool SendMessage(MonoBehaviour target, string name, object value)
+				{
+					MessageTarget value2;
+					lock (_sendMessages)
+					{
+						if (!_sendMessages.TryGetValue(name, out value2))
+						{
+							value2 = (_sendMessages[name] = MessageTarget.Find(_type, name));
+						}
+					}
+					if (value2 == null)
+					{
+						return false;
+					}
+					value2.Send(target, name, value);
+					return true;
+				}
+
+				private static ScriptMessages Find(Type type)
+				{
+					ScriptMessages messages = ScriptMessages.None;
+					Check("Awake", ScriptMessages.Awake);
+					Check("OnEnable", ScriptMessages.OnEnable);
+					Check("OnDisable", ScriptMessages.OnDisable);
+					Check("OnDestroy", ScriptMessages.OnDestroy);
+					Check("FixedUpdate", ScriptMessages.FixedUpdate);
+					Check("Update", ScriptMessages.Update);
+					Check("LateUpdate", ScriptMessages.LateUpdate);
+					Check("OnApplicationQuit", ScriptMessages.OnApplicationQuit);
+					Check("OnBeforeTransformParentChanged", ScriptMessages.OnBeforeTransformParentChanged);
+					Check("OnTransformParentChanged", ScriptMessages.OnTransformParentChanged);
+					Check("OnTransformChildrenChanged", ScriptMessages.OnTransformChildrenChanged);
+					for (ScriptMessage scriptMessage = ScriptMessage.OnCollisionEnter; scriptMessage <= ScriptMessage.OnJointBreak; scriptMessage++)
+					{
+						if ((object)LookupWith(type, scriptMessage.ToString(), ParameterOf(scriptMessage)) != null)
+						{
+							messages |= (ScriptMessages)(1 << (int)(13 + (scriptMessage - 9)));
+						}
+					}
+					Type type2 = type;
+					while ((object)type2 != null && type2 != typeof(MonoBehaviour))
+					{
+						MethodInfo[] methods = type2.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+						foreach (MethodInfo methodInfo in methods)
+						{
+							if (methodInfo.IsSpecialName || methodInfo.IsGenericMethodDefinition)
+							{
+								continue;
+							}
+							if (methodInfo.Name == "OnApplicationFocus")
+							{
+								messages |= ScriptMessages.OnApplicationFocus;
+								continue;
+							}
+							string name = methodInfo.Name;
+							if ((name == "OnBecameVisible" || name == "OnBecameInvisible") && methodInfo.GetParameters().Length == 0)
+							{
+								messages |= (ScriptMessages)((methodInfo.Name == "OnBecameVisible") ? 2097152 : 4194304);
+							}
+							else if (methodInfo.Name == "OnAnimatorMove" && methodInfo.GetParameters().Length == 0)
+							{
+								messages |= ScriptMessages.OnAnimatorMove;
+							}
+						}
+						type2 = type2.BaseType;
+					}
+					MethodInfo methodInfo2 = Lookup(type, "Start", allowEnumerator: true);
+					if ((object)methodInfo2 != null)
+					{
+						messages |= (ScriptMessages)((methodInfo2.ReturnType == typeof(IEnumerator)) ? 12 : 4);
+					}
+					return messages;
+					void Check(string name2, ScriptMessages flag)
+					{
+						if ((object)Lookup(type, name2, allowEnumerator: false) != null)
+						{
+							messages |= flag;
+						}
+					}
+				}
+
+				private static string ParameterOf(ScriptMessage message)
+				{
+					switch (message)
+					{
+					case ScriptMessage.OnTriggerEnter:
+					case ScriptMessage.OnTriggerStay:
+					case ScriptMessage.OnTriggerExit:
+						return "Ferrite.Collider";
+					case ScriptMessage.OnJointBreak:
+						return "System.Single";
+					default:
+						return "Ferrite.Collision";
+					}
+				}
+
+				private static MethodInfo LookupWith(Type type, string name, string parameter)
+				{
+					Type type2 = type;
+					while ((object)type2 != null && type2 != typeof(MonoBehaviour))
+					{
+						MethodInfo result = null;
+						bool flag = false;
+						MethodInfo[] methods = type2.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+						foreach (MethodInfo methodInfo in methods)
+						{
+							if (methodInfo.Name != name || methodInfo.IsGenericMethodDefinition)
+							{
+								continue;
+							}
+							flag = true;
+							ParameterInfo[] parameters = methodInfo.GetParameters();
+							if (!(methodInfo.ReturnType != typeof(void)))
+							{
+								if (parameters.Length == 1 && parameters[0].ParameterType.FullName == parameter && !parameters[0].ParameterType.IsByRef)
+								{
+									return methodInfo;
+								}
+								if (parameters.Length == 0)
+								{
+									result = methodInfo;
+								}
+							}
+						}
+						if (flag)
+						{
+							return result;
+						}
+						type2 = type2.BaseType;
+					}
+					return null;
+				}
+
+				private static MethodInfo Lookup(Type type, string name, bool allowEnumerator)
+				{
+					Type type2 = type;
+					while ((object)type2 != null && type2 != typeof(MonoBehaviour))
+					{
+						MethodInfo method = type2.GetMethod(name, BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+						if ((object)method != null)
+						{
+							if (method.ReturnType == typeof(void) || (allowEnumerator && method.ReturnType == typeof(IEnumerator)))
+							{
+								return method;
+							}
+							return null;
+						}
+						type2 = type2.BaseType;
+					}
+					return null;
+				}
+			}
+
 			public abstract class ScriptTableProvider
 			{
 				public abstract ScriptType Create(Type type);
@@ -170,6 +693,13 @@ public sealed class GeneratorTests
 			var table = create.Invoke(provider, new object?[] { Type(typeName) });
 			return table == null ? null : new ScriptTable(table, Assembly);
 		}
+
+		public ScriptTable Reflection(string typeName)
+		{
+			var reflectionType = Assembly.GetType("Ferrite.Lifecycle.ReflectionScriptType", throwOnError: true)!;
+			var table = Activator.CreateInstance(reflectionType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { Type(typeName) }, null)!;
+			return new ScriptTable(table, Assembly);
+		}
 	}
 
 	private sealed class ScriptTable
@@ -194,40 +724,75 @@ public sealed class GeneratorTests
 			return Activator.CreateInstance(_assembly.GetType(fullName, throwOnError: true)!)!;
 		}
 
-		public void UpdateOne(string targetTypeName)
+		public object? Create()
 		{
-			var method = _table.GetType().GetMethods().Single(x => x.Name == "UpdateOne");
-			method.Invoke(_table, new[] { CreateInstance(targetTypeName) });
+			return _table.GetType().GetMethod("Create")!.Invoke(_table, null);
 		}
 
-		public void InvokeMessage(string targetTypeName, string messageName)
+		public void FixedUpdateOne(string targetTypeName) => FixedUpdateOne(CreateInstance(targetTypeName));
+
+		public void FixedUpdateOne(object target)
 		{
-			var method = _table.GetType().GetMethods().Single(x => x.Name == "Invoke");
+			_table.GetType().GetMethod("FixedUpdateOne")!.Invoke(_table, new[] { target });
+		}
+
+		public void UpdateOne(string targetTypeName) => UpdateOne(CreateInstance(targetTypeName));
+
+		public void UpdateOne(object target)
+		{
+			_table.GetType().GetMethod("UpdateOne")!.Invoke(_table, new[] { target });
+		}
+
+		public void LateUpdateOne(string targetTypeName) => LateUpdateOne(CreateInstance(targetTypeName));
+
+		public void LateUpdateOne(object target)
+		{
+			_table.GetType().GetMethod("LateUpdateOne")!.Invoke(_table, new[] { target });
+		}
+
+		public void InvokeMessage(string targetTypeName, string messageName) => InvokeMessage(CreateInstance(targetTypeName), messageName);
+
+		public void InvokeMessage(object target, string messageName)
+		{
+			var method = _table.GetType().GetMethod("Invoke")!;
 			var message = Enum.Parse(_assembly.GetType("Ferrite.Lifecycle.ScriptMessage")!, messageName);
-			method.Invoke(_table, new[] { CreateInstance(targetTypeName), message });
+			method.Invoke(_table, new[] { target, message });
 		}
 
-		public void InvokeWith(string targetTypeName, string messageName, object? argument)
+		public void InvokeWith(string targetTypeName, string messageName, object? argument) => InvokeWith(CreateInstance(targetTypeName), messageName, argument);
+
+		public void InvokeWith(object target, string messageName, object? argument)
 		{
 			var message = Enum.Parse(_assembly.GetType("Ferrite.Lifecycle.ScriptMessage")!, messageName);
 			var parameterType = argument is float ? typeof(float) : typeof(object);
 			var method = _table.GetType().GetMethods().Single(x => x.Name == "InvokeWith" && x.GetParameters()[2].ParameterType == parameterType);
-			method.Invoke(_table, new[] { CreateInstance(targetTypeName), message, argument });
+			method.Invoke(_table, new[] { target, message, argument });
 		}
 
-		public bool Send(string targetTypeName, string name, object? value, out bool called)
+		public object? StartRoutine(string targetTypeName) => StartRoutine(CreateInstance(targetTypeName));
+
+		public object? StartRoutine(object target)
+		{
+			return _table.GetType().GetMethod("StartRoutine")!.Invoke(_table, new[] { target });
+		}
+
+		public bool Send(string targetTypeName, string name, object? value, out bool called) => Send(CreateInstance(targetTypeName), name, value, out called);
+
+		public bool Send(object target, string name, object? value, out bool called)
 		{
 			var method = _table.GetType().GetMethod("Send")!;
-			var args = new object?[] { CreateInstance(targetTypeName), name, value, false };
+			var args = new object?[] { target, name, value, false };
 			var result = (bool)method.Invoke(_table, args)!;
 			called = (bool)args[3]!;
 			return result;
 		}
 
-		public bool SendMessage(string targetTypeName, string name, object? value)
+		public bool SendMessage(string targetTypeName, string name, object? value) => SendMessage(CreateInstance(targetTypeName), name, value);
+
+		public bool SendMessage(object target, string name, object? value)
 		{
 			var method = _table.GetType().GetMethod("SendMessage")!;
-			return (bool)method.Invoke(_table, new object?[] { CreateInstance(targetTypeName), name, value })!;
+			return (bool)method.Invoke(_table, new object?[] { target, name, value })!;
 		}
 	}
 
@@ -282,6 +847,17 @@ public sealed class GeneratorTests
 	private static int StartCoroutineCalls(Generated g)
 	{
 		return (int)g.Type("Ferrite.MonoBehaviour").GetField("StartCoroutineCalls")!.GetValue(null)!;
+	}
+
+	private static void ResetRuntime(Generated g)
+	{
+		((List<string>)g.Type("Ferrite.Lifecycle.ScriptType").GetField("Diagnostics")!.GetValue(null)!).Clear();
+		((List<object>)g.Type("Ferrite.MonoBehaviour").GetField("StartedRoutines")!.GetValue(null)!).Clear();
+		g.Type("Ferrite.MonoBehaviour").GetField("StartCoroutineCalls")!.SetValue(null, 0);
+		if (g.Assembly.GetType("Tests.Tracker") != null)
+		{
+			((List<string>)g.Type("Tests.Tracker").GetField("Log")!.GetValue(null)!).Clear();
+		}
 	}
 
 	private static readonly object Lock = new();
@@ -385,11 +961,14 @@ public sealed class GeneratorTests
 			Assert.True((voidStart.Messages & voidStart.Flag("Start")) != 0);
 			Assert.True((voidStart.Messages & voidStart.Flag("StartRoutine")) == 0);
 
-			foreach (var typeName in new[] { "Tests.RoutineStart", "Tests.GenericRoutineStart", "Tests.CustomRoutineStart" })
+			var routine = generated.Table("Tests.RoutineStart")!;
+			Assert.True((routine.Messages & routine.Flag("Start")) != 0);
+			Assert.True((routine.Messages & routine.Flag("StartRoutine")) != 0);
+			foreach (var typeName in new[] { "Tests.GenericRoutineStart", "Tests.CustomRoutineStart" })
 			{
-				var routine = generated.Table(typeName)!;
-				Assert.True((routine.Messages & routine.Flag("Start")) != 0, typeName);
-				Assert.True((routine.Messages & routine.Flag("StartRoutine")) != 0, typeName);
+				var invalid = generated.Table(typeName)!;
+				Assert.Equal(0u, invalid.Messages);
+				Assert.Equal(generated.Reflection(typeName).Messages, invalid.Messages);
 			}
 
 			return true;
@@ -542,6 +1121,138 @@ public sealed class GeneratorTests
 	}
 
 	[Fact]
+	public void FlagOnlyCallbacksRejectWrongSignaturesAndRespectHiding()
+	{
+		var source = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public class InvalidFocusParams : MonoBehaviour
+				{
+					public void OnApplicationFocus(string something, int value) { }
+				}
+
+				public class InvalidFocusZeroArgs : MonoBehaviour
+				{
+					public void OnApplicationFocus() { }
+				}
+
+				public class InvalidFocusReturn : MonoBehaviour
+				{
+					public int OnApplicationFocus(bool focused) => 0;
+				}
+
+				public class InvalidVisibleParams : MonoBehaviour
+				{
+					public void OnBecameVisible(int value) { }
+				}
+
+				public class InvalidVisibleReturn : MonoBehaviour
+				{
+					public int OnBecameVisible() => 0;
+				}
+
+				public class InvalidAnimatorParams : MonoBehaviour
+				{
+					public void OnAnimatorMove(string value) { }
+				}
+
+				public class InvalidAnimatorReturn : MonoBehaviour
+				{
+					public int OnAnimatorMove() => 0;
+				}
+
+				public class BaseFocus : MonoBehaviour
+				{
+					public void OnApplicationFocus(bool focused) { }
+				}
+
+				public class DerivedInvalidFocus : BaseFocus
+				{
+					public void OnApplicationFocus(string wrong) { }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			foreach (var typeName in new[] { "Tests.InvalidFocusParams", "Tests.InvalidFocusZeroArgs", "Tests.InvalidFocusReturn", "Tests.DerivedInvalidFocus" })
+			{
+				var table = generated.Table(typeName)!;
+				Assert.True((table.Messages & table.Flag("OnApplicationFocus")) != 0, typeName);
+				Assert.Equal(generated.Reflection(typeName).Messages, table.Messages);
+			}
+
+			foreach (var typeName in new[] { "Tests.InvalidVisibleParams", "Tests.InvalidVisibleReturn" })
+			{
+				var table = generated.Table(typeName)!;
+				Assert.Equal(generated.Reflection(typeName).Messages, table.Messages);
+				if (typeName == "Tests.InvalidVisibleParams")
+				{
+					Assert.True((table.Messages & table.Flag("OnBecameVisible")) == 0, typeName);
+				}
+				else
+				{
+					Assert.True((table.Messages & table.Flag("OnBecameVisible")) != 0, typeName);
+				}
+			}
+
+			foreach (var typeName in new[] { "Tests.InvalidAnimatorParams", "Tests.InvalidAnimatorReturn" })
+			{
+				var table = generated.Table(typeName)!;
+				Assert.Equal(generated.Reflection(typeName).Messages, table.Messages);
+				if (typeName == "Tests.InvalidAnimatorParams")
+				{
+					Assert.True((table.Messages & table.Flag("OnAnimatorMove")) == 0, typeName);
+				}
+				else
+				{
+					Assert.True((table.Messages & table.Flag("OnAnimatorMove")) != 0, typeName);
+				}
+			}
+
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void InvalidDerivedZeroArgumentMethodHidesValidBaseStart()
+	{
+		var source = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public class BaseStart : MonoBehaviour
+				{
+					public void Start() { }
+				}
+
+				public class DerivedHiddenStart : BaseStart
+				{
+					private class HiddenReturn { }
+
+					private HiddenReturn Start() => null;
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.DerivedHiddenStart")!;
+			Assert.True((table.Messages & table.Flag("Start")) == 0);
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
 	public void OverloadsAndNumericConversionsAreDispatched()
 	{
 		var source = """
@@ -582,7 +1293,7 @@ public sealed class GeneratorTests
 			Assert.True(table.Send("Tests.Overloads", "Hurt", 1.5f, out var called));
 			Assert.True(called);
 			Assert.True(table.Send("Tests.Overloads", "Hurt", hit, out called));
-			Assert.True(called);
+			Assert.False(called);
 			Assert.True(table.Send("Tests.Overloads", "Hurt", "wrong", out called));
 			Assert.False(called);
 			Assert.True(table.Send("Tests.Overloads", "Choose", derivedArg, out called));
@@ -604,17 +1315,20 @@ public sealed class GeneratorTests
 			Assert.True(table.SendMessage("Tests.Overloads", "Numeric", 5));
 
 			var trace = Trace(generated);
-			Assert.Contains("float:1.5", trace);
-			Assert.Contains("hit:7", trace);
-			Assert.Contains("derived", trace);
-			Assert.Contains("zero-int:4", trace);
-			Assert.Contains("zero", trace);
-			Assert.Contains("float:2", trace);
-			Assert.Contains("float:2.75", trace);
-			Assert.Contains("int:2", trace);
-			Assert.Contains("int:3", trace);
-			Assert.Contains("int:4", trace);
-			Assert.Contains("int:5", trace);
+			Assert.Equal(new[]
+			{
+				"float:1.5",
+				"base",
+				"zero",
+				"zero",
+				"float:2",
+				"float:2.75",
+				"hit:7",
+				"int:2",
+				"int:3",
+				"int:4",
+				"int:5"
+			}, trace);
 			var diagnostics = Diagnostics(generated);
 			Assert.Contains("notfound:Hurt", diagnostics);
 			Assert.Contains("count:Many:1:2", diagnostics);
@@ -677,6 +1391,7 @@ public sealed class GeneratorTests
 				public class ConstrainedBase<T> : MonoBehaviour where T : class, new()
 				{
 					private void OnEnable() { Tracker.Log.Add("Constrained.OnEnable:" + typeof(T).Name); }
+					private void Execute(T value) { Tracker.Log.Add("Constrained.Execute:" + typeof(T).Name); }
 				}
 
 				public class DerivedConstrained : ConstrainedBase<DerivedArg> { }
@@ -690,6 +1405,8 @@ public sealed class GeneratorTests
 			Assert.True((table.Messages & table.Flag("OnEnable")) != 0);
 			table.InvokeMessage("Tests.DerivedConstrained", "OnEnable");
 			Assert.Contains("Constrained.OnEnable:DerivedArg", Trace(generated));
+			Assert.True(table.SendMessage("Tests.DerivedConstrained", "Execute", table.CreateInstance("Tests.DerivedArg")));
+			Assert.Contains("Constrained.Execute:DerivedArg", Trace(generated));
 			return true;
 		});
 
@@ -814,6 +1531,314 @@ public sealed class GeneratorTests
 			Assert.True(table.SendMessage("Tests.Routine", "Start", null));
 			Assert.True(table.SendMessage("Tests.Routine", "Other", null));
 			Assert.Equal(2, StartCoroutineCalls(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void ConstructedGenericBaseParametersAreSubstituted()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class GenericBase<T> : MonoBehaviour
+				{
+					public void Execute(T value) { Tracker.Log.Add("execute:" + value); }
+				}
+
+				public class DerivedGeneric : GenericBase<int> { }
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.DerivedGeneric")!;
+			Assert.True(table.SendMessage("Tests.DerivedGeneric", "Execute", 7));
+			Assert.Contains("execute:7", Trace(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void NumericConversionMatrixMatchesReflection()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class NumericMatrix : MonoBehaviour
+				{
+					public void ToChar(char value) { Tracker.Log.Add("char"); }
+					public void ToSByte(sbyte value) { Tracker.Log.Add("sbyte"); }
+					public void ToByte(byte value) { Tracker.Log.Add("byte"); }
+					public void ToShort(short value) { Tracker.Log.Add("short"); }
+					public void ToUShort(ushort value) { Tracker.Log.Add("ushort"); }
+					public void ToInt(int value) { Tracker.Log.Add("int"); }
+					public void ToUInt(uint value) { Tracker.Log.Add("uint"); }
+					public void ToLong(long value) { Tracker.Log.Add("long"); }
+					public void ToULong(ulong value) { Tracker.Log.Add("ulong"); }
+					public void ToFloat(float value) { Tracker.Log.Add("float"); }
+					public void ToDouble(double value) { Tracker.Log.Add("double"); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.NumericMatrix")!;
+			var tracker = generated.Type("Tests.Tracker");
+			var log = (List<string>)tracker.GetField("Log")!.GetValue(null)!;
+			var targets = new[]
+			{
+				("ToChar", "char"),
+				("ToSByte", "sbyte"),
+				("ToByte", "byte"),
+				("ToShort", "short"),
+				("ToUShort", "ushort"),
+				("ToInt", "int"),
+				("ToUInt", "uint"),
+				("ToLong", "long"),
+				("ToULong", "ulong"),
+				("ToFloat", "float"),
+				("ToDouble", "double")
+			};
+			var cases = new (object Value, string[] Expected)[]
+			{
+				((sbyte)-1, new[] { "sbyte", "short", "int", "long", "float", "double" }),
+				((byte)2, new[] { "char", "byte", "short", "ushort", "int", "uint", "long", "ulong", "float", "double" }),
+				((short)-3, new[] { "short", "int", "long", "float", "double" }),
+				((ushort)4, new[] { "char", "ushort", "int", "uint", "long", "ulong", "float", "double" }),
+				(5, new[] { "int", "long", "float", "double" }),
+				((uint)6, new[] { "uint", "long", "ulong", "float", "double" }),
+				((long)-7, new[] { "long", "float", "double" }),
+				((ulong)8, new[] { "ulong", "float", "double" }),
+				('A', new[] { "char", "ushort", "int", "uint", "long", "ulong", "float", "double" }),
+				(9.5f, new[] { "int", "float", "double" }),
+				(10.5, new[] { "int", "float", "double" })
+			};
+
+			foreach (var test in cases)
+			{
+				log.Clear();
+				foreach (var target in targets)
+				{
+					Assert.True(table.SendMessage("Tests.NumericMatrix", target.Item1, test.Value));
+				}
+
+				Assert.Equal(test.Expected, log.ToArray());
+			}
+
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void AmbiguousNumericAndInterfaceOverloadsAreDeterministic()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public interface IBase { }
+				public interface IDerived : IBase { }
+				public class Impl : IDerived { }
+
+				public class OverloadTarget : MonoBehaviour
+				{
+					public void Numeric(long value) { Tracker.Log.Add("long"); }
+					public void Numeric(double value) { Tracker.Log.Add("double"); }
+					public void Interface(IBase value) { Tracker.Log.Add("base"); }
+					public void Interface(IDerived value) { Tracker.Log.Add("derived"); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.OverloadTarget")!;
+			Assert.True(table.SendMessage("Tests.OverloadTarget", "Numeric", 5));
+			Assert.Equal(new[] { "long" }, Trace(generated));
+
+			var tracker = generated.Type("Tests.Tracker");
+			((List<string>)tracker.GetField("Log")!.GetValue(null)!).Clear();
+			var value = Activator.CreateInstance(generated.Type("Tests.Impl"))!;
+			Assert.True(table.SendMessage("Tests.OverloadTarget", "Interface", value));
+			Assert.Equal(new[] { "derived" }, Trace(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void CanCreateMatchesReflectionForAllConstructorAccessibilities()
+	{
+		var source = """
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public class PublicCtor : MonoBehaviour
+				{
+					public PublicCtor() { }
+				}
+
+				public class InternalCtor : MonoBehaviour
+				{
+					internal InternalCtor() { }
+				}
+
+				public class ProtectedCtor : MonoBehaviour
+				{
+					protected ProtectedCtor() { }
+				}
+
+				public class ProtectedInternalCtor : MonoBehaviour
+				{
+					protected internal ProtectedInternalCtor() { }
+				}
+
+				public class PrivateProtectedCtor : MonoBehaviour
+				{
+					private protected PrivateProtectedCtor() { }
+				}
+
+				public class PrivateCtor : MonoBehaviour
+				{
+					private PrivateCtor() { }
+				}
+
+				public class ParameterizedCtor : MonoBehaviour
+				{
+					public ParameterizedCtor(int value) { }
+				}
+
+				public abstract class AbstractCtor : MonoBehaviour
+				{
+					protected AbstractCtor() { }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			foreach (var typeName in new[]
+			{
+				"Tests.PublicCtor",
+				"Tests.InternalCtor",
+				"Tests.ProtectedCtor",
+				"Tests.ProtectedInternalCtor",
+				"Tests.PrivateProtectedCtor",
+				"Tests.PrivateCtor"
+			})
+			{
+				var table = generated.Table(typeName)!;
+				var reflection = generated.Reflection(typeName);
+				Assert.True(table.CanCreate, typeName);
+				Assert.Equal(reflection.CanCreate, table.CanCreate);
+				Assert.IsType(generated.Type(typeName), table.Create());
+			}
+
+			foreach (var typeName in new[] { "Tests.ParameterizedCtor", "Tests.AbstractCtor" })
+			{
+				var table = generated.Table(typeName)!;
+				Assert.False(table.CanCreate, typeName);
+				Assert.Equal(generated.Reflection(typeName).CanCreate, table.CanCreate);
+			}
+
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void NestedGenericBaseParametersAreSubstituted()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class Outer<T>
+				{
+					public class GenericBase<U> : MonoBehaviour
+					{
+						public void Execute(U value) { Tracker.Log.Add("execute:" + value); }
+					}
+				}
+
+				public class DerivedNested : Outer<int>.GenericBase<string> { }
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.DerivedNested")!;
+			Assert.True(table.SendMessage("Tests.DerivedNested", "Execute", "ok"));
+			Assert.Contains("execute:ok", Trace(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void NestedNonGenericBaseInsideGenericOuterIsSubstituted()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class Outer<T>
+				{
+					public class Base : MonoBehaviour
+					{
+						public void Execute(T value) { Tracker.Log.Add("execute:" + value); }
+					}
+				}
+
+				public class DerivedNestedNonGeneric : Outer<int>.Base { }
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.DerivedNestedNonGeneric")!;
+			Assert.True(table.SendMessage("Tests.DerivedNestedNonGeneric", "Execute", 7));
+			Assert.Contains("execute:7", Trace(generated));
 			return true;
 		});
 
