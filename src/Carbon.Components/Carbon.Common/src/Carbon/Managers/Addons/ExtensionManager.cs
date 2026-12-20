@@ -229,11 +229,9 @@ public class ExtensionManager : AddonManager
 
 		if (AssemblyManager.IsType<ICarbonExtension>(result, out var types))
 		{
-			var moduleFile = Path.Combine(Defines.GetExtensionsFolder(), $"{assemblyName}.dll");
-
 			if (item == null)
 			{
-				_loaded.Add(item = new() { File = moduleFile });
+				_loaded.Add(item = new() { File = file });
 			}
 
 			item.PostProcessedRaw = bytes;

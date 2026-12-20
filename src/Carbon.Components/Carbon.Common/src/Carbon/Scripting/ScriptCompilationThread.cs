@@ -77,7 +77,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 	private static ConcurrentDictionary<string, byte[]> _compilationCache = new();
 	private static ConcurrentDictionary<string, byte[]> _extensionCompilationCache = new();
 	private static Dictionary<string, PortableExecutableReference> _referenceCache = new();
-	private static Dictionary<string, PortableExecutableReference> _extensionReferenceCache = new();
+	private static readonly Dictionary<string, PortableExecutableReference> _extensionReferenceCache = new(
+		PathEx.PathComparison == StringComparison.OrdinalIgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 	private static readonly Dictionary<string, (byte[] raw, PortableExecutableReference reference)> _moduleReferenceCache = new();
 	private static readonly string[] _libraryDirectories =
 	[
@@ -467,7 +468,10 @@ public class ScriptCompilationThread : BaseThreadedJob
 				var extensionFile = Path.Combine(Defines.GetExtensionsFolder(), $"{reference}.dll");
 				if (OsEx.File.Exists(extensionFile))
 				{
-					_injectExtensionReference(extensionFile, references);
+					if (!_extensionReferenceCache.TryGetValue(Path.GetFileName(extensionFile), out var loaded) || !references.Contains(loaded))
+					{
+						_injectExtensionReference(extensionFile, references);
+					}
 					continue;
 				}
 
