@@ -669,6 +669,7 @@ public sealed partial class GeneratorTests
 			typeof(List<>).Assembly.Location,
 			typeof(IEnumerator).Assembly.Location,
 			typeof(System.Runtime.CompilerServices.UnsafeAccessorAttribute).Assembly.Location,
+			typeof(System.Runtime.CompilerServices.DynamicAttribute).Assembly.Location,
 			typeof(System.CodeDom.Compiler.GeneratedCodeAttribute).Assembly.Location,
 			typeof(InvalidOperationException).Assembly.Location,
 			typeof(System.Globalization.CultureInfo).Assembly.Location
@@ -1235,9 +1236,7 @@ public sealed partial class GeneratorTests
 
 				public class DerivedHiddenStart : BaseStart
 				{
-					private class HiddenReturn { }
-
-					private HiddenReturn Start() => null;
+					private int Start() => 1;
 				}
 			}
 			""";
@@ -1483,16 +1482,18 @@ public sealed partial class GeneratorTests
 					public void Start(ref int value) { }
 					public void Update() { }
 				}
+
+				public class NormalHost : MonoBehaviour
+				{
+					public void Update() { }
+				}
 			}
 			""";
 
 		var result = WithGenerated(source, generated =>
 		{
-			var table = generated.Table("Tests.UnsafeHost")!;
-			Assert.True((table.Messages & table.Flag("Awake")) == 0);
-			Assert.True((table.Messages & table.Flag("OnEnable")) == 0);
-			Assert.True((table.Messages & table.Flag("Start")) == 0);
-			Assert.True((table.Messages & table.Flag("Update")) != 0);
+			Assert.Null(generated.Table("Tests.UnsafeHost"));
+			Assert.NotNull(generated.Table("Tests.NormalHost"));
 			Assert.DoesNotContain("int*", generated.Source);
 			Assert.DoesNotContain("Span<", generated.Source);
 			return true;

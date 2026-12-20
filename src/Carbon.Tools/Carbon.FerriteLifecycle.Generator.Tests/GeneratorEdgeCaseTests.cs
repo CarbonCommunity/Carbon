@@ -688,4 +688,123 @@ public sealed partial class GeneratorTests
 		Assert.Equal(2, noCandidatesOutput.SyntaxTrees.Count());
 		Assert.DoesNotContain(noCandidatesOutput.SyntaxTrees, x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal));
 	}
+
+	[Fact]
+	public void InaccessibleSignaturesFallBackForWholeType()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class InaccessibleSignature : MonoBehaviour
+				{
+					private sealed class Hidden { }
+
+					private Hidden CreateHidden() => new Hidden();
+					public void Update() { Tracker.Log.Add("update"); }
+				}
+
+				public class NormalBehaviour : MonoBehaviour
+				{
+					public void Update() { Tracker.Log.Add("normal"); }
+				}
+			}
+			""";
+
+		var (generated, generatedSource, _) = Build(source);
+		Assert.DoesNotContain("InaccessibleSignature", generatedSource);
+		Assert.Null(generated.Table("Tests.InaccessibleSignature"));
+		Assert.NotNull(generated.Table("Tests.NormalBehaviour"));
+	}
+
+	[Fact]
+	public void FileLocalKeywordAndObsoleteTypesCompile()
+	{
+		var source = """
+			using System;
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				file class FileLocalBehaviour : MonoBehaviour
+				{
+					public void Update() { Tracker.Log.Add("file-local"); }
+				}
+
+				public class @class<T> : MonoBehaviour
+				{
+					public void Echo(T value) { Tracker.Log.Add("echo:" + value); }
+				}
+
+				public class KeywordDerived : @class<string>
+				{
+				}
+
+				[Obsolete("old", true)]
+				public class ObsoleteBehaviour : MonoBehaviour
+				{
+					public void Update() { Tracker.Log.Add("obsolete"); }
+				}
+			}
+			""";
+
+		var (generated, generatedSource, _) = Build(source);
+		Assert.DoesNotContain("FileLocalBehaviour", generatedSource);
+		Assert.DoesNotContain("ObsoleteBehaviour", generatedSource);
+		Assert.Contains("global::Tests.@class", generatedSource);
+		Assert.Contains("#pragma warning disable CS0612, CS0618, CS0619", generatedSource);
+		Assert.NotNull(generated.Table("Tests.KeywordDerived"));
+		Assert.Null(generated.Table("Tests.ObsoleteBehaviour"));
+	}
+
+	[Fact]
+	public void DynamicAndNullableDispatchMatchReflection()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class DynamicAndNullable : MonoBehaviour
+				{
+					public void EchoDynamic(dynamic value) { Tracker.Log.Add("dynamic"); }
+					public void EchoNullable(int? value) { Tracker.Log.Add("nullable:" + value); }
+					public void Overload(int? value) { Tracker.Log.Add("overload-nullable:" + value); }
+					public void Overload(int value) { Tracker.Log.Add("overload-int:" + value); }
+					public void ParamsDynamic(params dynamic[] values) { Tracker.Log.Add("params-dynamic:" + values.Length); }
+					public void ParamsNullable(params int?[] values) { Tracker.Log.Add("params-nullable:" + values.Length + ":" + values[0]); }
+				}
+			}
+			""";
+
+		AssertParity(source, "Tests.DynamicAndNullable", (table, results) =>
+		{
+			var target = table.CreateInstance("Tests.DynamicAndNullable");
+			results.Add("send-dynamic:" + table.Send(target, "EchoDynamic", 42, out var dynamicCalled) + ":" + dynamicCalled);
+			results.Add("send-dynamic-null:" + table.Send(target, "EchoDynamic", null, out var dynamicNullCalled) + ":" + dynamicNullCalled);
+			results.Add("message-dynamic:" + table.SendMessage(target, "EchoDynamic", "text"));
+			results.Add("message-dynamic-null:" + table.SendMessage(target, "EchoDynamic", null));
+			results.Add("send-nullable:" + table.Send(target, "EchoNullable", 7, out var nullableCalled) + ":" + nullableCalled);
+			results.Add("send-nullable-null:" + table.Send(target, "EchoNullable", null, out var nullableNullCalled) + ":" + nullableNullCalled);
+			results.Add("message-nullable:" + table.SendMessage(target, "EchoNullable", 8));
+			results.Add("message-nullable-null:" + table.SendMessage(target, "EchoNullable", null));
+			results.Add("message-overload-int:" + table.SendMessage(target, "Overload", 9));
+			results.Add("message-overload-nullable:" + table.SendMessage(target, "Overload", (int?)10));
+			results.Add("message-params-dynamic:" + table.SendMessage(target, "ParamsDynamic", 11));
+			results.Add("message-params-nullable:" + table.SendMessage(target, "ParamsNullable", 12));
+		});
+	}
 }
