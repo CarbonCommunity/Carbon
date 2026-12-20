@@ -732,6 +732,14 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 			var compilation = CSharpCompilation.Create($"Script.{InitialSource.FileName}.{Guid.NewGuid():N}", trees, references, options);
 
+#if FERRITE
+			var lifecycleDriver = CSharpGeneratorDriver.Create(
+				new global::Microsoft.CodeAnalysis.ISourceGenerator[] { new global::Carbon.FerriteLifecycle.FerriteLifecycleGenerator() },
+				parseOptions: parseOptions);
+			lifecycleDriver.RunGeneratorsAndUpdateCompilation(compilation, out var lifecycleCompilation, out _);
+			compilation = (CSharpCompilation)lifecycleCompilation;
+#endif
+
 			using (var dllStream = new MemoryStream())
 			{
 				EmitResult emit;
