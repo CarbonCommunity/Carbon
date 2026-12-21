@@ -111,11 +111,14 @@ jobs:
         run: |
           $buildPath = "src/Carbon.Components/Carbon.Common/src/Carbon/Build.cs"
           $template = Get-Content -Raw "src/Carbon.Components/Carbon.Common/src/Carbon/Build.cs.template"
-          $branch = (git branch --show-current).Trim()
+          $branch = $env:GITHUB_HEAD_REF
+          if ([string]::IsNullOrWhiteSpace($branch)) {
+            $branch = $env:GITHUB_REF_NAME
+          }
           $hashShort = (git rev-parse --short HEAD).Trim()
           $hashLong = (git rev-parse HEAD).Trim()
           $author = (git show -s --format=%an HEAD).Trim()
-          $comment = (git log -1 --pretty=%B HEAD).Trim().Replace('"', '""')
+          $comment = (git log -1 --pretty=%B HEAD | Out-String).Trim().Replace('"', '""')
           $date = (git log -1 --format=%ci HEAD).Trim()
           $tag = (git describe --tags --always).Trim()
           $url = (git remote get-url origin).Trim() + "/commit/" + $hashLong
