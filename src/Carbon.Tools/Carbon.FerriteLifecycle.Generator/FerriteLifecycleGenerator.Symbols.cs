@@ -40,7 +40,10 @@ public sealed partial class FerriteLifecycleGenerator
 		{
 			foreach (var attribute in current.GetAttributes())
 			{
-				if (attribute.AttributeClass?.ToDisplayString() != "System.ObsoleteAttribute")
+				var attributeClass = attribute.AttributeClass;
+				if (attributeClass is not { Name: "ObsoleteAttribute" }
+					|| attributeClass.ContainingNamespace is not { Name: "System" } attributeNamespace
+					|| attributeNamespace.ContainingNamespace?.IsGlobalNamespace != true)
 				{
 					continue;
 				}
@@ -82,8 +85,20 @@ public sealed partial class FerriteLifecycleGenerator
 
 	private static bool HasDisallowMultiple(INamedTypeSymbol type, INamedTypeSymbol? attributeType)
 	{
-		return attributeType != null
-			&& type.GetAttributes().Any(x => SymbolEqualityComparer.Default.Equals(x.AttributeClass, attributeType));
+		if (attributeType == null)
+		{
+			return false;
+		}
+
+		foreach (var attribute in type.GetAttributes())
+		{
+			if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static List<ITypeSymbol> GetRequiredComponents(INamedTypeSymbol type, INamedTypeSymbol? attributeType)
@@ -151,7 +166,15 @@ public sealed partial class FerriteLifecycleGenerator
 					return false;
 				}
 
-				return named.TypeArguments.All(x => IsAccessible(x, compilation));
+				foreach (var typeArgument in named.TypeArguments)
+				{
+					if (!IsAccessible(typeArgument, compilation))
+					{
+						return false;
+					}
+				}
+
+				return true;
 			default:
 				return true;
 		}
@@ -229,6 +252,18 @@ public sealed partial class FerriteLifecycleGenerator
 		return TypeName(type, null);
 	}
 
+	private static string CachedTypeName(ITypeSymbol type, Dictionary<ITypeSymbol, string> cache)
+	{
+		if (cache.TryGetValue(type, out var name))
+		{
+			return name;
+		}
+
+		name = TypeName(type);
+		cache[type] = name;
+		return name;
+	}
+
 	private static string TypeName(ITypeSymbol type, Dictionary<ITypeParameterSymbol, string>? renames)
 	{
 		if (type is IDynamicTypeSymbol)
@@ -257,16 +292,16 @@ public sealed partial class FerriteLifecycleGenerator
 		return type.ToDisplayString(FullyQualified);
 	}
 
-	private static string PatternTypeName(ITypeSymbol type)
+	private static string PatternTypeName(ITypeSymbol type, Dictionary<ITypeSymbol, string> cache)
 	{
 		if (type is INamedTypeSymbol named
 			&& named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
 			&& named.TypeArguments.Length == 1)
 		{
-			return PatternTypeName(named.TypeArguments[0]);
+			return PatternTypeName(named.TypeArguments[0], cache);
 		}
 
-		return TypeName(type);
+		return CachedTypeName(type, cache);
 	}
 
 	private static string NamedTypeName(INamedTypeSymbol named, Dictionary<ITypeParameterSymbol, string>? renames)
@@ -308,7 +343,7 @@ public sealed partial class FerriteLifecycleGenerator
 		return builder.ToString();
 	}
 
-	private static void AppendConstraints(StringBuilder source, ITypeParameterSymbol parameter, Dictionary<ITypeParameterSymbol, string>? renames)
+	private static void AppendConstraints(StringBuilder source, ITypeParameterSymbol parameter, Dictionary<ITypeParameterSymbol, string>? renames, Dictionary<ITypeSymbol, string> typeNames)
 	{
 		var constraints = new List<string>();
 		if (parameter.HasUnmanagedTypeConstraint)
@@ -331,7 +366,7 @@ public sealed partial class FerriteLifecycleGenerator
 
 		foreach (var type in parameter.ConstraintTypes)
 		{
-			constraints.Add(TypeName(type, renames));
+			constraints.Add(renames != null && renames.Count > 0 ? TypeName(type, renames) : CachedTypeName(type, typeNames));
 		}
 
 		if (parameter.HasConstructorConstraint && !parameter.HasValueTypeConstraint && !parameter.HasUnmanagedTypeConstraint)

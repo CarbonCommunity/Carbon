@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -199,33 +198,62 @@ public sealed partial class FerriteLifecycleGenerator
 			return methods;
 		}
 
-		var remaining = new List<IMethodSymbol>(methods);
-		var result = new List<IMethodSymbol>(methods.Count);
-		while (remaining.Count > 0)
+		var count = methods.Count;
+		var parameterTypes = new ITypeSymbol?[count];
+		for (var i = 0; i < count; i++)
 		{
-			var index = 0;
-			for (var j = 0; j < remaining.Count; j++)
-			{
-				var parameter = ParameterType(remaining[j]);
-				var moreSpecific = false;
-				for (var k = 0; k < remaining.Count; k++)
-				{
-					if (k != j && MoreSpecific(ParameterType(remaining[k]), parameter, compilation))
-					{
-						moreSpecific = true;
-						break;
-					}
-				}
+			parameterTypes[i] = ParameterType(methods[i]);
+		}
 
-				if (!moreSpecific)
+		var moreSpecific = new bool[count, count];
+		var dominated = new int[count];
+		for (var i = 0; i < count; i++)
+		{
+			for (var j = 0; j < count; j++)
+			{
+				if (i != j && MoreSpecific(parameterTypes[i], parameterTypes[j], compilation))
+				{
+					moreSpecific[i, j] = true;
+					dominated[j]++;
+				}
+			}
+		}
+
+		var removed = new bool[count];
+		var result = new List<IMethodSymbol>(count);
+		for (var step = 0; step < count; step++)
+		{
+			var index = -1;
+			for (var j = 0; j < count; j++)
+			{
+				if (!removed[j] && dominated[j] == 0)
 				{
 					index = j;
 					break;
 				}
 			}
 
-			result.Add(remaining[index]);
-			remaining.RemoveAt(index);
+			if (index < 0)
+			{
+				for (var j = 0; j < count; j++)
+				{
+					if (!removed[j])
+					{
+						index = j;
+						break;
+					}
+				}
+			}
+
+			removed[index] = true;
+			result.Add(methods[index]);
+			for (var j = 0; j < count; j++)
+			{
+				if (!removed[j] && moreSpecific[index, j])
+				{
+					dominated[j]--;
+				}
+			}
 		}
 
 		return result;
@@ -269,9 +297,12 @@ public sealed partial class FerriteLifecycleGenerator
 			}
 		}
 
-		if (a.AllInterfaces.Any(x => SymbolEqualityComparer.Default.Equals(x, b)))
+		foreach (var implementedInterface in a.AllInterfaces)
 		{
-			return true;
+			if (SymbolEqualityComparer.Default.Equals(implementedInterface, b))
+			{
+				return true;
+			}
 		}
 
 		if (a is ITypeParameterSymbol || b is ITypeParameterSymbol)

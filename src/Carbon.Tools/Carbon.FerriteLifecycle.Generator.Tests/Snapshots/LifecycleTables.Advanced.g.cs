@@ -359,7 +359,6 @@ namespace Ferrite.Generated.Lifecycle
 						((global::Tests.GenericBase<object>)target).Execute(((object)arg0));
 						return true;
 					}
-					ScriptType.MessageNotFound(target, "Execute");
 					return true;
 				}
 				default:
@@ -815,72 +814,31 @@ namespace Ferrite.Generated.Lifecycle
 						((global::Tests.MessageComponent)target).Take(((int)((int)n7)));
 						return true;
 					}
-					if (value is int arg8)
+					if (value is long arg8)
 					{
-						((global::Tests.MessageComponent)target).Take(((int?)arg8));
+						((global::Tests.MessageComponent)target).Take(((long)arg8));
 						return true;
 					}
-					if (value is long arg9)
+					if (value is uint n9)
 					{
-						((global::Tests.MessageComponent)target).Take(((long)arg9));
+						((global::Tests.MessageComponent)target).Take(((long)((long)n9)));
 						return true;
 					}
-					if (value is char n10)
+					if (value is string arg10)
 					{
-						((global::Tests.MessageComponent)target).Take(((long)((long)n10)));
+						((global::Tests.MessageComponent)target).Take(((string)arg10));
 						return true;
 					}
-					if (value is sbyte n11)
+					if (value is object[] arg11)
 					{
-						((global::Tests.MessageComponent)target).Take(((long)((long)n11)));
+						((global::Tests.MessageComponent)target).Take(((object[])arg11));
 						return true;
 					}
-					if (value is byte n12)
+					if (value is object arg12)
 					{
-						((global::Tests.MessageComponent)target).Take(((long)((long)n12)));
+						((global::Tests.MessageComponent)target).Take(((object)arg12));
 						return true;
 					}
-					if (value is short n13)
-					{
-						((global::Tests.MessageComponent)target).Take(((long)((long)n13)));
-						return true;
-					}
-					if (value is ushort n14)
-					{
-						((global::Tests.MessageComponent)target).Take(((long)((long)n14)));
-						return true;
-					}
-					if (value is int n15)
-					{
-						((global::Tests.MessageComponent)target).Take(((long)((long)n15)));
-						return true;
-					}
-					if (value is uint n16)
-					{
-						((global::Tests.MessageComponent)target).Take(((long)((long)n16)));
-						return true;
-					}
-					if (value is string arg17)
-					{
-						((global::Tests.MessageComponent)target).Take(((string)arg17));
-						return true;
-					}
-					if (value is object[] arg18)
-					{
-						((global::Tests.MessageComponent)target).Take(((object[])arg18));
-						return true;
-					}
-					if (value is object arg19)
-					{
-						((global::Tests.MessageComponent)target).Take(((object)arg19));
-						return true;
-					}
-					if (value is object param20)
-					{
-						((global::Tests.MessageComponent)target).Take(((object[])new object[] { param20 }));
-						return true;
-					}
-					ScriptType.MessageNotFound(target, "Take");
 					return true;
 				}
 				case "Echo":
@@ -900,7 +858,6 @@ namespace Ferrite.Generated.Lifecycle
 						((global::Tests.MessageComponent)target).Echo(((object)arg1));
 						return true;
 					}
-					ScriptType.MessageNotFound(target, "Echo");
 					return true;
 				}
 				case "Zero":
@@ -975,39 +932,9 @@ namespace Ferrite.Generated.Lifecycle
 						((global::Tests.MessageComponent)target).Numeric(((long)arg8));
 						return true;
 					}
-					if (value is char n9)
+					if (value is uint n9)
 					{
 						((global::Tests.MessageComponent)target).Numeric(((long)((long)n9)));
-						return true;
-					}
-					if (value is sbyte n10)
-					{
-						((global::Tests.MessageComponent)target).Numeric(((long)((long)n10)));
-						return true;
-					}
-					if (value is byte n11)
-					{
-						((global::Tests.MessageComponent)target).Numeric(((long)((long)n11)));
-						return true;
-					}
-					if (value is short n12)
-					{
-						((global::Tests.MessageComponent)target).Numeric(((long)((long)n12)));
-						return true;
-					}
-					if (value is ushort n13)
-					{
-						((global::Tests.MessageComponent)target).Numeric(((long)((long)n13)));
-						return true;
-					}
-					if (value is int n14)
-					{
-						((global::Tests.MessageComponent)target).Numeric(((long)((long)n14)));
-						return true;
-					}
-					if (value is uint n15)
-					{
-						((global::Tests.MessageComponent)target).Numeric(((long)((long)n15)));
 						return true;
 					}
 					ScriptType.MessageNotFound(target, "Numeric");
@@ -1030,7 +957,6 @@ namespace Ferrite.Generated.Lifecycle
 						((global::Tests.MessageComponent)target).ParamsOnly(((object[])new object[] { param1 }));
 						return true;
 					}
-					ScriptType.MessageNotFound(target, "ParamsOnly");
 					return true;
 				}
 				default:

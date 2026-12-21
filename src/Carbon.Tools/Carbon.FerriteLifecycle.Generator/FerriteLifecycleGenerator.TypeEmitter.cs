@@ -23,7 +23,7 @@ public sealed partial class FerriteLifecycleGenerator
 		List<ITypeSymbol> requiredComponents)
 	{
 		var typeName = TypeName(type);
-		var typeNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default)
+		var typeNames = new Dictionary<ITypeSymbol, string>(SymbolEqualityComparer.Default)
 		{
 			[type] = typeName
 		};
@@ -154,7 +154,7 @@ public sealed partial class FerriteLifecycleGenerator
 							continue;
 						}
 
-						var key = TypeName(candidate.Parameters[0].Type);
+						var key = CachedTypeName(candidate.Parameters[0].Type, typeNames);
 						if (candidateTypes.Add(key))
 						{
 							candidates.Add(candidate);
@@ -189,12 +189,7 @@ public sealed partial class FerriteLifecycleGenerator
 			Dictionary<ITypeParameterSymbol, string>? holderRenames = null;
 			if (methodTargets.TryGetValue(method, out var targetType) && targetType is INamedTypeSymbol named)
 			{
-				if (!typeNames.TryGetValue(named, out var namedTypeName))
-				{
-					namedTypeName = TypeName(named);
-					typeNames[named] = namedTypeName;
-				}
-
+				var namedTypeName = CachedTypeName(named, typeNames);
 				openTarget = namedTypeName;
 				closedTarget = namedTypeName;
 				if (!direct && HasAnyTypeArguments(named))
@@ -225,7 +220,7 @@ public sealed partial class FerriteLifecycleGenerator
 					holderRenames = holderInfo.Renames;
 					openTarget = TypeName(definition, holderRenames);
 					closedTarget = namedTypeName;
-					typeArguments = string.Join(", ", allTypeArguments.Select(x => TypeName(x)));
+					typeArguments = string.Join(", ", allTypeArguments.Select(x => CachedTypeName(x, typeNames)));
 					signatureMethod = method.OriginalDefinition;
 				}
 			}
@@ -344,7 +339,7 @@ public sealed partial class FerriteLifecycleGenerator
 		{
 			if (!pair.Value.Direct && pair.Value.Holder == "A")
 			{
-				EmitAccessor(source, pair.Key, pair.Value.Method, pair.Value.OpenTargetType, pair.Value.SignatureMethod, pair.Value.Renames);
+				EmitAccessor(source, pair.Key, pair.Value.Method, pair.Value.OpenTargetType, pair.Value.SignatureMethod, pair.Value.Renames, typeNames);
 			}
 		}
 
@@ -357,14 +352,14 @@ public sealed partial class FerriteLifecycleGenerator
 				.Append(string.Join(", ", holder.TypeParameters.Select(x => holder.Renames[x]))).AppendLine(">");
 			foreach (var parameter in holder.TypeParameters)
 			{
-				AppendConstraints(source, parameter, holder.Renames);
+				AppendConstraints(source, parameter, holder.Renames, typeNames);
 			}
 			source.AppendLine("\t\t{");
 			foreach (var pair in accessors)
 			{
 				if (!pair.Value.Direct && pair.Value.Holder == holder.Name)
 				{
-					EmitAccessor(source, pair.Key, pair.Value.Method, pair.Value.OpenTargetType, pair.Value.SignatureMethod, pair.Value.Renames);
+					EmitAccessor(source, pair.Key, pair.Value.Method, pair.Value.OpenTargetType, pair.Value.SignatureMethod, pair.Value.Renames, typeNames);
 				}
 			}
 			source.AppendLine("\t\t}");
@@ -409,7 +404,7 @@ public sealed partial class FerriteLifecycleGenerator
 		if (requiredComponents.Count > 0)
 		{
 			source.Append("\t\tprivate static readonly Type[] RequiredComponentsValue = new Type[] { ")
-				.Append(string.Join(", ", requiredComponents.Select(x => "typeof(" + TypeName(x) + ")")))
+				.Append(string.Join(", ", requiredComponents.Select(x => "typeof(" + CachedTypeName(x, typeNames) + ")")))
 				.AppendLine(" };");
 			source.AppendLine("\t\tpublic override Type[] RequiredComponents => RequiredComponentsValue;");
 			source.AppendLine();
@@ -435,14 +430,14 @@ public sealed partial class FerriteLifecycleGenerator
 		{
 			source.AppendLine("\t\tpublic override IEnumerator StartRoutine(MonoBehaviour target)");
 			source.AppendLine("\t\t{");
-			source.Append("\t\t\treturn ").Append(CallExpression(startRoutine, accessors, null, false, iEnumerator)).AppendLine(";");
+			source.Append("\t\t\treturn ").Append(CallExpression(startRoutine, accessors, null, false, iEnumerator, typeNames)).AppendLine(";");
 			source.AppendLine("\t\t}");
 			source.AppendLine();
 		}
 
-		EmitUpdateOverride(source, "FixedUpdateOne", fixedUpdate, accessors);
-		EmitUpdateOverride(source, "UpdateOne", update, accessors);
-		EmitUpdateOverride(source, "LateUpdateOne", lateUpdate, accessors);
+		EmitUpdateOverride(source, "FixedUpdateOne", fixedUpdate, accessors, typeNames);
+		EmitUpdateOverride(source, "UpdateOne", update, accessors, typeNames);
+		EmitUpdateOverride(source, "LateUpdateOne", lateUpdate, accessors, typeNames);
 
 		if (noArgument.Count > 0)
 		{
@@ -453,7 +448,7 @@ public sealed partial class FerriteLifecycleGenerator
 			foreach (var (method, message) in noArgument)
 			{
 				source.Append("\t\t\t\tcase ScriptMessage.").Append(message.ToString()).AppendLine(":");
-				source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, null, false, iEnumerator)).AppendLine(";");
+				source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, null, false, iEnumerator, typeNames)).AppendLine(";");
 				source.AppendLine("\t\t\t\t\tbreak;");
 			}
 			source.AppendLine("\t\t\t\tdefault:");
@@ -475,15 +470,15 @@ public sealed partial class FerriteLifecycleGenerator
 				source.Append("\t\t\t\tcase ScriptMessage.").Append(message.ToString()).AppendLine(":");
 				if (method.Parameters.Length == 0)
 				{
-					source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, null, false, iEnumerator)).AppendLine(";");
+					source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, null, false, iEnumerator, typeNames)).AppendLine(";");
 				}
 				else
 				{
-					var parameterType = TypeName(method.Parameters[0].Type);
+					var parameterType = CachedTypeName(method.Parameters[0].Type, typeNames);
 					var value = method.Parameters[0].Type.IsValueType
 						? "((" + parameterType + ")argument)"
 						: "Unsafe.As<" + parameterType + ">(argument)";
-					source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, value, false, iEnumerator)).AppendLine(";");
+					source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, value, false, iEnumerator, typeNames)).AppendLine(";");
 				}
 				source.AppendLine("\t\t\t\t\tbreak;");
 			}
@@ -506,7 +501,7 @@ public sealed partial class FerriteLifecycleGenerator
 			{
 				source.Append("\t\t\t\tcase ScriptMessage.").Append(message.ToString()).AppendLine(":");
 				string? arg = method.Parameters.Length == 0 ? null : "value";
-				source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, arg, false, iEnumerator)).AppendLine(";");
+				source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, arg, false, iEnumerator, typeNames)).AppendLine(";");
 				source.AppendLine("\t\t\t\t\tbreak;");
 			}
 			source.AppendLine("\t\t\t\tdefault:");
@@ -525,7 +520,7 @@ public sealed partial class FerriteLifecycleGenerator
 			source.AppendLine("\t\t\t{");
 			foreach (var pair in sendMethods)
 			{
-				EmitSendCase(source, pair.Key, pair.Value, accessors, iEnumerator, compilation);
+				EmitSendCase(source, pair.Key, pair.Value, accessors, iEnumerator, compilation, typeNames);
 			}
 			source.AppendLine("\t\t\t\tdefault:");
 			source.AppendLine("\t\t\t\t\treturn SendToOutsideBase(target, name, value, ref called);");
@@ -542,7 +537,7 @@ public sealed partial class FerriteLifecycleGenerator
 			source.AppendLine("\t\t\t{");
 			foreach (var group in messageGroups)
 			{
-				EmitSendMessageCase(source, group, accessors, iEnumerator, compilation);
+				EmitSendMessageCase(source, group, accessors, iEnumerator, compilation, typeNames);
 			}
 			source.AppendLine("\t\t\t\tdefault:");
 			source.AppendLine("\t\t\t\t\treturn SendMessageToOutsideBase(target, name, value);");

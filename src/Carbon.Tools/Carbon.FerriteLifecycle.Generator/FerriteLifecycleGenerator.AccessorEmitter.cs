@@ -10,7 +10,7 @@ namespace Carbon.FerriteLifecycle;
 
 public sealed partial class FerriteLifecycleGenerator
 {
-	private static void EmitUpdateOverride(StringBuilder source, string methodName, IMethodSymbol? method, Dictionary<IMethodSymbol, AccessorInfo> accessors)
+	private static void EmitUpdateOverride(StringBuilder source, string methodName, IMethodSymbol? method, Dictionary<IMethodSymbol, AccessorInfo> accessors, Dictionary<ITypeSymbol, string> typeNames)
 	{
 		if (method == null)
 		{
@@ -19,12 +19,12 @@ public sealed partial class FerriteLifecycleGenerator
 
 		source.Append("\t\tpublic override void ").Append(methodName).AppendLine("(MonoBehaviour target)");
 		source.AppendLine("\t\t{");
-		source.Append("\t\t\t").Append(CallExpression(method, accessors, null, false, null)).AppendLine(";");
+		source.Append("\t\t\t").Append(CallExpression(method, accessors, null, false, null, typeNames)).AppendLine(";");
 		source.AppendLine("\t\t}");
 		source.AppendLine();
 	}
 
-	private static void EmitAccessor(StringBuilder source, IMethodSymbol method, string accessor, string targetType, IMethodSymbol signatureMethod, Dictionary<ITypeParameterSymbol, string>? renames)
+	private static void EmitAccessor(StringBuilder source, IMethodSymbol method, string accessor, string targetType, IMethodSymbol signatureMethod, Dictionary<ITypeParameterSymbol, string>? renames, Dictionary<ITypeSymbol, string> typeNames)
 	{
 		string returnType;
 		if (signatureMethod.ReturnsVoid)
@@ -33,7 +33,9 @@ public sealed partial class FerriteLifecycleGenerator
 		}
 		else
 		{
-			var typeName = TypeName(signatureMethod.ReturnType, renames);
+			var typeName = renames != null && renames.Count > 0
+				? TypeName(signatureMethod.ReturnType, renames)
+				: CachedTypeName(signatureMethod.ReturnType, typeNames);
 			returnType = signatureMethod.ReturnsByRef
 				? "ref " + typeName
 				: signatureMethod.ReturnsByRefReadonly ? "ref readonly " + typeName : typeName;
@@ -45,7 +47,10 @@ public sealed partial class FerriteLifecycleGenerator
 			.Append(targetType).Append(" target");
 		foreach (var parameter in signatureMethod.Parameters)
 		{
-			source.Append(", ").Append(TypeName(parameter.Type, renames)).Append(" value");
+			var parameterType = renames != null && renames.Count > 0
+				? TypeName(parameter.Type, renames)
+				: CachedTypeName(parameter.Type, typeNames);
+			source.Append(", ").Append(parameterType).Append(" value");
 		}
 		source.AppendLine(");");
 	}
