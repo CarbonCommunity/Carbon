@@ -1146,42 +1146,42 @@ namespace Ferrite.Generated.Lifecycle
 						ScriptType.MessageArgumentCount(target, "OnJointBreak", 0, 1);
 						return true;
 					}
-					if (value is double n0)
+					if (value is int n0)
 					{
 						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n0)));
 						return true;
 					}
-					if (value is float arg1)
+					if (value is double n1)
 					{
-						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)arg1));
+						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n1)));
 						return true;
 					}
-					if (value is char n2)
+					if (value is float arg2)
 					{
-						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n2)));
+						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)arg2));
 						return true;
 					}
-					if (value is sbyte n3)
+					if (value is char n3)
 					{
 						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n3)));
 						return true;
 					}
-					if (value is byte n4)
+					if (value is sbyte n4)
 					{
 						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n4)));
 						return true;
 					}
-					if (value is short n5)
+					if (value is byte n5)
 					{
 						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n5)));
 						return true;
 					}
-					if (value is ushort n6)
+					if (value is short n6)
 					{
 						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n6)));
 						return true;
 					}
-					if (value is int n7)
+					if (value is ushort n7)
 					{
 						((global::Tests.PhysicalComponent)target).OnJointBreak(((float)((float)n7)));
 						return true;

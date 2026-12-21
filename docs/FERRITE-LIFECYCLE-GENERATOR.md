@@ -101,8 +101,10 @@ A table is emitted only when the complete type can be represented safely. A skip
 never partially registered: no table is emitted for it and no provider entry is added, so Ferrite
 must use the original reflection path for the entire type. Skipped types are reported as
 `FER3002`; unexpected generation failures are reported as `FER3001`. Both are warnings and do not
-fail plugin compilation. A failure while generating one type skips that type and does not stop
-generation for other types.
+fail plugin compilation unless the compilation promotes warnings to errors; projects using
+`TreatWarningsAsErrors` can suppress intentional fallbacks with `NoWarn` for `FER3001`-`FER3003`.
+A failure while generating one type skips that type and does not stop generation for other
+types.
 
 A skipped type that declares `FixedUpdate`, `Update` or `LateUpdate` callbacks also reports
 `FER3003`. `FER3003` identifies fallback tables that run on hot per-frame paths, so the fallback
@@ -115,13 +117,17 @@ Types are skipped when they are:
   types; non-generic types derived from closed generic base types are supported when their
   signatures can be represented safely;
 - file-local;
-- obsolete as error;
+- obsolete as error or marked with a custom `ObsoleteAttribute.DiagnosticId`;
+- experimental, or derived from an experimental, inaccessible or ref-like base level;
 - inaccessible to generated code;
 - contain a dispatch signature that cannot be emitted safely; or
 - reference an inaccessible `RequireComponent` type.
 
 Private nested parameter types and other inaccessible signatures therefore fall back for the
-whole type rather than producing a partial table.
+whole type rather than producing a partial table. Members that are obsolete or experimental,
+constructors on types with `required` members, and other non-directly-callable callbacks use
+`UnsafeAccessor`; unbound partial method definitions are ignored, and tuple parameters are
+rendered as `ValueTuple` types and patterns.
 
 Each type's table and its `FER3001`/`FER3002`/`FER3003` diagnostics are emitted independently in
 deterministic compilation-tree order. Provider registrations are sorted by fully qualified name.

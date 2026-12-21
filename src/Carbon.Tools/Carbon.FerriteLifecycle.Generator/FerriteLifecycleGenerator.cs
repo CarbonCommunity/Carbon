@@ -111,7 +111,12 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 
 			if (IsObsoleteError(type))
 			{
-				return Skip("the type is marked obsolete as error");
+				return Skip("the type is marked obsolete as error or has a custom obsolete diagnostic id");
+			}
+
+			if (IsExperimental(type))
+			{
+				return Skip("the type is marked experimental");
 			}
 
 			if (!IsAccessible(type, compilation))
@@ -121,6 +126,11 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 
 			var methodTargets = new Dictionary<IMethodSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
 			var levels = CollectLevels(type, monoBehaviour, methodTargets, compilation);
+			if (levels == null)
+			{
+				return Skip("a base type is not accessible to generated code");
+			}
+
 			if (HasUnsupportedDispatchSignatures(levels, compilation))
 			{
 				return Skip("a dispatch signature cannot be emitted safely");

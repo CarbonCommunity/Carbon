@@ -843,16 +843,423 @@ public sealed partial class GeneratorTests
 				{
 					public void Update() { Tracker.Log.Add("obsolete"); }
 				}
+
+				[Obsolete("custom", DiagnosticId = "CUSTOM001")]
+				public class CustomObsoleteBehaviour : MonoBehaviour
+				{
+					public void Update() { Tracker.Log.Add("custom-obsolete"); }
+				}
 			}
 			""";
 
 		var (generated, generatedSource, _) = Build(source);
 		Assert.DoesNotContain("FileLocalBehaviour", generatedSource);
 		Assert.DoesNotContain("ObsoleteBehaviour", generatedSource);
+		Assert.DoesNotContain("CustomObsoleteBehaviour", generatedSource);
 		Assert.Contains("global::Tests.@class", generatedSource);
 		Assert.Contains("#pragma warning disable CS0612, CS0618, CS0619", generatedSource);
 		Assert.NotNull(generated.Table("Tests.KeywordDerived"));
 		Assert.Null(generated.Table("Tests.ObsoleteBehaviour"));
+		Assert.Null(generated.Table("Tests.CustomObsoleteBehaviour"));
+	}
+
+	[Fact]
+	public static void NumericSpecialFirstOverloadsMatchReflection()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class NumericOrder : MonoBehaviour
+				{
+					public void FirstFloat(float value) { Tracker.Log.Add("FirstFloat:float"); }
+					public void FirstFloat(int value) { Tracker.Log.Add("FirstFloat:int"); }
+					public void FirstDouble(double value) { Tracker.Log.Add("FirstDouble:double"); }
+					public void FirstDouble(int value) { Tracker.Log.Add("FirstDouble:int"); }
+					public void FirstDouble(float value) { Tracker.Log.Add("FirstDouble:float"); }
+					public void FirstInt(int value) { Tracker.Log.Add("FirstInt:int"); }
+					public void FirstInt(double value) { Tracker.Log.Add("FirstInt:double"); }
+				}
+			}
+			""";
+
+		AssertParity(source, "Tests.NumericOrder", (table, results) =>
+		{
+			var cases = new (string Name, object Value)[]
+			{
+				("FirstFloat", 5),
+				("FirstFloat", 5.5f),
+				("FirstFloat", 5.5),
+				("FirstFloat", (byte)5),
+				("FirstDouble", 5),
+				("FirstDouble", 5.5f),
+				("FirstDouble", 5.5),
+				("FirstInt", 5),
+				("FirstInt", 5.5f),
+				("FirstInt", 5.5)
+			};
+			foreach (var (name, value) in cases)
+			{
+				results.Add("msg:" + name + ":" + table.SendMessage("Tests.NumericOrder", name, value));
+			}
+		});
+	}
+
+	[Fact]
+	public static void RequiredMembersUseUnsafeConstructionAndCompile()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class RequiredBase : MonoBehaviour
+				{
+					public required string Name { get; set; }
+					public void Awake() { Tracker.Log.Add("awake:" + Name); }
+				}
+
+				public class RequiredDerived : RequiredBase
+				{
+					public required int Id { get; set; }
+					public void Update() { Tracker.Log.Add("update:" + Id + ":" + Name); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			foreach (var typeName in new[] { "Tests.RequiredBase", "Tests.RequiredDerived" })
+			{
+				var table = generated.Table(typeName)!;
+				Assert.True(table.CanCreate);
+				Assert.NotNull(table.Create());
+				Assert.Equal(generated.Reflection(typeName).CanCreate, table.CanCreate);
+			}
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public static void TupleParametersCompileAndDispatch()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class TupleHost : MonoBehaviour
+				{
+					public void Pair((int Id, string Name) value) { Tracker.Log.Add("pair:" + value.Id + ":" + value.Name); }
+					public void NullablePair((int Id, string Name)? value) { Tracker.Log.Add("nullable:" + (value.HasValue ? value.Value.Id.ToString() : "null")); }
+					public void Many(params (int Id, string Name)[] values) { Tracker.Log.Add("many:" + values.Length); }
+					public void NullableArray((int Id, string Name)?[] values) { Tracker.Log.Add("nullable-array:" + values.Length + ":" + (values[0].HasValue ? values[0].Value.Id.ToString() : "null")); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.TupleHost")!;
+			var target = table.CreateInstance("Tests.TupleHost");
+			Assert.True(table.SendMessage(target, "Pair", (7, "seven")));
+			Assert.True(table.SendMessage(target, "NullablePair", (8, "eight")));
+			Assert.True(table.SendMessage(target, "Many", (9, "nine")));
+			Assert.True(table.SendMessage(target, "NullableArray", new (int Id, string Name)?[] { (10, "ten") }));
+			Assert.Equal(new[] { "pair:7:seven", "nullable:8", "many:1", "nullable-array:1:10" }, Trace(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public static void UnboundPartialMethodsAreIgnoredWhileBoundOnesDispatch()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public partial class PartialMethods : MonoBehaviour
+				{
+					partial void Update();
+					partial void Start();
+					partial void Echo(int value);
+					partial void Bound(int value);
+					partial void Bound(int value) { Tracker.Log.Add("bound:" + value); }
+					public void Awake() { Tracker.Log.Add("awake"); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.PartialMethods")!;
+			Assert.Equal(generated.Reflection("Tests.PartialMethods").Messages, table.Messages);
+			Assert.True((table.Messages & table.Flag("Update")) == 0);
+			Assert.False(table.SendMessage("Tests.PartialMethods", "Update", null));
+			Assert.False(table.SendMessage("Tests.PartialMethods", "Start", null));
+			Assert.False(table.SendMessage("Tests.PartialMethods", "Echo", 3));
+			Assert.True(table.SendMessage("Tests.PartialMethods", "Bound", 7));
+			Assert.Equal(new[] { "bound:7" }, Trace(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public static void ObsoleteErrorMembersUseAccessorsAndCompile()
+	{
+		var source = """
+			using System;
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class ObsoleteMembers : MonoBehaviour
+				{
+					[Obsolete("ctor", true)]
+					public ObsoleteMembers() { Tracker.Log.Add("ctor"); }
+
+					[Obsolete("awake", true)]
+					public void Awake() { Tracker.Log.Add("awake"); }
+
+					[Obsolete("echo", true)]
+					public void Echo(int value) { Tracker.Log.Add("echo:" + value); }
+
+					public void Update() { Tracker.Log.Add("update"); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.ObsoleteMembers")!;
+			var target = table.Create();
+			Assert.NotNull(target);
+			table.InvokeMessage(target, "Awake");
+			table.UpdateOne(target);
+			Assert.True(table.SendMessage(target, "Echo", 5));
+			Assert.True(table.Send(target, "Echo", 6, out var called));
+			Assert.True(called);
+			Assert.Equal(new[] { "ctor", "awake", "update", "echo:5", "echo:6" }, Trace(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public static void ObsoleteCustomDiagnosticIdMembersUseAccessorsAndCompile()
+	{
+		var source = """
+			using System;
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class CustomObsoleteMembers : MonoBehaviour
+				{
+					[Obsolete("ctor", DiagnosticId = "CUSTOM002")]
+					public CustomObsoleteMembers() { Tracker.Log.Add("ctor"); }
+
+					[Obsolete("awake", DiagnosticId = "CUSTOM002")]
+					public void Awake() { Tracker.Log.Add("awake"); }
+
+					[Obsolete("echo", DiagnosticId = "CUSTOM002")]
+					public void Echo(int value) { Tracker.Log.Add("echo:" + value); }
+
+					public void Update() { Tracker.Log.Add("update"); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.CustomObsoleteMembers")!;
+			var target = table.Create();
+			Assert.NotNull(target);
+			table.InvokeMessage(target, "Awake");
+			table.UpdateOne(target);
+			Assert.True(table.SendMessage(target, "Echo", 5));
+			Assert.Equal(new[] { "ctor", "awake", "update", "echo:5" }, Trace(generated));
+			return true;
+		}, warningsAsErrors: true);
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public static void ShadowingHotCallbackDoesNotReportBaseFallback()
+	{
+		var source = """
+			using System.Diagnostics.CodeAnalysis;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				[Experimental("HOT001")]
+				public class HiddenHotBase : MonoBehaviour
+				{
+					public void Update() { }
+				}
+
+				#pragma warning disable HOT001
+				public class HiddenHotDerived : HiddenHotBase
+				{
+					public new int Update() => 0;
+				}
+				#pragma warning restore HOT001
+
+				public class NormalHotBehaviour : MonoBehaviour
+				{
+					public void Update() { }
+				}
+			}
+			""";
+
+		var (generated, _, _) = Build(source);
+		Assert.NotNull(generated.Table("Tests.NormalHotBehaviour"));
+		Assert.Null(generated.Table("Tests.HiddenHotDerived"));
+		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.HiddenHotDerived", StringComparison.Ordinal));
+		Assert.DoesNotContain(generated.GeneratorDiagnostics, x => x.Id == "FER3003" && x.GetMessage().Contains("Tests.HiddenHotDerived", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public static void ExperimentalTypesAndMembersRespectFallbackAndAccessors()
+	{
+		var source = """
+			using System.Collections.Generic;
+			using System.Diagnostics.CodeAnalysis;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				[Experimental("EXP001")]
+				public class ExperimentalBase : MonoBehaviour
+				{
+					public void Awake() { Tracker.Log.Add("base-awake"); }
+				}
+
+				#pragma warning disable EXP001
+				public class ExperimentalBaseDerived : ExperimentalBase
+				{
+					public void Update() { Tracker.Log.Add("derived-update"); }
+				}
+				#pragma warning restore EXP001
+
+				[Experimental("EXP002")]
+				public class ExperimentalBehaviour : MonoBehaviour
+				{
+					public void Update() { Tracker.Log.Add("experimental-behaviour"); }
+				}
+
+				public class ExperimentalMembers : MonoBehaviour
+				{
+					[Experimental("EXP003")]
+					public ExperimentalMembers() { Tracker.Log.Add("ctor"); }
+
+					[Experimental("EXP003")]
+					public void Awake() { Tracker.Log.Add("awake"); }
+
+					[Experimental("EXP003")]
+					public void Echo(int value) { Tracker.Log.Add("echo:" + value); }
+
+					public void Update() { Tracker.Log.Add("update"); }
+				}
+			}
+			""";
+
+		var result = WithGenerated(source, generated =>
+		{
+			var table = generated.Table("Tests.ExperimentalMembers")!;
+			Assert.Null(generated.Table("Tests.ExperimentalBase"));
+			Assert.Null(generated.Table("Tests.ExperimentalBaseDerived"));
+			Assert.Null(generated.Table("Tests.ExperimentalBehaviour"));
+			Assert.DoesNotContain("ExperimentalBehaviour", generated.Source);
+			Assert.DoesNotContain("ExperimentalBase", generated.Source);
+			Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.ExperimentalBehaviour", StringComparison.Ordinal));
+			Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.ExperimentalBaseDerived", StringComparison.Ordinal));
+			var target = table.Create();
+			Assert.NotNull(target);
+			table.InvokeMessage(target, "Awake");
+			table.UpdateOne(target);
+			Assert.True(table.SendMessage(target, "Echo", 5));
+			Assert.Equal(new[] { "ctor", "awake", "update", "echo:5" }, Trace(generated));
+			return true;
+		});
+
+		Assert.True(result);
+	}
+
+	[Fact]
+	public void UnrepresentableBaseLevelsFallBackForTheWholeType()
+	{
+		var source = """
+			using System;
+			using System.Collections.Generic;
+			using Ferrite;
+			using Ferrite.Lifecycle;
+
+			namespace Tests
+			{
+				public static class Tracker { public static List<string> Log = new List<string>(); }
+
+				public class RefLikeBase<T> : MonoBehaviour where T : allows ref struct
+				{
+					public void Awake() { Tracker.Log.Add("base-awake"); }
+				}
+
+				public class RefLikeDerived : RefLikeBase<Span<int>>
+				{
+					public void Update() { Tracker.Log.Add("derived-update"); }
+				}
+
+				public class NormalBehaviour : MonoBehaviour
+				{
+					public void Update() { Tracker.Log.Add("normal"); }
+				}
+			}
+			""";
+
+		var (generated, generatedSource, _) = Build(source);
+		Assert.Null(generated.Table("Tests.RefLikeDerived"));
+		Assert.NotNull(generated.Table("Tests.NormalBehaviour"));
+		Assert.DoesNotContain("RefLikeDerived", generatedSource);
+		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.RefLikeDerived", StringComparison.Ordinal));
 	}
 
 	[Fact]

@@ -77,6 +77,8 @@ public sealed partial class FerriteLifecycleGenerator
 			&& !method.IsGenericMethod
 			&& !method.ReturnsByRef
 			&& !method.ReturnsByRefReadonly
+			&& !IsObsoleteError(method)
+			&& !IsExperimental(method)
 			&& compilation.IsSymbolAccessibleWithin(method, compilation.Assembly);
 	}
 

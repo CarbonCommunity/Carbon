@@ -74,13 +74,17 @@ public sealed partial class FerriteLifecycleGenerator
 
 			foreach (var method in current.GetMembers().OfType<IMethodSymbol>())
 			{
-				if (method.MethodKind == MethodKind.Ordinary
-					&& !method.IsStatic
-					&& !method.IsGenericMethod
-					&& method.Parameters.Length == 0
-					&& method.ReturnsVoid
-					&& HotLifecycleNames.Contains(method.Name)
-					&& seen.Add(method.Name))
+				if (method.MethodKind != MethodKind.Ordinary
+					|| method.IsStatic
+					|| method.IsGenericMethod
+					|| method.Parameters.Length != 0
+					|| !HotLifecycleNames.Contains(method.Name)
+					|| !seen.Add(method.Name))
+				{
+					continue;
+				}
+
+				if (method.ReturnsVoid)
 				{
 					callbacks.Add(method.Name);
 				}

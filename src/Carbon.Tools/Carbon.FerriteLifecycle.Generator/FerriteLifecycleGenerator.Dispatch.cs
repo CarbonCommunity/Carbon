@@ -37,14 +37,14 @@ public sealed partial class FerriteLifecycleGenerator
 		public List<IMethodSymbol> Candidates = null!;
 	}
 
-	private static List<TypeLevel> CollectLevels(INamedTypeSymbol type, INamedTypeSymbol monoBehaviour, Dictionary<IMethodSymbol, ITypeSymbol> targets, Compilation compilation)
+	private static List<TypeLevel>? CollectLevels(INamedTypeSymbol type, INamedTypeSymbol monoBehaviour, Dictionary<IMethodSymbol, ITypeSymbol> targets, Compilation compilation)
 	{
 		var levels = new List<TypeLevel>();
 		for (var current = type; current != null && !SymbolEqualityComparer.Default.Equals(current, monoBehaviour); current = current.BaseType)
 		{
 			if (current.TypeKind != TypeKind.Class || !IsAccessible(current, compilation))
 			{
-				continue;
+				return null;
 			}
 
 			var declared = new List<IMethodSymbol>();
@@ -62,7 +62,8 @@ public sealed partial class FerriteLifecycleGenerator
 
 				if (method.MethodKind != MethodKind.Ordinary
 					|| method.IsStatic
-					|| method.IsGenericMethod)
+					|| method.IsGenericMethod
+					|| (method.IsPartialDefinition && method.PartialImplementationPart == null))
 				{
 					continue;
 				}

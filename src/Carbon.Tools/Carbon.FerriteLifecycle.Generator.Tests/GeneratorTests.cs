@@ -888,12 +888,12 @@ public sealed partial class GeneratorTests
 		return MetadataReference.CreateFromImage(stream.ToArray());
 	}
 
-	private static (Generated Generated, string Source, Compilation Compilation) Build(string source, bool compile = true)
+	private static (Generated Generated, string Source, Compilation Compilation) Build(string source, bool compile = true, bool warningsAsErrors = false)
 	{
-		return Build([source], compile);
+		return Build([source], compile, warningsAsErrors);
 	}
 
-	private static (Generated Generated, string Source, Compilation Compilation) Build(string[] sources, bool compile = true)
+	private static (Generated Generated, string Source, Compilation Compilation) Build(string[] sources, bool compile = true, bool warningsAsErrors = false)
 	{
 		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 		var stubTree = CSharpSyntaxTree.ParseText(Stubs, parseOptions, "Stubs.cs");
@@ -908,6 +908,7 @@ public sealed partial class GeneratorTests
 			References,
 			new CSharpCompilationOptions(
 				OutputKind.DynamicallyLinkedLibrary,
+				generalDiagnosticOption: warningsAsErrors ? ReportDiagnostic.Error : ReportDiagnostic.Default,
 				allowUnsafe: true,
 				nullableContextOptions: NullableContextOptions.Disable,
 				metadataImportOptions: MetadataImportOptions.All));
@@ -988,16 +989,16 @@ public sealed partial class GeneratorTests
 
 	private static readonly Lock Lock = new();
 
-	private static T WithGenerated<T>(string source, Func<Generated, T> action)
+	private static T WithGenerated<T>(string source, Func<Generated, T> action, bool warningsAsErrors = false)
 	{
-		return WithGenerated([source], action);
+		return WithGenerated([source], action, warningsAsErrors);
 	}
 
-	private static T WithGenerated<T>(string[] sources, Func<Generated, T> action)
+	private static T WithGenerated<T>(string[] sources, Func<Generated, T> action, bool warningsAsErrors = false)
 	{
 		lock (Lock)
 		{
-			var (generated, _, _) = Build(sources);
+			var (generated, _, _) = Build(sources, warningsAsErrors: warningsAsErrors);
 			return action(generated);
 		}
 	}

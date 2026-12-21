@@ -93,7 +93,8 @@ public sealed partial class FerriteLifecycleGenerator
 				}
 
 				if ((firstToCode == 9 && (fromCode == 13 || fromCode == 14))
-					|| (firstToCode == 13 && fromCode == 14))
+					|| (firstToCode == 13 && (fromCode == 9 || fromCode == 14))
+					|| (firstToCode == 14 && (fromCode == 9 || fromCode == 13)))
 				{
 					var keyword = KeywordFor(sourceType);
 					if (keyword == null || !emittedPatterns.Add(keyword))

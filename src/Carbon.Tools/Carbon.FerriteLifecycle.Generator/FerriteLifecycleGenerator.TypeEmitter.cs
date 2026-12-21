@@ -372,6 +372,9 @@ public sealed partial class FerriteLifecycleGenerator
 		IMethodSymbol? constructor = type.IsAbstract ? null : type.InstanceConstructors.FirstOrDefault(x => x.Parameters.Length == 0);
 		var canCreate = constructor != null;
 		var directCreate = constructor != null
+			&& !IsObsoleteError(constructor)
+			&& !IsExperimental(constructor)
+			&& !HasRequiredMembers(type)
 			&& (constructor.DeclaredAccessibility == Accessibility.Public
 				|| constructor.DeclaredAccessibility == Accessibility.Internal
 				|| constructor.DeclaredAccessibility == Accessibility.ProtectedOrInternal);

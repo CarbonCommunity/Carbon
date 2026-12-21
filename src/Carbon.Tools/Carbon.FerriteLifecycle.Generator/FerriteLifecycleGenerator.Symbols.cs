@@ -34,9 +34,9 @@ public sealed partial class FerriteLifecycleGenerator
 		["OnJointBreak"] = (ScriptMessages.OnJointBreak, "System.Single")
 	};
 
-	private static bool IsObsoleteError(INamedTypeSymbol type)
+	private static bool IsObsoleteError(ISymbol symbol)
 	{
-		for (var current = type; current != null; current = current.ContainingType)
+		for (var current = symbol; current != null; current = current.ContainingType)
 		{
 			foreach (var attribute in current.GetAttributes())
 			{
@@ -54,6 +54,48 @@ public sealed partial class FerriteLifecycleGenerator
 				{
 					return true;
 				}
+
+				if (attribute.ConstructorArguments.Length >= 3
+					&& attribute.ConstructorArguments[2].Value is string constructorDiagnosticId
+					&& constructorDiagnosticId.Length > 0)
+				{
+					return true;
+				}
+
+				foreach (var namedArgument in attribute.NamedArguments)
+				{
+					if (namedArgument.Key == "DiagnosticId"
+						&& namedArgument.Value.Value is string namedDiagnosticId
+						&& namedDiagnosticId.Length > 0)
+					{
+						return true;
+					}
+				}
+			}
+		}
+
+		return false;
+	}
+
+	private static bool IsExperimental(ISymbol symbol)
+	{
+		for (var current = symbol; current != null; current = current.ContainingType)
+		{
+			foreach (var attribute in current.GetAttributes())
+			{
+				var attributeClass = attribute.AttributeClass;
+				if (attributeClass is not { Name: "ExperimentalAttribute" }
+					|| attributeClass.ContainingNamespace is not
+					{
+						Name: "CodeAnalysis",
+						ContainingNamespace: { Name: "Diagnostics", ContainingNamespace: { Name: "System" } system }
+					}
+					|| system.ContainingNamespace?.IsGlobalNamespace != true)
+				{
+					continue;
+				}
+
+				return true;
 			}
 		}
 
@@ -95,6 +137,22 @@ public sealed partial class FerriteLifecycleGenerator
 			if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType))
 			{
 				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool HasRequiredMembers(INamedTypeSymbol type)
+	{
+		for (var current = type; current != null; current = current.BaseType)
+		{
+			foreach (var member in current.GetMembers())
+			{
+				if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+				{
+					return true;
+				}
 			}
 		}
 
@@ -156,7 +214,7 @@ public sealed partial class FerriteLifecycleGenerator
 			case IFunctionPointerTypeSymbol _:
 				return false;
 			case INamedTypeSymbol named:
-				if (named.TypeKind == TypeKind.Error || named.IsRefLikeType)
+				if (named.TypeKind == TypeKind.Error || named.IsRefLikeType || IsObsoleteError(named) || IsExperimental(named))
 				{
 					return false;
 				}
@@ -271,6 +329,11 @@ public sealed partial class FerriteLifecycleGenerator
 			return "object";
 		}
 
+		if (type is INamedTypeSymbol tuple && tuple.IsTupleType)
+		{
+			return NamedTypeName(tuple, renames);
+		}
+
 		if (renames != null && renames.Count > 0)
 		{
 			if (type is ITypeParameterSymbol typeParameter && renames.TryGetValue(typeParameter, out var mapped))
@@ -294,11 +357,40 @@ public sealed partial class FerriteLifecycleGenerator
 
 	private static string PatternTypeName(ITypeSymbol type, Dictionary<ITypeSymbol, string> cache)
 	{
-		if (type is INamedTypeSymbol named
-			&& named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
-			&& named.TypeArguments.Length == 1)
+		if (type is IArrayTypeSymbol array)
 		{
-			return PatternTypeName(named.TypeArguments[0], cache);
+			return PatternArrayElementTypeName(array.ElementType, cache)
+				+ "[" + new string(',', array.Rank - 1) + "]";
+		}
+
+		if (type is INamedTypeSymbol named)
+		{
+			if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+				&& named.TypeArguments.Length == 1)
+			{
+				return PatternTypeName(named.TypeArguments[0], cache);
+			}
+
+			if (named.IsTupleType)
+			{
+				return NamedTypeName(named, null);
+			}
+		}
+
+		return CachedTypeName(type, cache);
+	}
+
+	private static string PatternArrayElementTypeName(ITypeSymbol type, Dictionary<ITypeSymbol, string> cache)
+	{
+		if (type is IArrayTypeSymbol)
+		{
+			return PatternTypeName(type, cache);
+		}
+
+		if (type is INamedTypeSymbol named
+			&& (named.IsTupleType || named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+		{
+			return NamedTypeName(named, null);
 		}
 
 		return CachedTypeName(type, cache);
