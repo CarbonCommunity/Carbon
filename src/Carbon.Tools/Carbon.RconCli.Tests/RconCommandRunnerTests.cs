@@ -11,10 +11,10 @@ public sealed class RconCommandRunnerTests
 		{
 			Assert.Equal("/s3cret", connection.Path);
 			await connection.AcceptWebSocketAsync();
-			var command = await connection.ReceiveCommandAsync();
-			Assert.Equal("avgfps", command.Message);
+			var (identifier, message) = await connection.ReceiveCommandAsync();
+			Assert.Equal("avgfps", message);
 			await connection.SendJsonAsync(0, "[server] noise");
-			await connection.SendJsonAsync(command.Identifier, "57.5");
+			await connection.SendJsonAsync(identifier, "57.5");
 			return false;
 		});
 
@@ -34,8 +34,8 @@ public sealed class RconCommandRunnerTests
 		{
 			Assert.Equal("/s3cret", connection.Path);
 			await connection.AcceptWebSocketAsync();
-			var command = await connection.ReceiveCommandAsync();
-			Assert.Equal("quit", command.Message);
+			var (identifier, message) = await connection.ReceiveCommandAsync();
+			Assert.Equal("quit", message);
 			return false;
 		});
 
@@ -61,8 +61,8 @@ public sealed class RconCommandRunnerTests
 
 			Assert.Equal("/", connection.Path);
 			await connection.AcceptWebSocketAsync();
-			var command = await connection.ReceiveCommandAsync();
-			await connection.SendJsonAsync(command.Identifier, "ok");
+			var (identifier, _) = await connection.ReceiveCommandAsync();
+			await connection.SendJsonAsync(identifier, "ok");
 			return false;
 		});
 
@@ -98,8 +98,8 @@ public sealed class RconCommandRunnerTests
 		await using var server = new FakeRconServer(async connection =>
 		{
 			await connection.AcceptWebSocketAsync();
-			var command = await connection.ReceiveCommandAsync();
-			await connection.SendJsonAsync(command.Identifier, "Command not found", "Error");
+			var (identifier, _) = await connection.ReceiveCommandAsync();
+			await connection.SendJsonAsync(identifier, "Command not found", "Error");
 			return false;
 		});
 

@@ -415,7 +415,7 @@ public sealed partial class GeneratorTests
 			using Ferrite;
 			namespace Properties { public class MarkerComponent : MonoBehaviour { public void Update() { } } }
 			""";
-		var run = RunPropertyGenerator(new[] { source });
+		var run = RunPropertyGenerator([source]);
 		Assert.NotEmpty(run.Files);
 		Assert.All(
 			run.Output.SyntaxTrees.Where(x => x.FilePath.Contains("FerriteLifecycle", StringComparison.Ordinal)),

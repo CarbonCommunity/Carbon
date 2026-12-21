@@ -7,18 +7,23 @@ namespace Carbon.FerriteLifecycle.Tests;
 
 public sealed partial class GeneratorTests
 {
+	private static readonly string[] NumericConversionNames =
+	[
+		"ToChar", "ToSByte", "ToByte", "ToShort", "ToUShort", "ToInt",
+		"ToUInt", "ToLong", "ToULong", "ToFloat", "ToDouble", "ToNullable"
+	];
+
 	[Fact]
-	public void ExhaustiveOrderedOverloadSubsetsMatchReflection()
+	public static void ExhaustiveOrderedOverloadSubsetsMatchReflection()
 	{
 		AssertExhaustiveOrderedOverloads(
 			"Numeric",
-			new[]
-			{
+			[
 				"public void Take(int value) { Tracker.Log.Add(\"int\"); }",
 				"public void Take(int? value) { Tracker.Log.Add(\"nullable\"); }",
 				"public void Take(long value) { Tracker.Log.Add(\"long\"); }",
 				"public void Take(params object[] values) { Tracker.Log.Add(\"params\"); }"
-			},
+			],
 			(table, typeName, results) =>
 			{
 				var target = table.CreateInstance(typeName);
@@ -31,18 +36,17 @@ public sealed partial class GeneratorTests
 
 		AssertExhaustiveOrderedOverloads(
 			"Interface",
-			new[]
-			{
+			[
 				"public void Take(string value) { Tracker.Log.Add(\"string\"); }",
 				"public void Take(object value) { Tracker.Log.Add(\"object\"); }",
 				"public void Take(IA value) { Tracker.Log.Add(\"IA\"); }",
 				"public void Take(IB value) { Tracker.Log.Add(\"IB\"); }"
-			},
+			],
 			(table, typeName, results) =>
 			{
 				var target = table.CreateInstance(typeName);
 				var both = table.CreateInstance("Tests.Both");
-				foreach (var value in new object?[] { null, "x", new object(), both })
+				foreach (var value in new object?[] { null, "x", new(), both })
 				{
 					results.Add("send:" + table.Send(target, "Take", value, out var called) + ":" + called);
 					results.Add("msg:" + table.SendMessage(target, "Take", value));
@@ -51,13 +55,12 @@ public sealed partial class GeneratorTests
 
 		AssertExhaustiveOrderedOverloads(
 			"Arity",
-			new[]
-			{
+			[
 				"public void Take() { Tracker.Log.Add(\"zero\"); }",
 				"public void Take(int value) { Tracker.Log.Add(\"int\"); }",
 				"public void Take(int left, int right) { Tracker.Log.Add(\"two\"); }",
 				"public void Take(ref int value) { Tracker.Log.Add(\"ref\"); }"
-			},
+			],
 			(table, typeName, results) =>
 			{
 				var target = table.CreateInstance(typeName);
@@ -70,7 +73,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void ExhaustiveNumericConversionMatrixMatchesReflection()
+	public static void ExhaustiveNumericConversionMatrixMatchesReflection()
 	{
 		var source = """
 			using System.Collections.Generic;
@@ -102,11 +105,7 @@ public sealed partial class GeneratorTests
 		AssertParity(source, "Tests.NumericMatrix", (table, results) =>
 		{
 			var target = table.CreateInstance("Tests.NumericMatrix");
-			var names = new[]
-			{
-				"ToChar", "ToSByte", "ToByte", "ToShort", "ToUShort", "ToInt",
-				"ToUInt", "ToLong", "ToULong", "ToFloat", "ToDouble", "ToNullable"
-			};
+			var names = NumericConversionNames;
 			var values = new object?[]
 			{
 				(sbyte)-1, (byte)2, (short)-3, (ushort)4, 5, (uint)6,
@@ -161,13 +160,13 @@ public sealed partial class GeneratorTests
 		}
 
 		source.AppendLine("}");
-		AssertParityMany(source.ToString(), cases.ToArray());
+		AssertParityMany(source.ToString(), [.. cases]);
 	}
 
-	private static List<string[]> OrderedSubsets(IReadOnlyList<string> methods)
+	private static List<string[]> OrderedSubsets(string[] methods)
 	{
 		var sequences = new List<string[]>();
-		var count = methods.Count;
+		var count = methods.Length;
 		for (var mask = 1; mask < (1 << count); mask++)
 		{
 			var selected = new List<string>();
@@ -179,7 +178,7 @@ public sealed partial class GeneratorTests
 				}
 			}
 
-			foreach (var permutation in Permutations(selected.ToArray()))
+			foreach (var permutation in Permutations([.. selected]))
 			{
 				sequences.Add(permutation);
 			}

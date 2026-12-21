@@ -8,6 +8,9 @@ namespace Carbon.FerriteLifecycle.Tests;
 
 public sealed partial class GeneratorTests
 {
+	private static readonly int[] PairValues = [1, 2];
+	private static readonly string[] RandomLifecycleMessages = ["Awake", "OnEnable", "OnDisable", "OnDestroy", "OnApplicationQuit"];
+
 	private sealed class ParityOutcome
 	{
 		public required List<string> Trace { get; init; }
@@ -23,25 +26,25 @@ public sealed partial class GeneratorTests
 
 	private static void AssertParityMany(string source, params (string TypeName, Action<ScriptTable, List<string>> Scenario)[] cases)
 	{
-		AssertParityManySources(new[] { source }, cases);
+		AssertParityManySources([source], cases);
 	}
 
 	private static void AssertParityManySources(string[] sources, params (string TypeName, Action<ScriptTable, List<string>> Scenario)[] cases)
 	{
 		WithGenerated(sources, generated =>
 		{
-			foreach (var item in cases)
+			foreach (var (typeName, scenario) in cases)
 			{
-				var generatedTable = generated.Table(item.TypeName)!;
-				var reflectionTable = generated.Reflection(item.TypeName);
+				var generatedTable = generated.Table(typeName)!;
+				var reflectionTable = generated.Reflection(typeName);
 				Assert.Equal(reflectionTable.Messages, generatedTable.Messages);
 				Assert.Equal(reflectionTable.CanCreate, generatedTable.CanCreate);
 				Assert.Equal(reflectionTable.DefaultOrder, generatedTable.DefaultOrder);
 				Assert.Equal(reflectionTable.DisallowMultiple, generatedTable.DisallowMultiple);
 				Assert.Equal(reflectionTable.RequiredComponents, generatedTable.RequiredComponents);
 
-				var expected = RunParityScenario(generated, reflectionTable, item.TypeName, item.Scenario);
-				var actual = RunParityScenario(generated, generatedTable, item.TypeName, item.Scenario);
+				var expected = RunParityScenario(generated, reflectionTable, scenario);
+				var actual = RunParityScenario(generated, generatedTable, scenario);
 				Assert.Equal(expected.Trace, actual.Trace);
 				Assert.Equal(expected.Diagnostics, actual.Diagnostics);
 				Assert.Equal(expected.Results, actual.Results);
@@ -52,22 +55,22 @@ public sealed partial class GeneratorTests
 		});
 	}
 
-	private static ParityOutcome RunParityScenario(Generated generated, ScriptTable table, string typeName, Action<ScriptTable, List<string>> scenario)
+	private static ParityOutcome RunParityScenario(Generated generated, ScriptTable table, Action<ScriptTable, List<string>> scenario)
 	{
 		ResetRuntime(generated);
 		var results = new List<string>();
 		scenario(table, results);
 		return new ParityOutcome
 		{
-			Trace = generated.Assembly.GetType("Tests.Tracker") == null ? new List<string>() : Trace(generated).ToList(),
-			Diagnostics = Diagnostics(generated).ToList(),
+			Trace = generated.Assembly.GetType("Tests.Tracker") == null ? [] : [.. Trace(generated)],
+			Diagnostics = [.. Diagnostics(generated)],
 			Results = results,
 			StartCoroutineCalls = StartCoroutineCalls(generated)
 		};
 	}
 
 	[Fact]
-	public void PrivateOverloadedVirtualAndSealedCallbacksMatchReflection()
+	public static void PrivateOverloadedVirtualAndSealedCallbacksMatchReflection()
 	{
 		var source = """
 			using System.Collections.Generic;
@@ -171,7 +174,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void GenericHoldersWithShadowingAndConstraintsMatchReflection()
+	public static void GenericHoldersWithShadowingAndConstraintsMatchReflection()
 	{
 		var source = """
 			using System;
@@ -225,10 +228,10 @@ public sealed partial class GeneratorTests
 				table.InvokeMessage(target, "OnEnable");
 				results.Add("msg-inner:" + table.SendMessage(target, "Inner", 7));
 				results.Add("msg-outer:" + table.SendMessage(target, "OuterValue", new List<int> { 1, 2, 3 }));
-				results.Add("msg-many-array:" + table.SendMessage(target, "Many", new[] { 1, 2 }));
+				results.Add("msg-many-array:" + table.SendMessage(target, "Many", PairValues));
 				results.Add("msg-many-scalar:" + table.SendMessage(target, "Many", 5));
 				results.Add("send-inner:" + table.Send(target, "Inner", 7, out var called) + ":" + called);
-				results.Add("send-many:" + table.Send(target, "Many", new[] { 1, 2 }, out called) + ":" + called);
+				results.Add("send-many:" + table.Send(target, "Many", PairValues, out called) + ":" + called);
 			}
 		),
 			("Tests.DerivedDeep", (table, results) =>
@@ -243,7 +246,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void FlagOnlyHidingAndMalformedDeclarationsMatchReflection()
+	public static void FlagOnlyHidingAndMalformedDeclarationsMatchReflection()
 	{
 		var source = """
 			using System.Collections.Generic;
@@ -373,11 +376,11 @@ public sealed partial class GeneratorTests
 			));
 		}
 
-		AssertParityMany(source, cases.ToArray());
+		AssertParityMany(source, [.. cases]);
 	}
 
 	[Fact]
-	public void SendAndSendMessageAmbiguousOverloadsMatchReflection()
+	public static void SendAndSendMessageAmbiguousOverloadsMatchReflection()
 	{
 		var source = """
 			using System.Collections.Generic;
@@ -518,7 +521,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void RandomCallbackCombinationsMatchReflection()
+	public static void RandomCallbackCombinationsMatchReflection()
 	{
 		var pool = new (string Name, string Parameters, string Log)[]
 		{
@@ -547,9 +550,9 @@ public sealed partial class GeneratorTests
 			var random = new Random(1000 + iteration);
 			var selected = new HashSet<string>(StringComparer.Ordinal);
 			var methods = new List<string>();
-			foreach (var item in pool.OrderBy(_ => random.Next()))
+			foreach (var (name, parameters, log) in pool.OrderBy(_ => random.Next()))
 			{
-				var key = item.Name + "(" + item.Parameters + ")";
+				var key = name + "(" + parameters + ")";
 				if (!selected.Add(key))
 				{
 					continue;
@@ -561,7 +564,7 @@ public sealed partial class GeneratorTests
 				}
 
 				var visibility = random.Next(3) == 0 ? "private" : "public";
-				methods.Add($"\t\t\t\t{visibility} void {item.Name}({item.Parameters}) {{ Tracker.Log.Add(\"{item.Log}\"); }}");
+				methods.Add($"\t\t\t\t{visibility} void {name}({parameters}) {{ Tracker.Log.Add(\"{log}\"); }}");
 			}
 
 			var source = "using System.Collections.Generic;\n"
@@ -580,7 +583,7 @@ public sealed partial class GeneratorTests
 			{
 				var target = table.CreateInstance("Tests.FuzzHost");
 				table.UpdateOne(target);
-				foreach (var name in new[] { "Awake", "OnEnable", "OnDisable", "OnDestroy", "OnApplicationQuit" })
+				foreach (var name in RandomLifecycleMessages)
 				{
 					table.InvokeMessage(target, name);
 				}
@@ -597,7 +600,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void PartialDeclarationMetadataOrderMatchesReflection()
+	public static void PartialDeclarationMetadataOrderMatchesReflection()
 	{
 		var first = """
 			using System.Collections.Generic;
@@ -630,7 +633,7 @@ public sealed partial class GeneratorTests
 			""";
 
 		AssertParityManySources(
-			new[] { first, second },
+			[first, second],
 			("Tests.PartialHost", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.PartialHost");
@@ -641,7 +644,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void CollectLevelsNewOverrideSealedAndAbstractMatchReflection()
+	public static void CollectLevelsNewOverrideSealedAndAbstractMatchReflection()
 	{
 		var source = """
 			using System.Collections.Generic;

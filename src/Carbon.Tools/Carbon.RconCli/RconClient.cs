@@ -54,28 +54,16 @@ internal static class RconCommandRunner
 	}
 }
 
-internal sealed class RconConnectionClosedException : Exception
+internal sealed class RconConnectionClosedException(string message, Exception? innerException = null) : Exception(message, innerException)
 {
-	public RconConnectionClosedException(string message, Exception? innerException = null)
-		: base(message, innerException)
-	{
-	}
 }
 
-internal sealed class RconConnectionFailedException : Exception
+internal sealed class RconConnectionFailedException(string message, Exception? innerException = null) : Exception(message, innerException)
 {
-	public RconConnectionFailedException(string message, Exception? innerException = null)
-		: base(message, innerException)
-	{
-	}
 }
 
-internal sealed class RconCommandException : Exception
+internal sealed class RconCommandException(string message) : Exception(message)
 {
-	public RconCommandException(string message)
-		: base(message)
-	{
-	}
 }
 
 internal static class RconClient
@@ -145,7 +133,7 @@ internal static class RconClient
 		{
 			Identifier,
 			Message = options.Command,
-			Name = options.Name
+			options.Name
 		});
 		await socket.SendAsync(request, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
 

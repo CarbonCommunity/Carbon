@@ -13,15 +13,9 @@ namespace Carbon.FerriteLifecycle.Tests;
 
 public sealed partial class GeneratorTests
 {
-	private sealed class FerriteRefsLoadContext : AssemblyLoadContext
+	private sealed class FerriteRefsLoadContext(string directory) : AssemblyLoadContext("FerriteLifecycleTestContext", isCollectible: false)
 	{
-		private readonly string _directory;
-
-		public FerriteRefsLoadContext(string directory)
-			: base("FerriteLifecycleTestContext", isCollectible: false)
-		{
-			_directory = directory;
-		}
+		private readonly string _directory = directory;
 
 		protected override Assembly? Load(AssemblyName assemblyName)
 		{
@@ -103,7 +97,7 @@ public sealed partial class GeneratorTests
 		var provider = Activator.CreateInstance(providerType, nonPublic: true)!;
 		var create = providerType.GetMethod("Create")!;
 		var type = assembly.GetType(componentTypeName, throwOnError: true)!;
-		return create.Invoke(provider, new object?[] { type })!;
+		return create.Invoke(provider, [type])!;
 	}
 
 	private static object CreateRealReflectionTable(Assembly engineAssembly, Type componentType)
@@ -113,7 +107,7 @@ public sealed partial class GeneratorTests
 			reflectionType,
 			BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
 			null,
-			new object[] { componentType },
+			[componentType],
 			null)!;
 	}
 
@@ -123,13 +117,9 @@ public sealed partial class GeneratorTests
 			methodName,
 			BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
 			null,
-			arguments.Select(x => x?.GetType() ?? typeof(object)).ToArray(),
-			null);
-		if (method == null)
-		{
-			method = target.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+			[.. arguments.Select(x => x?.GetType() ?? typeof(object))],
+			null) ?? target.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
 				.First(x => x.Name == methodName && x.GetParameters().Length == arguments.Length);
-		}
 		return method.Invoke(target, arguments)!;
 	}
 
@@ -138,7 +128,7 @@ public sealed partial class GeneratorTests
 		var method = table.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
 			.First(x => x.Name == "Invoke" && x.GetParameters().Length == 2);
 		var messageValue = Enum.Parse(method.GetParameters()[1].ParameterType, message);
-		return method.Invoke(table, new[] { target, messageValue })!;
+		return method.Invoke(table, [target, messageValue])!;
 	}
 
 	[Fact]
@@ -240,12 +230,12 @@ public sealed partial class GeneratorTests
 			trace.Add($"Send:{name}:{result}:{sendArgs[3]}:{string.Join(",", trackerLog)}");
 			trackerLog.Clear();
 			var messageResult = table.GetType().GetMethod("SendMessage", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-				.Invoke(table, new[] { target, name, value });
+				.Invoke(table, [target, name, value]);
 			trace.Add($"SendMessage:{name}:{messageResult}:{string.Join(",", trackerLog)}");
 			trackerLog.Clear();
 		}
 
-		return trace.ToArray();
+		return [.. trace];
 	}
 
 	[Fact]
@@ -313,25 +303,25 @@ public sealed partial class GeneratorTests
 		var dupBType = dupBAssembly.GetType("RealRegistry.ComponentDup", throwOnError: true)!;
 		var fallbackType = fallbackAssembly.GetType("RealRegistry.FallbackComponent", throwOnError: true)!;
 
-		var firstSelected = forMethod.Invoke(null, new object[] { firstType })!;
-		var secondSelected = forMethod.Invoke(null, new object[] { secondType })!;
-		var dupASelected = forMethod.Invoke(null, new object[] { dupAType })!;
-		var dupBSelected = forMethod.Invoke(null, new object[] { dupBType })!;
+		var firstSelected = forMethod.Invoke(null, [firstType])!;
+		var secondSelected = forMethod.Invoke(null, [secondType])!;
+		var dupASelected = forMethod.Invoke(null, [dupAType])!;
+		var dupBSelected = forMethod.Invoke(null, [dupBType])!;
 		Assert.Same(firstType, firstSelected.GetType().GetProperty("Type")!.GetValue(firstSelected));
 		Assert.Same(secondType, secondSelected.GetType().GetProperty("Type")!.GetValue(secondSelected));
 		Assert.Same(dupAType, dupASelected.GetType().GetProperty("Type")!.GetValue(dupASelected));
 		Assert.Same(dupBType, dupBSelected.GetType().GetProperty("Type")!.GetValue(dupBSelected));
 		Assert.NotEqual("Ferrite.Lifecycle.ReflectionScriptType", firstSelected.GetType().FullName);
 		Assert.NotEqual("Ferrite.Lifecycle.ReflectionScriptType", dupASelected.GetType().FullName);
-		var fallbackSelected = forMethod.Invoke(null, new object[] { fallbackType })!;
+		var fallbackSelected = forMethod.Invoke(null, [fallbackType])!;
 		Assert.Equal("Ferrite.Lifecycle.ReflectionScriptType", fallbackSelected.GetType().FullName);
 		Assert.Same(fallbackType, fallbackSelected.GetType().GetProperty("Type")!.GetValue(fallbackSelected));
 
 		forgetMethod.Invoke(null, null);
-		var firstAfterReload = forMethod.Invoke(null, new object[] { firstType })!;
+		var firstAfterReload = forMethod.Invoke(null, [firstType])!;
 		Assert.Same(firstType, firstAfterReload.GetType().GetProperty("Type")!.GetValue(firstAfterReload));
 		Assert.NotSame(firstSelected, firstAfterReload);
-		Assert.NotSame(dupASelected, forMethod.Invoke(null, new object[] { dupAType }));
+		Assert.NotSame(dupASelected, forMethod.Invoke(null, [dupAType]));
 
 		Parallel.For(0, 24, i =>
 		{

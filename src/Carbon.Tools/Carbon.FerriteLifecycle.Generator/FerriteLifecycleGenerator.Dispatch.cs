@@ -11,7 +11,7 @@ namespace Carbon.FerriteLifecycle;
 public sealed partial class FerriteLifecycleGenerator
 {
 	private static readonly SpecialType[] NumericSpecialTypes =
-	{
+	[
 		SpecialType.System_Char,
 		SpecialType.System_SByte,
 		SpecialType.System_Byte,
@@ -23,7 +23,7 @@ public sealed partial class FerriteLifecycleGenerator
 		SpecialType.System_UInt64,
 		SpecialType.System_Single,
 		SpecialType.System_Double
-	};
+	];
 
 	private sealed class TypeLevel
 	{
@@ -78,10 +78,8 @@ public sealed partial class FerriteLifecycleGenerator
 		return levels;
 	}
 
-	private static bool HasUnsupportedDispatchSignatures(INamedTypeSymbol type, INamedTypeSymbol monoBehaviour, Compilation compilation)
+	private static bool HasUnsupportedDispatchSignatures(List<TypeLevel> levels, Compilation compilation)
 	{
-		var targets = new Dictionary<IMethodSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-		var levels = CollectLevels(type, monoBehaviour, targets, compilation);
 		foreach (var level in levels)
 		{
 			foreach (var method in level.Declared)
@@ -288,21 +286,21 @@ public sealed partial class FerriteLifecycleGenerator
 
 	private static string? KeywordFor(SpecialType type)
 	{
-		switch (type)
+		return type switch
 		{
-			case SpecialType.System_Char: return "char";
-			case SpecialType.System_SByte: return "sbyte";
-			case SpecialType.System_Byte: return "byte";
-			case SpecialType.System_Int16: return "short";
-			case SpecialType.System_UInt16: return "ushort";
-			case SpecialType.System_Int32: return "int";
-			case SpecialType.System_UInt32: return "uint";
-			case SpecialType.System_Int64: return "long";
-			case SpecialType.System_UInt64: return "ulong";
-			case SpecialType.System_Single: return "float";
-			case SpecialType.System_Double: return "double";
-			default: return null;
-		}
+			SpecialType.System_Char => "char",
+			SpecialType.System_SByte => "sbyte",
+			SpecialType.System_Byte => "byte",
+			SpecialType.System_Int16 => "short",
+			SpecialType.System_UInt16 => "ushort",
+			SpecialType.System_Int32 => "int",
+			SpecialType.System_UInt32 => "uint",
+			SpecialType.System_Int64 => "long",
+			SpecialType.System_UInt64 => "ulong",
+			SpecialType.System_Single => "float",
+			SpecialType.System_Double => "double",
+			_ => null,
+		};
 	}
 
 	private static bool TryGetTypeCode(SpecialType type, out int code)
@@ -326,19 +324,19 @@ public sealed partial class FerriteLifecycleGenerator
 
 	private static bool Widens(int from, int to)
 	{
-		switch (to)
+		return to switch
 		{
-			case 7: return from == 5 || from == 6;
-			case 8: return from == 4 || from == 6;
-			case 4: return from == 6 || from == 8;
-			case 9: return (uint)(from - 4) <= 4u;
-			case 10: return from == 4 || from == 6 || from == 8;
-			case 11: return (uint)(from - 4) <= 6u;
-			case 12: return from == 4 || from == 6 || from == 8 || from == 10;
-			case 13: return (uint)(from - 4) <= 8u;
-			case 14: return (uint)(from - 4) <= 9u;
-			default: return false;
-		}
+			7 => from == 5 || from == 6,
+			8 => from == 4 || from == 6,
+			4 => from == 6 || from == 8,
+			9 => (uint)(from - 4) <= 4u,
+			10 => from == 4 || from == 6 || from == 8,
+			11 => (uint)(from - 4) <= 6u,
+			12 => from == 4 || from == 6 || from == 8 || from == 10,
+			13 => (uint)(from - 4) <= 8u,
+			14 => (uint)(from - 4) <= 9u,
+			_ => false,
+		};
 	}
 
 	[Flags]

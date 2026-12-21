@@ -17,7 +17,6 @@ public sealed partial class FerriteLifecycleGenerator
 			return;
 		}
 
-		var accessor = accessors[method];
 		source.Append("\t\tpublic override void ").Append(methodName).AppendLine("(MonoBehaviour target)");
 		source.AppendLine("\t\t{");
 		source.Append("\t\t\t").Append(CallExpression(method, accessors, null, false, null)).AppendLine(";");
@@ -106,7 +105,7 @@ public sealed partial class FerriteLifecycleGenerator
 			return "ScriptMessages.None";
 		}
 
-		return string.Join(" | ", messages.ToString().Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries)
+		return string.Join(" | ", messages.ToString().Split([", "], StringSplitOptions.RemoveEmptyEntries)
 			.Select(x => "ScriptMessages." + x));
 	}
 }

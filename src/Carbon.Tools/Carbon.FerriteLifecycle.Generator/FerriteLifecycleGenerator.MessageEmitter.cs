@@ -92,7 +92,7 @@ public sealed partial class FerriteLifecycleGenerator
 				if ((firstToCode == 9 && (fromCode == 13 || fromCode == 14))
 					|| (firstToCode == 13 && fromCode == 14))
 				{
-					EmitNumericCall(source, "\t\t\t\t\t", group.Name, first, sourceType, TypeName(first.Parameters[0].Type), accessors, iEnumerator, argIndex++);
+					EmitNumericCall(source, "\t\t\t\t\t", first, sourceType, TypeName(first.Parameters[0].Type), accessors, iEnumerator, argIndex++);
 				}
 			}
 		}
@@ -125,7 +125,7 @@ public sealed partial class FerriteLifecycleGenerator
 					continue;
 				}
 
-				EmitNumericCall(source, "\t\t\t\t\t", group.Name, candidate, sourceType, parameterType, accessors, iEnumerator, argIndex++);
+				EmitNumericCall(source, "\t\t\t\t\t", candidate, sourceType, parameterType, accessors, iEnumerator, argIndex++);
 			}
 		}
 
@@ -137,7 +137,7 @@ public sealed partial class FerriteLifecycleGenerator
 			}
 
 			var parameter = candidate.Parameters[0];
-			if (!parameter.IsParams || !(parameter.Type is IArrayTypeSymbol arrayType))
+			if (!parameter.IsParams || parameter.Type is not IArrayTypeSymbol arrayType)
 			{
 				continue;
 			}
@@ -180,7 +180,7 @@ public sealed partial class FerriteLifecycleGenerator
 		source.AppendLine("\t\t\t\t}");
 	}
 
-	private static void EmitNumericCall(StringBuilder source, string indent, string name, IMethodSymbol method, SpecialType sourceType, string targetType, Dictionary<IMethodSymbol, AccessorInfo> accessors, INamedTypeSymbol? iEnumerator, int index)
+	private static void EmitNumericCall(StringBuilder source, string indent, IMethodSymbol method, SpecialType sourceType, string targetType, Dictionary<IMethodSymbol, AccessorInfo> accessors, INamedTypeSymbol? iEnumerator, int index)
 	{
 		var keyword = KeywordFor(sourceType);
 		source.Append(indent).Append("if (value is ").Append(keyword).Append(" n").Append(index).AppendLine(")");

@@ -766,28 +766,22 @@ public sealed partial class GeneratorTests
 			var providerType = Assembly.GetType("Ferrite.Generated.Lifecycle.ScriptTables", throwOnError: true)!;
 			var provider = Activator.CreateInstance(providerType, nonPublic: true)!;
 			var create = providerType.GetMethod("Create")!;
-			var table = create.Invoke(provider, new object?[] { Type(typeName) });
+			var table = create.Invoke(provider, [Type(typeName)]);
 			return table == null ? null : new ScriptTable(table, Assembly);
 		}
 
 		public ScriptTable Reflection(string typeName)
 		{
 			var reflectionType = Assembly.GetType("Ferrite.Lifecycle.ReflectionScriptType", throwOnError: true)!;
-			var table = Activator.CreateInstance(reflectionType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { Type(typeName) }, null)!;
+			var table = Activator.CreateInstance(reflectionType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [Type(typeName)], null)!;
 			return new ScriptTable(table, Assembly);
 		}
 	}
 
-	private sealed class ScriptTable
+	private sealed class ScriptTable(object table, Assembly assembly)
 	{
-		private readonly object _table;
-		private readonly Assembly _assembly;
-
-		public ScriptTable(object table, Assembly assembly)
-		{
-			_table = table;
-			_assembly = assembly;
-		}
+		private readonly object _table = table;
+		private readonly Assembly _assembly = assembly;
 
 		public uint Messages => Convert.ToUInt32(_table.GetType().GetProperty("Messages")!.GetValue(_table)!);
 		public Type? OutsideBase => (Type?)_table.GetType().GetProperty("OutsideBase")!.GetValue(_table);
@@ -812,21 +806,21 @@ public sealed partial class GeneratorTests
 
 		public void FixedUpdateOne(object target)
 		{
-			_table.GetType().GetMethod("FixedUpdateOne")!.Invoke(_table, new[] { target });
+			_table.GetType().GetMethod("FixedUpdateOne")!.Invoke(_table, [target]);
 		}
 
 		public void UpdateOne(string targetTypeName) => UpdateOne(CreateInstance(targetTypeName));
 
 		public void UpdateOne(object target)
 		{
-			_table.GetType().GetMethod("UpdateOne")!.Invoke(_table, new[] { target });
+			_table.GetType().GetMethod("UpdateOne")!.Invoke(_table, [target]);
 		}
 
 		public void LateUpdateOne(string targetTypeName) => LateUpdateOne(CreateInstance(targetTypeName));
 
 		public void LateUpdateOne(object target)
 		{
-			_table.GetType().GetMethod("LateUpdateOne")!.Invoke(_table, new[] { target });
+			_table.GetType().GetMethod("LateUpdateOne")!.Invoke(_table, [target]);
 		}
 
 		public void InvokeMessage(string targetTypeName, string messageName) => InvokeMessage(CreateInstance(targetTypeName), messageName);
@@ -835,7 +829,7 @@ public sealed partial class GeneratorTests
 		{
 			var method = _table.GetType().GetMethod("Invoke")!;
 			var message = Enum.Parse(_assembly.GetType("Ferrite.Lifecycle.ScriptMessage")!, messageName);
-			method.Invoke(_table, new[] { target, message });
+			method.Invoke(_table, [target, message]);
 		}
 
 		public void InvokeWith(string targetTypeName, string messageName, object? argument) => InvokeWith(CreateInstance(targetTypeName), messageName, argument);
@@ -845,14 +839,14 @@ public sealed partial class GeneratorTests
 			var message = Enum.Parse(_assembly.GetType("Ferrite.Lifecycle.ScriptMessage")!, messageName);
 			var parameterType = argument is float ? typeof(float) : typeof(object);
 			var method = _table.GetType().GetMethods().Single(x => x.Name == "InvokeWith" && x.GetParameters()[2].ParameterType == parameterType);
-			method.Invoke(_table, new[] { target, message, argument });
+			method.Invoke(_table, [target, message, argument]);
 		}
 
 		public object? StartRoutine(string targetTypeName) => StartRoutine(CreateInstance(targetTypeName));
 
 		public object? StartRoutine(object target)
 		{
-			return _table.GetType().GetMethod("StartRoutine")!.Invoke(_table, new[] { target });
+			return _table.GetType().GetMethod("StartRoutine")!.Invoke(_table, [target]);
 		}
 
 		public bool Send(string targetTypeName, string name, object? value, out bool called) => Send(CreateInstance(targetTypeName), name, value, out called);
@@ -871,7 +865,7 @@ public sealed partial class GeneratorTests
 		public bool SendMessage(object target, string name, object? value)
 		{
 			var method = _table.GetType().GetMethod("SendMessage")!;
-			return (bool)method.Invoke(_table, new object?[] { target, name, value })!;
+			return (bool)method.Invoke(_table, [target, name, value])!;
 		}
 	}
 
@@ -896,7 +890,7 @@ public sealed partial class GeneratorTests
 
 	private static (Generated Generated, string Source, Compilation Compilation) Build(string source, bool compile = true)
 	{
-		return Build(new[] { source }, compile);
+		return Build([source], compile);
 	}
 
 	private static (Generated Generated, string Source, Compilation Compilation) Build(string[] sources, bool compile = true)
@@ -992,11 +986,11 @@ public sealed partial class GeneratorTests
 		}
 	}
 
-	private static readonly object Lock = new();
+	private static readonly Lock Lock = new();
 
 	private static T WithGenerated<T>(string source, Func<Generated, T> action)
 	{
-		return WithGenerated(new[] { source }, action);
+		return WithGenerated([source], action);
 	}
 
 	private static T WithGenerated<T>(string[] sources, Func<Generated, T> action)
@@ -1769,15 +1763,15 @@ public sealed partial class GeneratorTests
 				(10.5, new[] { "int", "float", "double" })
 			};
 
-			foreach (var test in cases)
+			foreach (var (value, expected) in cases)
 			{
 				log.Clear();
 				foreach (var target in targets)
 				{
-					Assert.True(table.SendMessage("Tests.NumericMatrix", target.Item1, test.Value));
+					Assert.True(table.SendMessage("Tests.NumericMatrix", target.Item1, value));
 				}
 
-				Assert.Equal(test.Expected, log.ToArray());
+				Assert.Equal(expected, log.ToArray());
 			}
 
 			return true;

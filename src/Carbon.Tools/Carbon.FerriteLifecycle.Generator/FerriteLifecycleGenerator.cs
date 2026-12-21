@@ -47,8 +47,7 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 		var node = (TypeDeclarationSyntax)context.Node;
-		var type = context.SemanticModel.GetDeclaredSymbol(node, cancellationToken) as INamedTypeSymbol;
-		if (type == null)
+		if (context.SemanticModel.GetDeclaredSymbol(node, cancellationToken) is not INamedTypeSymbol type)
 		{
 			return null;
 		}
@@ -121,19 +120,22 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 				return Skip("the type is not accessible to generated code");
 			}
 
-			if (HasUnsupportedDispatchSignatures(type, monoBehaviour, compilation))
+			var methodTargets = new Dictionary<IMethodSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+			var levels = CollectLevels(type, monoBehaviour, methodTargets, compilation);
+			if (HasUnsupportedDispatchSignatures(levels, compilation))
 			{
 				return Skip("a dispatch signature cannot be emitted safely");
 			}
 
-			if (HasUnsupportedRequiredComponents(type, requireComponent, compilation))
+			var requiredComponents = GetRequiredComponents(type, requireComponent);
+			if (requiredComponents.Any(x => !IsAccessible(x, compilation)))
 			{
 				return Skip("RequireComponent references an inaccessible type");
 			}
 
 			var className = SafeName(type);
 			var typeSource = new StringBuilder();
-			EmitType(typeSource, type, className, monoBehaviour, iEnumerator, defaultExecutionOrder, disallowMultiple, requireComponent, compilation);
+			EmitType(typeSource, type, className, iEnumerator, defaultExecutionOrder, disallowMultiple, compilation, levels, methodTargets, requiredComponents);
 			return TableModel.Success(typeName, className, BuildTableSource(typeSource.ToString()));
 		}
 		catch (OperationCanceledException)

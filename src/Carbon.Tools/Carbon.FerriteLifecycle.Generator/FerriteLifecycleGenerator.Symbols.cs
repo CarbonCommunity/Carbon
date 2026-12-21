@@ -34,22 +34,6 @@ public sealed partial class FerriteLifecycleGenerator
 		["OnJointBreak"] = (ScriptMessages.OnJointBreak, "System.Single")
 	};
 
-	private static void CollectTypes(INamespaceOrTypeSymbol symbol, List<INamedTypeSymbol> output)
-	{
-		foreach (var member in symbol.GetMembers())
-		{
-			if (member is INamespaceSymbol ns)
-			{
-				CollectTypes(ns, output);
-			}
-			else if (member is INamedTypeSymbol type)
-			{
-				output.Add(type);
-				CollectTypes(type, output);
-			}
-		}
-	}
-
 	private static bool IsObsoleteError(INamedTypeSymbol type)
 	{
 		for (var current = type; current != null; current = current.ContainingType)
@@ -130,11 +114,6 @@ public sealed partial class FerriteLifecycleGenerator
 		}
 
 		return required;
-	}
-
-	private static bool HasUnsupportedRequiredComponents(INamedTypeSymbol type, INamedTypeSymbol? attributeType, Compilation compilation)
-	{
-		return GetRequiredComponents(type, attributeType).Any(x => !IsAccessible(x, compilation));
 	}
 
 	private static bool IsFileLocal(INamedTypeSymbol type)

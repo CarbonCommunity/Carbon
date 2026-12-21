@@ -331,8 +331,7 @@ public sealed partial class GeneratorTests
 			{
 				var stepType = step.GetType();
 				var stepName = stepType.GetProperty("Name")?.GetValue(step)?.ToString() ?? string.Empty;
-				var stepOutputs = stepType.GetProperty("Outputs")?.GetValue(step) as System.Collections.IEnumerable;
-				if (stepOutputs == null)
+				if (stepType.GetProperty("Outputs")?.GetValue(step) is not System.Collections.IEnumerable stepOutputs)
 				{
 					continue;
 				}

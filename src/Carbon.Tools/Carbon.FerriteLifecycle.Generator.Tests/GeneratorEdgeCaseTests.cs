@@ -15,8 +15,24 @@ namespace Carbon.FerriteLifecycle.Tests;
 
 public sealed partial class GeneratorTests
 {
+	private static readonly string[] LifecycleMessages =
+	[
+		"Awake", "OnEnable", "OnDisable", "OnDestroy", "OnApplicationQuit",
+		"OnBeforeTransformParentChanged", "OnTransformParentChanged", "OnTransformChildrenChanged"
+	];
+	private static readonly string[] InvalidLifecycleMessages =
+	[
+		"Awake", "OnEnable", "OnDisable", "OnDestroy", "OnApplicationQuit",
+		"OnBeforeTransformParentChanged", "OnTransformParentChanged", "OnTransformChildrenChanged", "Start"
+	];
+	private static readonly string[] PhysicsLifecycleMessages =
+	[
+		"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit",
+		"OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnJointBreak"
+	];
+
 	[Fact]
-	public void LifecycleSignaturesAndHidingMatchReflection()
+	public static void LifecycleSignaturesAndHidingMatchReflection()
 	{
 		var source = """
 			using System;
@@ -138,11 +154,7 @@ public sealed partial class GeneratorTests
 			("Tests.AllValidLifecycle", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.AllValidLifecycle");
-				foreach (var message in new[]
-				{
-					"Awake", "OnEnable", "OnDisable", "OnDestroy", "OnApplicationQuit",
-					"OnBeforeTransformParentChanged", "OnTransformParentChanged", "OnTransformChildrenChanged"
-				})
+				foreach (var message in LifecycleMessages)
 				{
 					table.InvokeMessage(target, message);
 				}
@@ -167,11 +179,7 @@ public sealed partial class GeneratorTests
 			("Tests.AllInvalidLifecycle", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.AllInvalidLifecycle");
-				foreach (var message in new[]
-				{
-					"Awake", "OnEnable", "OnDisable", "OnDestroy", "OnApplicationQuit",
-					"OnBeforeTransformParentChanged", "OnTransformParentChanged", "OnTransformChildrenChanged", "Start"
-				})
+				foreach (var message in InvalidLifecycleMessages)
 				{
 					table.InvokeMessage(target, message);
 				}
@@ -215,11 +223,7 @@ public sealed partial class GeneratorTests
 				table.InvokeWith(target, "OnTriggerStay", null);
 				table.InvokeWith(target, "OnTriggerExit", null);
 				table.InvokeWith(target, "OnJointBreak", 3f);
-				foreach (var name in new[]
-				{
-					"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit",
-					"OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnJointBreak"
-				})
+				foreach (var name in PhysicsLifecycleMessages)
 				{
 					results.Add(name + ":" + table.SendMessage(target, name, name == "OnJointBreak" ? 3f : null));
 				}
@@ -258,7 +262,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void ReturnByRefCallbacksMatchReflection()
+	public static void ReturnByRefCallbacksMatchReflection()
 	{
 		var source = """
 			using System.Collections.Generic;
@@ -306,7 +310,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void StartRoutineSemanticsMatchReflection()
+	public static void StartRoutineSemanticsMatchReflection()
 	{
 		var source = """
 			using System;
@@ -392,7 +396,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void CrossParameterGenericConstraintsMatchReflection()
+	public static void CrossParameterGenericConstraintsMatchReflection()
 	{
 		var source = """
 			using System.Collections.Generic;
@@ -468,15 +472,15 @@ public sealed partial class GeneratorTests
 
 		string Expression(uint value)
 		{
-			return (string)method.Invoke(null, new[] { Enum.ToObject(enumType, value) })!;
+			return (string)method.Invoke(null, [Enum.ToObject(enumType, value)])!;
 		}
 
 		void AssertMask(uint mask)
 		{
 			var expected = mask == 0
 				? new[] { prefix + "None" }
-				: Enumerable.Range(0, names.Length).Where(i => (mask & (1u << i)) != 0).Select(i => prefix + names[i]).ToArray();
-			var actual = Expression(mask).Split(new[] { " | " }, StringSplitOptions.None);
+				: [.. Enumerable.Range(0, names.Length).Where(i => (mask & (1u << i)) != 0).Select(i => prefix + names[i])];
+			var actual = Expression(mask).Split([" | "], StringSplitOptions.None);
 			Assert.Equal(expected, actual);
 		}
 
@@ -551,13 +555,13 @@ public sealed partial class GeneratorTests
 			source.Append("public class Flag_").Append(i).Append(" : MonoBehaviour { ").Append(definitions[i].Body).AppendLine(" }");
 		}
 		source.AppendLine("public class AllFlags : MonoBehaviour {");
-		foreach (var definition in definitions)
+		foreach (var (name, body) in definitions)
 		{
-			if (definition.Name == "Start")
+			if (name == "Start")
 			{
 				continue;
 			}
-			source.Append(definition.Body).AppendLine();
+			source.Append(body).AppendLine();
 		}
 		source.AppendLine("}");
 		source.AppendLine("}");
@@ -704,7 +708,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void ScriptTypeAttributesMatchReflection()
+	public static void ScriptTypeAttributesMatchReflection()
 	{
 		var source = """
 			using Ferrite;
@@ -852,7 +856,7 @@ public sealed partial class GeneratorTests
 	}
 
 	[Fact]
-	public void DynamicAndNullableDispatchMatchReflection()
+	public static void DynamicAndNullableDispatchMatchReflection()
 	{
 		var source = """
 			using System.Collections.Generic;
@@ -907,7 +911,7 @@ public sealed partial class GeneratorTests
 
 		var (_, generatedSource, _) = Build(source);
 		const string attribute = "[GeneratedCode(\"Carbon.FerriteLifecycle.Generator\", \"1.1.0\")]";
-		Assert.Equal(2, generatedSource.Split(new[] { attribute }, StringSplitOptions.None).Length - 1);
+		Assert.Equal(2, generatedSource.Split([attribute], StringSplitOptions.None).Length - 1);
 	}
 
 	[Fact]

@@ -229,7 +229,7 @@ public sealed partial class GeneratorTests
 
 		var typeName = output.Value.GetType().GetProperty("TypeName", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(output.Value)?.ToString();
 		return typeName != null && typeName.StartsWith("global::", StringComparison.Ordinal)
-			? typeName.Substring("global::".Length)
+			? typeName["global::".Length..]
 			: typeName;
 	}
 }

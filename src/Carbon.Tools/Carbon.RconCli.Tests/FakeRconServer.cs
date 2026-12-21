@@ -94,7 +94,7 @@ internal sealed class FakeRconServer : IAsyncDisposable
 			}
 		}
 
-		var lines = Encoding.ASCII.GetString(data.ToArray()).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+		var lines = Encoding.ASCII.GetString([.. data]).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
 		var requestLine = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
 		if (requestLine.Length < 2 || !string.Equals(requestLine[0], "GET", StringComparison.Ordinal))
 		{
@@ -119,21 +119,13 @@ internal sealed class FakeRconServer : IAsyncDisposable
 	}
 }
 
-internal sealed class FakeRconConnection
+internal sealed class FakeRconConnection(Stream stream, string path, string webSocketKey, int index)
 {
-	private readonly Stream _stream;
-	private readonly string _webSocketKey;
+	private readonly Stream _stream = stream;
+	private readonly string _webSocketKey = webSocketKey;
 
-	public FakeRconConnection(Stream stream, string path, string webSocketKey, int index)
-	{
-		_stream = stream;
-		Path = path;
-		_webSocketKey = webSocketKey;
-		Index = index;
-	}
-
-	public string Path { get; }
-	public int Index { get; }
+	public string Path { get; } = path;
+	public int Index { get; } = index;
 
 	public async Task AcceptWebSocketAsync()
 	{
@@ -153,13 +145,13 @@ internal sealed class FakeRconConnection
 
 	public async Task<(int Identifier, string Message)> ReceiveCommandAsync()
 	{
-		var frame = await ReadFrameAsync();
-		if (frame.Opcode != 1)
+		var (opcode, payload) = await ReadFrameAsync();
+		if (opcode != 1)
 		{
-			throw new InvalidOperationException($"Expected a text frame, got opcode {frame.Opcode}.");
+			throw new InvalidOperationException($"Expected a text frame, got opcode {opcode}.");
 		}
 
-		using var document = JsonDocument.Parse(frame.Payload);
+		using var document = JsonDocument.Parse(payload);
 		var root = document.RootElement;
 		return (root.GetProperty("Identifier").GetInt32(), root.GetProperty("Message").GetString() ?? string.Empty);
 	}

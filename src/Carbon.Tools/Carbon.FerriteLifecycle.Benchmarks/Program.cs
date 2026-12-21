@@ -21,16 +21,17 @@ internal static class Program
 	private const int InvokeIterations = 1_000_000;
 	private const int SendMessageIterations = 1_000_000;
 	private const int WarmupIterations = 100_000;
-	private static readonly int[] ScalingTypeCounts = { 100, 500, 2_000, 5_000 };
+	private static readonly int[] ScalingTypeCounts = [100, 500, 2_000, 5_000];
+	private static readonly string[] PreprocessorSymbols = ["FERRITE"];
 
 	private static readonly string[] LifecycleMessages =
-	{
+	[
 		"Awake",
 		"OnEnable",
 		"OnDisable",
 		"OnDestroy",
 		"Start"
-	};
+	];
 
 	private static int Main(string[] args)
 	{
@@ -74,7 +75,7 @@ internal static class Program
 					pluginSources = args[i];
 					break;
 				default:
-					if (args[i].StartsWith("-", StringComparison.Ordinal))
+					if (args[i].StartsWith('-'))
 					{
 						Console.Error.WriteLine($"Unknown argument: {args[i]}");
 						return 2;
@@ -122,8 +123,8 @@ internal static class Program
 		}
 
 		var source = realistic ? BuildRealisticSource() : BuildSource();
-		var generated = Compile(source, "Benchmarks.Generated", refsDirectory, enginePath, generated: true);
-		var reflection = Compile(source, "Benchmarks.Reflection", refsDirectory, enginePath, generated: false);
+		var generated = Compile(source, "Benchmarks.Generated", enginePath, generated: true);
+		var reflection = Compile(source, "Benchmarks.Reflection", enginePath, generated: false);
 
 		var registry = engine.GetType("Ferrite.Lifecycle.ScriptRegistry", throwOnError: true)!;
 		var scriptType = engine.GetType("Ferrite.Lifecycle.ScriptType", throwOnError: true)!;
@@ -199,22 +200,22 @@ internal static class Program
 			("Take(params)", "Take", new object[] { 5, "value" }),
 			("Take(miss)", "Missing", null)
 		};
-		foreach (var sendCase in sendCases)
+		foreach (var (label, name, value) in sendCases)
 		{
 			var generatedSend = CreateSendMessageDelegate(generatedTable, scriptType);
 			var reflectionSend = CreateSendMessageDelegate(reflectionTable, scriptType);
-			var generatedResult = generatedSend(generatedTarget, sendCase.Name, sendCase.Value);
-			var reflectionResult = reflectionSend(reflectionTarget, sendCase.Name, sendCase.Value);
+			var generatedResult = generatedSend(generatedTarget, name, value);
+			var reflectionResult = reflectionSend(reflectionTarget, name, value);
 			if (generatedResult != reflectionResult)
 			{
 				Console.WriteLine();
-				Console.WriteLine($"SendMessage({sendCase.Label}) result mismatch: generated={generatedResult}, reflection={reflectionResult}");
+				Console.WriteLine($"SendMessage({label}) result mismatch: generated={generatedResult}, reflection={reflectionResult}");
 				return 3;
 			}
 
-			Action<object> generatedAction = _ => { generatedSend(generatedTarget, sendCase.Name, sendCase.Value); };
-			Action<object> reflectionAction = _ => { reflectionSend(reflectionTarget, sendCase.Name, sendCase.Value); };
-			operations.Add(BenchmarkOperation($"SendMessage({sendCase.Label})", generatedAction, reflectionAction, generatedTarget, reflectionTarget, SendMessageIterations));
+			void generatedAction(object _) { generatedSend(generatedTarget, name, value); }
+			void reflectionAction(object _) { reflectionSend(reflectionTarget, name, value); }
+			operations.Add(BenchmarkOperation($"SendMessage({label})", generatedAction, reflectionAction, generatedTarget, reflectionTarget, SendMessageIterations));
 		}
 
 		if (!verify)
@@ -245,8 +246,8 @@ internal static class Program
 		}
 
 		var extractedSource = BuildRealPluginComponentSource(sources);
-		var generated = Compile(extractedSource, "RealPlugins.Generated", refsDirectory, enginePath, generated: true, out var generatorDiagnostics);
-		var reflection = Compile(extractedSource, "RealPlugins.Reflection", refsDirectory, enginePath, generated: false, out _);
+		var generated = Compile(extractedSource, "RealPlugins.Generated", enginePath, generated: true, out var generatorDiagnostics);
+		var reflection = Compile(extractedSource, "RealPlugins.Reflection", enginePath, generated: false, out _);
 
 		var engine = AssemblyLoadContext.Default.LoadFromAssemblyPath(enginePath);
 		var registry = engine.GetType("Ferrite.Lifecycle.ScriptRegistry", throwOnError: true)!;
@@ -306,7 +307,7 @@ internal static class Program
 
 		foreach (var updateMethod in new[] { "UpdateOne", "FixedUpdateOne", "LateUpdateOne" })
 		{
-			var methodName = updateMethod.Substring(0, updateMethod.Length - "One".Length);
+			var methodName = updateMethod[..^"One".Length];
 			var generatedComponent = generatedTypes.FirstOrDefault(type => HasNoArgumentMethod(type, methodName));
 			var reflectionComponent = reflectionTypes.FirstOrDefault(type => HasNoArgumentMethod(type, methodName));
 			if (generatedComponent == null || reflectionComponent == null)
@@ -352,18 +353,18 @@ internal static class Program
 	private sealed class ExtractedPluginGroup
 	{
 		public string Key = string.Empty;
-		public List<ClassDeclarationSyntax> Chain = new();
-		public List<ClassDeclarationSyntax> Components = new();
+		public List<ClassDeclarationSyntax> Chain = [];
+		public List<ClassDeclarationSyntax> Components = [];
 	}
 
 	private static string BuildRealPluginComponentSource(List<(string Name, string Source)> files)
 	{
-		var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: new[] { "FERRITE" });
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: PreprocessorSymbols);
 		var groups = new Dictionary<string, ExtractedPluginGroup>(StringComparer.Ordinal);
 		var seen = new HashSet<string>(StringComparer.Ordinal);
-		foreach (var file in files)
+		foreach (var (name, sourceText) in files)
 		{
-			var root = CSharpSyntaxTree.ParseText(file.Source, parseOptions, file.Name).GetCompilationUnitRoot();
+			var root = CSharpSyntaxTree.ParseText(sourceText, parseOptions, name).GetCompilationUnitRoot();
 			var privateTypes = root.DescendantNodes()
 				.OfType<ClassDeclarationSyntax>()
 				.Where(type => type.Modifiers.Any(SyntaxKind.PrivateKeyword))
@@ -441,7 +442,7 @@ internal static class Program
 
 			for (var i = 0; i < group.Chain.Count; i++)
 			{
-				indent = indent.Substring(1);
+				indent = indent[1..];
 				source.Append(indent).AppendLine("}");
 			}
 
@@ -478,7 +479,7 @@ internal static class Program
 				|| method.TypeParameterList != null
 				|| method.ParameterList.Parameters.Count > 1
 				|| method.ReturnType is RefTypeSyntax
-				|| method.Identifier.ValueText.StartsWith("<", StringComparison.Ordinal))
+				|| method.Identifier.ValueText.StartsWith('<'))
 			{
 				continue;
 			}
@@ -647,18 +648,16 @@ internal static class Program
 	{
 		try
 		{
-			return assembly.GetTypes()
+			return [.. assembly.GetTypes()
 				.Where(type => !type.IsAbstract && monoBehaviour.IsAssignableFrom(type))
-				.OrderBy(type => type.FullName, StringComparer.Ordinal)
-				.ToArray();
+				.OrderBy(type => type.FullName, StringComparer.Ordinal)];
 		}
 		catch (ReflectionTypeLoadException exception)
 		{
-			return exception.Types
+			return [.. exception.Types
 				.Where(type => type != null && !type.IsAbstract && monoBehaviour.IsAssignableFrom(type))
 				.Select(type => type!)
-				.OrderBy(type => type.FullName, StringComparer.Ordinal)
-				.ToArray();
+				.OrderBy(type => type.FullName, StringComparer.Ordinal)];
 		}
 	}
 
@@ -909,10 +908,9 @@ internal static class Program
 
 	private static Type[] GetTypes(Assembly assembly)
 	{
-		return assembly.GetTypes()
+		return [.. assembly.GetTypes()
 			.Where(x => x.Namespace == "Benchmarks" && x.Name.StartsWith("BenchComponent", StringComparison.Ordinal))
-			.OrderBy(x => x.Name, StringComparer.Ordinal)
-			.ToArray();
+			.OrderBy(x => x.Name, StringComparer.Ordinal)];
 	}
 
 	private static object ResolveTable(Type type, Func<Type, object> forType)
@@ -1000,21 +998,21 @@ internal static class Program
 		return references;
 	}
 
-	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated)
+	private static CompiledBenchmark Compile(string source, string assemblyName, string enginePath, bool generated)
 	{
-		return Compile(source, assemblyName, refsDirectory, enginePath, generated, out _);
+		return Compile(source, assemblyName, enginePath, generated, out _);
 	}
 
-	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated, out Diagnostic[] generatorDiagnostics)
+	private static CompiledBenchmark Compile(string source, string assemblyName, string enginePath, bool generated, out Diagnostic[] generatorDiagnostics)
 	{
-		generatorDiagnostics = Array.Empty<Diagnostic>();
+		generatorDiagnostics = [];
 		var stopwatch = Stopwatch.StartNew();
 		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 		var references = CreateBenchmarkReferences(enginePath);
 
 		var compilation = CSharpCompilation.Create(
 			assemblyName,
-			new[] { CSharpSyntaxTree.ParseText(source, parseOptions, assemblyName + ".cs") },
+			[CSharpSyntaxTree.ParseText(source, parseOptions, assemblyName + ".cs")],
 			references,
 			new CSharpCompilationOptions(
 				OutputKind.DynamicallyLinkedLibrary,
@@ -1033,9 +1031,9 @@ internal static class Program
 		long generatedSourceBytes = 0;
 		if (generated)
 		{
-			var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
+			var driver = CSharpGeneratorDriver.Create([new FerriteLifecycleGenerator()]);
 			driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
-			generatorDiagnostics = diagnostics.ToArray();
+			generatorDiagnostics = [.. diagnostics];
 			var errors = diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
 			if (errors.Count > 0)
 			{
@@ -1078,9 +1076,9 @@ internal static class Program
 		foreach (var count in ScalingTypeCounts)
 		{
 			var source = BuildScalingSource(count);
-			var generated = Compile(source, "Scaling.Generated." + count, refsDirectory, enginePath, generated: true);
-			var reflection = Compile(source, "Scaling.Reflection." + count, refsDirectory, enginePath, generated: false);
-			var incremental = MeasureIncrementalEdit(source, count, refsDirectory, enginePath);
+			var generated = Compile(source, "Scaling.Generated." + count, enginePath, generated: true);
+			var reflection = Compile(source, "Scaling.Reflection." + count, enginePath, generated: false);
+			var incremental = MeasureIncrementalEdit(source, count, enginePath);
 			Console.WriteLine(
 				$"{count,5} types: generated {generated.CompileMs,8:F1} ms, reflection {reflection.CompileMs,7:F1} ms, " +
 				$"overhead +{generated.CompileMs - reflection.CompileMs,7:F1} ms, " +
@@ -1091,14 +1089,14 @@ internal static class Program
 		return 0;
 	}
 
-	private static double MeasureIncrementalEdit(string source, int count, string refsDirectory, string enginePath)
+	private static double MeasureIncrementalEdit(string source, int count, string enginePath)
 	{
 		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 		var references = CreateBenchmarkReferences(enginePath);
 		var sourceTree = CSharpSyntaxTree.ParseText(source, parseOptions, "Scaling.cs");
 		var compilation = CSharpCompilation.Create(
 			"Scaling.Incremental." + count,
-			new[] { sourceTree },
+			[sourceTree],
 			references,
 			new CSharpCompilationOptions(
 				OutputKind.DynamicallyLinkedLibrary,
@@ -1106,7 +1104,7 @@ internal static class Program
 				allowUnsafe: true,
 				nullableContextOptions: NullableContextOptions.Disable,
 				metadataImportOptions: MetadataImportOptions.All));
-		GeneratorDriver driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
+		GeneratorDriver driver = CSharpGeneratorDriver.Create([new FerriteLifecycleGenerator()]);
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var initialDiagnostics);
 		if (initialDiagnostics.Any(x => x.Severity == DiagnosticSeverity.Error))
 		{
@@ -1119,7 +1117,7 @@ internal static class Program
 		{
 			throw new InvalidOperationException("Scaling source has no Awake method to edit.");
 		}
-		var changedSource = source.Substring(0, index) + marker + " public void OnEnable() { }" + source.Substring(index + marker.Length);
+		var changedSource = source[..index] + marker + " public void OnEnable() { }" + source[(index + marker.Length)..];
 		var changedTree = CSharpSyntaxTree.ParseText(changedSource, parseOptions, "Scaling.cs");
 		var changedCompilation = compilation.ReplaceSyntaxTree(sourceTree, changedTree);
 		var stopwatch = Stopwatch.StartNew();

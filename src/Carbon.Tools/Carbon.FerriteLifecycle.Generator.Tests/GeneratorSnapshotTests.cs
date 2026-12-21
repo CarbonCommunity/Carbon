@@ -9,13 +9,13 @@ namespace Carbon.FerriteLifecycle.Tests;
 public sealed partial class GeneratorTests
 {
 	[Fact]
-	public void BasicGeneratedSourceMatchesGoldenSnapshot()
+	public static void BasicGeneratedSourceMatchesGoldenSnapshot()
 	{
 		AssertMatchesGoldenSnapshot("BasicComponent.cs", "LifecycleTables.Basic.g.cs");
 	}
 
 	[Fact]
-	public void AdvancedGeneratedSourceMatchesGoldenSnapshot()
+	public static void AdvancedGeneratedSourceMatchesGoldenSnapshot()
 	{
 		AssertMatchesGoldenSnapshot("AdvancedComponent.cs", "LifecycleTables.Advanced.g.cs");
 	}

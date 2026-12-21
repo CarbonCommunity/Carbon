@@ -14,20 +14,19 @@ public sealed partial class FerriteLifecycleGenerator
 		StringBuilder source,
 		INamedTypeSymbol type,
 		string className,
-		INamedTypeSymbol monoBehaviour,
 		INamedTypeSymbol? iEnumerator,
 		INamedTypeSymbol? defaultExecutionOrder,
 		INamedTypeSymbol? disallowMultiple,
-		INamedTypeSymbol? requireComponent,
-		Compilation compilation)
+		Compilation compilation,
+		List<TypeLevel> levels,
+		Dictionary<IMethodSymbol, ITypeSymbol> methodTargets,
+		List<ITypeSymbol> requiredComponents)
 	{
 		var typeName = TypeName(type);
-		var methodTargets = new Dictionary<IMethodSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-		var levels = CollectLevels(type, monoBehaviour, methodTargets, compilation);
 
-		var noArgument = new List<(IMethodSymbol Method, ScriptMessages Message)>();
-		var objectArgument = new List<(IMethodSymbol Method, ScriptMessages Message)>();
-		var floatArgument = new List<(IMethodSymbol Method, ScriptMessages Message)>();
+		var noArgument = new List<(IMethodSymbol method, ScriptMessages message)>();
+		var objectArgument = new List<(IMethodSymbol method, ScriptMessages message)>();
+		var floatArgument = new List<(IMethodSymbol method, ScriptMessages message)>();
 		IMethodSymbol? startRoutine = null;
 		IMethodSymbol? startVoid = null;
 		IMethodSymbol? fixedUpdate = null;
@@ -243,19 +242,19 @@ public sealed partial class FerriteLifecycleGenerator
 			noArgument.Add((startRoutine, ScriptMessages.Start));
 		}
 
-		foreach (var item in noArgument)
+		foreach (var (method, _) in noArgument)
 		{
-			Use(item.Method);
+			Use(method);
 		}
 
-		foreach (var item in objectArgument)
+		foreach (var (method, _) in objectArgument)
 		{
-			Use(item.Method);
+			Use(method);
 		}
 
-		foreach (var item in floatArgument)
+		foreach (var (method, _) in floatArgument)
 		{
-			Use(item.Method);
+			Use(method);
 		}
 
 		Use(startRoutine);
@@ -285,19 +284,19 @@ public sealed partial class FerriteLifecycleGenerator
 		}
 
 		var messages = flagOnly;
-		foreach (var item in noArgument)
+		foreach (var (_, message) in noArgument)
 		{
-			messages |= item.Message;
+			messages |= message;
 		}
 
-		foreach (var item in objectArgument)
+		foreach (var (_, message) in objectArgument)
 		{
-			messages |= item.Message;
+			messages |= message;
 		}
 
-		foreach (var item in floatArgument)
+		foreach (var (_, message) in floatArgument)
 		{
-			messages |= item.Message;
+			messages |= message;
 		}
 
 		if (startVoid != null)
@@ -364,7 +363,6 @@ public sealed partial class FerriteLifecycleGenerator
 
 		var executionOrder = GetExecutionOrder(type, defaultExecutionOrder);
 		var disallowMultipleValue = HasDisallowMultiple(type, disallowMultiple);
-		var requiredComponents = GetRequiredComponents(type, requireComponent);
 
 		IMethodSymbol? constructor = type.IsAbstract ? null : type.InstanceConstructors.FirstOrDefault(x => x.Parameters.Length == 0);
 		var canCreate = constructor != null;
@@ -442,10 +440,10 @@ public sealed partial class FerriteLifecycleGenerator
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (message)");
 			source.AppendLine("\t\t\t{");
-			foreach (var item in noArgument)
+			foreach (var (method, message) in noArgument)
 			{
-				source.Append("\t\t\t\tcase ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
-				source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, null, false, iEnumerator)).AppendLine(";");
+				source.Append("\t\t\t\tcase ScriptMessage.").Append(message.ToString()).AppendLine(":");
+				source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, null, false, iEnumerator)).AppendLine(";");
 				source.AppendLine("\t\t\t\t\tbreak;");
 			}
 			source.AppendLine("\t\t\t\tdefault:");
@@ -462,20 +460,20 @@ public sealed partial class FerriteLifecycleGenerator
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (message)");
 			source.AppendLine("\t\t\t{");
-			foreach (var item in objectArgument)
+			foreach (var (method, message) in objectArgument)
 			{
-				source.Append("\t\t\t\tcase ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
-				if (item.Method.Parameters.Length == 0)
+				source.Append("\t\t\t\tcase ScriptMessage.").Append(message.ToString()).AppendLine(":");
+				if (method.Parameters.Length == 0)
 				{
-					source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, null, false, iEnumerator)).AppendLine(";");
+					source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, null, false, iEnumerator)).AppendLine(";");
 				}
 				else
 				{
-					var parameterType = TypeName(item.Method.Parameters[0].Type);
-					var value = item.Method.Parameters[0].Type.IsValueType
+					var parameterType = TypeName(method.Parameters[0].Type);
+					var value = method.Parameters[0].Type.IsValueType
 						? "((" + parameterType + ")argument)"
 						: "Unsafe.As<" + parameterType + ">(argument)";
-					source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, value, false, iEnumerator)).AppendLine(";");
+					source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, value, false, iEnumerator)).AppendLine(";");
 				}
 				source.AppendLine("\t\t\t\t\tbreak;");
 			}
@@ -494,11 +492,11 @@ public sealed partial class FerriteLifecycleGenerator
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (message)");
 			source.AppendLine("\t\t\t{");
-			foreach (var item in floatArgument)
+			foreach (var (method, message) in floatArgument)
 			{
-				source.Append("\t\t\t\tcase ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
-				string? arg = item.Method.Parameters.Length == 0 ? null : "value";
-				source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, arg, false, iEnumerator)).AppendLine(";");
+				source.Append("\t\t\t\tcase ScriptMessage.").Append(message.ToString()).AppendLine(":");
+				string? arg = method.Parameters.Length == 0 ? null : "value";
+				source.Append("\t\t\t\t\t").Append(CallExpression(method, accessors, arg, false, iEnumerator)).AppendLine(";");
 				source.AppendLine("\t\t\t\t\tbreak;");
 			}
 			source.AppendLine("\t\t\t\tdefault:");
