@@ -9,6 +9,7 @@ on:
       - "tools/benchmarks/ferrite-lifecycle/**"
       - "src/Carbon.Components/Carbon.Common/**"
       - "src/Carbon.Components/Carbon.Compat/**"
+      - "docs/FERRITE-LIFECYCLE-*.md"
       - ".github/workflows/ferrite-lifecycle-generator-tests.yml"
   pull_request:
     paths:
@@ -18,7 +19,10 @@ on:
       - "tools/benchmarks/ferrite-lifecycle/**"
       - "src/Carbon.Components/Carbon.Common/**"
       - "src/Carbon.Components/Carbon.Compat/**"
+      - "docs/FERRITE-LIFECYCLE-*.md"
       - ".github/workflows/ferrite-lifecycle-generator-tests.yml"
+  schedule:
+    - cron: "0 3 * * 1"
   workflow_dispatch:
 
 jobs:
@@ -100,7 +104,7 @@ jobs:
 
       - name: Verify Generator Perf Guard
         shell: pwsh
-        run: dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- --refs "${{ github.workspace }}\rust\windows_ferrite\bin" --verify
+        run: dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- --refs "${{ github.workspace }}\rust\windows_ferrite\bin" --verify --soft-perf
 
       - name: Build Ferrite Carbon.Common and Carbon.Compat
         shell: pwsh
@@ -129,4 +133,37 @@ jobs:
         shell: pwsh
         env:
           FERRITE_REFS_DIR: ${{ github.workspace }}\rust\windows_ferrite\bin
-        run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f net11.0 -p:FerriteNet11=true --filter "FullyQualifiedName~GeneratedTablesCompileAgainstRealFerriteReferences" --nologo
+        run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f net11.0 -p:FerriteNet11=true --filter "FullyQualifiedName~GeneratedTablesCompileAgainstRealFerriteReferences|FullyQualifiedName~GeneratedDispatchMatchesRealFerrite|FullyQualifiedName~RealScriptRegistrySelects" --nologo
+
+  scaling-benchmark:
+    name: Scaling Benchmark (scheduled/manual)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Build Carbon Runner
+        shell: pwsh
+        run: dotnet build src/Carbon.Tools/Carbon.Runner/Carbon.Runner.csproj -c Debug -o ./runner-bin --nologo
+
+      - name: Bootstrap
+        shell: pwsh
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/bootstrap.cs
+
+      - name: Download Ferrite References
+        shell: pwsh
+        run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs new-engine
+
+      - name: Run Scaling Benchmark
+        shell: pwsh
+        run: dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- --refs "${{ github.workspace }}\rust\windows_ferrite\bin" --scaling

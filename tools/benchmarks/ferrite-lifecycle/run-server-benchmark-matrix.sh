@@ -23,6 +23,7 @@ Options:
   --identity           Server identity (default: my_server_identity)
   --seed               World seed (default: 1337)
   --world-size         World size (default: 4500)
+  --server-arg         Extra server argument; repeat for multiple arguments
   --csv                Copy the raw per-run CSV to this path
   --help, -h           Show this help
 EOF
@@ -44,6 +45,7 @@ identity="my_server_identity"
 seed=1337
 world_size=4500
 csv_path=""
+extra_args=()
 
 while (($#)); do
 	case "$1" in
@@ -107,6 +109,10 @@ while (($#)); do
 			world_size="$2"
 			shift 2
 			;;
+		--server-arg)
+			extra_args+=("$2")
+			shift 2
+			;;
 		--csv)
 			csv_path="$2"
 			shift 2
@@ -168,6 +174,9 @@ for mode in unity ferrite-generated ferrite-reflection; do
 		)
 		for load_command in "${load_commands[@]}"; do
 			runner_args+=(--load-command "$load_command")
+		done
+		for extra_arg in "${extra_args[@]}"; do
+			runner_args+=(--server-arg "$extra_arg")
 		done
 		bash "$runner" "${runner_args[@]}"
 	done

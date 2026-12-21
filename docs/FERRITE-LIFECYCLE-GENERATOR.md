@@ -131,7 +131,10 @@ Tables use a dictionary lookup in `Create(Type)` so runtime lookup does not scan
 
 Generated types and the provider carry
 `[GeneratedCode("Carbon.FerriteLifecycle.Generator", "1.1.0")]`. Bump the generator version when
-the generated schema or dispatch contract changes.
+the generated schema or dispatch contract changes. Ferrite's current `ScriptTableProvider` ABI
+does not expose a runtime handshake: compatibility is enforced by compiling generated tables
+against Ferrite references and by the gated real-runtime differential tests. Contracts and
+known gaps are tracked in [FERRITE-LIFECYCLE-INVARIANTS.md](FERRITE-LIFECYCLE-INVARIANTS.md).
 
 ## Tests
 
@@ -140,20 +143,25 @@ dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.Ferr
 dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f net11.0 -p:FerriteNet11=true
 ```
 
-Set `FERRITE_REFS_DIR` to Ferrite's managed `bin` directory to run the real-reference compile
-test. The CI workflow also builds Carbon for Ferrite and checks that the deployed
-`Carbon.Common.dll` contains the generated provider marker.
+Set `FERRITE_REFS_DIR` to Ferrite's managed `bin` directory to run real-reference compile and
+real-runtime tests. The real-runtime tests load the actual `Ferrite.Engine.dll`, compare
+generated dispatch with `ReflectionScriptType`, verify `ScriptRegistry` provider selection,
+`ForgetForReload`, duplicate type names across assemblies and concurrent lookup. The CI workflow
+also builds Carbon for Ferrite and checks that the deployed `Carbon.Common.dll` contains the
+generated provider marker.
 
 The suite keeps separate evidence layers:
 
 | Layer | What it proves |
 | --- | --- |
+| Invariants | [`FERRITE-LIFECYCLE-INVARIANTS.md`](FERRITE-LIFECYCLE-INVARIANTS.md) maps every G/R/B contract to executable tests |
 | Golden snapshots | Generated source changes are intentional and deterministic |
+| Seeded properties | Determinism, name uniqueness, sorted provider manifest, skip/diagnostic consistency and compilation across random component shapes |
 | Reflection parity | Generated dispatch matches Ferrite's reflection oracle |
-| Compilation tests | Generated source compiles against the target surface |
-| Incremental tracking | Editing, adding or removing a type only invalidates its own table |
+| Compilation tests | Generated source compiles against the target surface, language versions and nullable contexts |
+| Semantic incremental | Base edits in another file, new partial parts, attributes, referenced-assembly replacement and accessibility changes match fresh generation |
 | Real plugin corpus | Observed fallback shapes emit `FER3002`/`FER3003` deterministically |
-| Real Ferrite smoke | Integration works in the actual runtime |
+| Real Ferrite runtime | Actual engine differential parity, provider selection, hot reload, duplicate-type and concurrent registry behavior |
 
 Golden fixtures are component types under `Fixtures/` (`BasicComponent.cs` and
 `AdvancedComponent.cs`) and committed output lives in `Snapshots/`. The snapshot test compiles
@@ -213,7 +221,24 @@ dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.
 
 `--verify` checks generated file count, source and assembly size, compile overhead, cold creation
 speedup and allocation per type, dispatch speedups, and zero generated `SendMessage` allocations.
-The CI `ferrite-build` job runs this guard after downloading Ferrite references.
+`--verify --soft-perf` keeps hard structural/correctness/allocation gates and reports dispatch,
+creation and compile-speed regressions without failing the job; this is the shared-runner CI
+mode. The CI `ferrite-build` job runs that soft-performance guard after downloading Ferrite
+references.
+
+Additional report-only benchmark modes:
+
+```
+dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- --refs "<bin>" --scaling
+dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- --refs "<bin>" --realistic
+```
+
+`--scaling` compiles and measures `100 / 500 / 2000 / 5000` types plus one incremental-edit
+latency per size. `--realistic` replaces empty methods with field-mutating methods and a
+two-level component hierarchy. These are report modes for a stable machine (nightly/manual), not
+hard PR gates; `--verify` remains for the fixed 501-type synthetic correctness/allocation guard.
+The workflow's `scaling-benchmark` job runs `--scaling` on the weekly schedule and on manual
+`workflow_dispatch`, never on normal PRs.
 
 The benchmark also has a real-plugin smoke mode that collects plugin `.cs`/`.cszip` sources,
 extracts component declarations into compilable stubs, and measures table creation and dispatch:
@@ -223,7 +248,9 @@ dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.
 ```
 
 It reports emitted generator diagnostics for the extracted corpus, so the current real plugin
-sources can be checked for unexpected `FER3001` failures or new fallback cases. On the local
+sources can be checked for unexpected `FER3001` failures or new fallback cases. Add `--verify`
+to fail the run when the extracted corpus produces no tables or any `FER3001` failure; this is a
+manual/nightly corpus guard because it needs an external plugin directory. On the local
 `rustds_new_engine` plugin set it extracts 10 components, generates 6 files (5 tables plus the
 provider), and reports `FER3002=5`, `FER3003=1`, `FER3001=0`, matching the committed fixture.
 
@@ -293,17 +320,25 @@ tests, not as a generator microbenchmark.
 `tools/benchmarks/ferrite-lifecycle/run-server-benchmark-matrix.sh` runs all three modes
 repeatedly and prints medians for startup, plugin readiness, memory, CPU, FPS/frame time, load
 command count, fallback warnings and timeout indicators. Pass the same steady-state/load/RCON
-options there.
+options there; `--server-arg` is forwarded to every run.
 
-Use the same `--identity`, `--seed` and `--world-size` for all three modes. Copy the
-`proceduralmap.<world-size>.<seed>.<protocol>*` files into each server's
-`server/<identity>/` directory before running so every mode loads the same world. Use a
-dedicated benchmark identity (for example `my_server_identity`) so a run does not touch a live
-save.
+Controlled comparison runbook:
+
+- Use the same `--identity`, `--seed` and `--world-size` for all three modes. Copy the
+  `proceduralmap.<world-size>.<seed>.<protocol>*` files into each server's
+  `server/<identity>/` directory before running so every mode loads the same world.
+- Use a dedicated benchmark identity (for example `my_server_identity`) so a run does not touch
+  a live save, and pre-disable automatic updates / update retry timeouts in the server config or
+  through `--server-arg` before measuring. Inspect the run log for update retries; a run whose
+  startup contains retries is a smoke result, not a controlled startup measurement.
+- Use an identical plugin set, warm-up, `--steady-state`, `--load-command`, `--load-interval`
+  and `--fps-command` across modes. Run each mode at least three times and compare medians; a
+  single run is integration smoke only.
 
 Run each mode several times and compare medians. Startup wall time is dominated by world and
 plugin loading, so use it for integration-level regressions; use the microbenchmark for the
-generator's isolated table-creation and dispatch cost.
+generator's isolated table-creation and dispatch cost, and `--scaling` on a stable runner for
+compile/incremental scaling trends.
 
 `FER3002` is a warning, not an error: the generator intentionally skips types that generated code
 cannot access or whose dispatch signature cannot be emitted safely, and Ferrite falls back to

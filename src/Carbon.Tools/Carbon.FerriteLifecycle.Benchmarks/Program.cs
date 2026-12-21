@@ -21,6 +21,7 @@ internal static class Program
 	private const int InvokeIterations = 1_000_000;
 	private const int SendMessageIterations = 1_000_000;
 	private const int WarmupIterations = 100_000;
+	private static readonly int[] ScalingTypeCounts = { 100, 500, 2_000, 5_000 };
 
 	private static readonly string[] LifecycleMessages =
 	{
@@ -36,6 +37,9 @@ internal static class Program
 		CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 		var refsDirectory = Environment.GetEnvironmentVariable("FERRITE_REFS_DIR");
 		var verify = false;
+		var softPerf = false;
+		var scaling = false;
+		var realistic = false;
 		string? pluginSources = null;
 		for (var i = 0; i < args.Length; i++)
 		{
@@ -43,6 +47,15 @@ internal static class Program
 			{
 				case "--verify":
 					verify = true;
+					break;
+				case "--soft-perf":
+					softPerf = true;
+					break;
+				case "--scaling":
+					scaling = true;
+					break;
+				case "--realistic":
+					realistic = true;
 					break;
 				case "--refs":
 					if (++i >= args.Length)
@@ -73,7 +86,7 @@ internal static class Program
 
 		if (string.IsNullOrWhiteSpace(refsDirectory))
 		{
-			Console.Error.WriteLine("Usage: Carbon.FerriteLifecycle.Benchmarks <Ferrite refs directory> [--verify]");
+			Console.Error.WriteLine("Usage: Carbon.FerriteLifecycle.Benchmarks <Ferrite refs directory> [--verify [--soft-perf]] [--scaling] [--realistic] [--plugin-sources <directory>]");
 			Console.Error.WriteLine("   or: set FERRITE_REFS_DIR");
 			return 2;
 		}
@@ -101,10 +114,14 @@ internal static class Program
 		var engine = AssemblyLoadContext.Default.LoadFromAssemblyPath(enginePath);
 		if (!string.IsNullOrWhiteSpace(pluginSources))
 		{
-			return RunRealPluginBenchmark(refsDirectory, enginePath, pluginSources);
+			return RunRealPluginBenchmark(refsDirectory, enginePath, pluginSources, verify);
+		}
+		if (scaling)
+		{
+			return RunScalingBenchmark(refsDirectory, enginePath);
 		}
 
-		var source = BuildSource();
+		var source = realistic ? BuildRealisticSource() : BuildSource();
 		var generated = Compile(source, "Benchmarks.Generated", refsDirectory, enginePath, generated: true);
 		var reflection = Compile(source, "Benchmarks.Reflection", refsDirectory, enginePath, generated: false);
 
@@ -117,6 +134,7 @@ internal static class Program
 
 		Console.WriteLine("Ferrite lifecycle benchmark");
 		Console.WriteLine($"Refs: {refsDirectory}");
+		Console.WriteLine($"Workload: {(realistic ? "realistic methods and a two-level hierarchy" : "empty synthetic methods")}");
 		Console.WriteLine($"Component types: {TypeCount + 1}");
 		Console.WriteLine($"Runtime: {Environment.Version}, processors: {Environment.ProcessorCount}");
 		Console.WriteLine();
@@ -191,6 +209,7 @@ internal static class Program
 			{
 				Console.WriteLine();
 				Console.WriteLine($"SendMessage({sendCase.Label}) result mismatch: generated={generatedResult}, reflection={reflectionResult}");
+				return 3;
 			}
 
 			Action<object> generatedAction = _ => { generatedSend(generatedTarget, sendCase.Name, sendCase.Value); };
@@ -203,13 +222,14 @@ internal static class Program
 			return 0;
 		}
 
-		return RunPerfGuard(generated, reflection, generatedCreation, reflectionCreation, operations);
+		return RunPerfGuard(generated, reflection, generatedCreation, reflectionCreation, operations, softPerf);
 	}
 
 	private static int RunRealPluginBenchmark(
 		string refsDirectory,
 		string enginePath,
-		string pluginSources)
+		string pluginSources,
+		bool verify)
 	{
 		if (!Directory.Exists(pluginSources))
 		{
@@ -251,6 +271,33 @@ internal static class Program
 			$"FER3003={generatorDiagnostics.Count(x => x.Id == "FER3003")}, " +
 			$"FER3001={generatorDiagnostics.Count(x => x.Id == "FER3001")}");
 		Console.WriteLine();
+		if (verify)
+		{
+			var failures = new List<string>();
+			if (generatedTypes.Length == 0)
+			{
+				failures.Add("The extracted corpus produced no component tables.");
+			}
+			if (generatorDiagnostics.Any(x => x.Id == "FER3001"))
+			{
+				failures.Add("The extracted corpus produced FER3001 generation failures.");
+			}
+			if (generated.GeneratedFiles == 0)
+			{
+				failures.Add("The extracted corpus produced no generated files.");
+			}
+			if (failures.Count > 0)
+			{
+				Console.WriteLine("PLUGIN CORPUS GUARD: FAIL");
+				foreach (var failure in failures)
+				{
+					Console.WriteLine("  - " + failure);
+				}
+				return 1;
+			}
+			Console.WriteLine("PLUGIN CORPUS GUARD: PASS");
+			Console.WriteLine();
+		}
 
 		var generatedCreation = BenchmarkCreation("Generated", generatedTypes, forget, forType);
 		var reflectionCreation = BenchmarkCreation("Reflection", reflectionTypes, forget, forType);
@@ -634,23 +681,33 @@ internal static class Program
 		CompiledBenchmark reflection,
 		CreationSummary generatedCreation,
 		CreationSummary reflectionCreation,
-		List<OperationResult> operations)
+		List<OperationResult> operations,
+		bool softPerf)
 	{
-		var failures = new List<string>();
-		void Check(bool condition, string message)
+		var hardFailures = new List<string>();
+		var softFailures = new List<string>();
+		void CheckHard(bool condition, string message)
 		{
 			if (!condition)
 			{
-				failures.Add(message);
+				hardFailures.Add(message);
 			}
 		}
 
-		Check(generated.GeneratedFiles >= TypeCount + 1, $"Expected at least {TypeCount + 1} generated files, got {generated.GeneratedFiles}.");
-		Check(generated.GeneratedSourceBytes <= 2_500_000, $"Generated source is too large: {generated.GeneratedSourceBytes} bytes.");
-		Check(generated.AssemblyBytes <= 800_000, $"Generated assembly is too large: {generated.AssemblyBytes} bytes.");
-		Check(generated.CompileMs <= reflection.CompileMs + 30_000, $"Generated compile overhead is too high: {generated.CompileMs - reflection.CompileMs:F1} ms.");
-		Check(generatedCreation.MedianMs > 0 && reflectionCreation.MedianMs / generatedCreation.MedianMs >= 10, "Cold table creation speedup is below 10x.");
-		Check(generatedCreation.MedianBytes / (TypeCount + 1) <= 512, $"Generated table creation allocates too much: {generatedCreation.MedianBytes / (TypeCount + 1):F1} B/type.");
+		void CheckSoft(bool condition, string message)
+		{
+			if (!condition)
+			{
+				softFailures.Add(message);
+			}
+		}
+
+		CheckHard(generated.GeneratedFiles >= TypeCount + 1, $"Expected at least {TypeCount + 1} generated files, got {generated.GeneratedFiles}.");
+		CheckHard(generated.GeneratedSourceBytes <= 2_500_000, $"Generated source is too large: {generated.GeneratedSourceBytes} bytes.");
+		CheckHard(generated.AssemblyBytes <= 800_000, $"Generated assembly is too large: {generated.AssemblyBytes} bytes.");
+		CheckSoft(generated.CompileMs <= reflection.CompileMs + 30_000, $"Generated compile overhead is too high: {generated.CompileMs - reflection.CompileMs:F1} ms.");
+		CheckSoft(generatedCreation.MedianMs > 0 && reflectionCreation.MedianMs / generatedCreation.MedianMs >= 10, "Cold table creation speedup is below 10x.");
+		CheckHard(generatedCreation.MedianBytes / (TypeCount + 1) <= 512, $"Generated table creation allocates too much: {generatedCreation.MedianBytes / (TypeCount + 1):F1} B/type.");
 
 		foreach (var operation in operations)
 		{
@@ -660,27 +717,45 @@ internal static class Program
 			var minimumSpeedup = operation.Name.Contains("(miss)", StringComparison.Ordinal)
 				? 0.5
 				: operation.Name.StartsWith("Invoke(", StringComparison.Ordinal) ? 1.2 : 1.5;
-			Check(speedup >= minimumSpeedup, $"{operation.Name} speedup is below {minimumSpeedup:F1}x: {speedup:F2}x.");
+			CheckSoft(speedup >= minimumSpeedup, $"{operation.Name} speedup is below {minimumSpeedup:F1}x: {speedup:F2}x.");
 			if (operation.Name.StartsWith("SendMessage(", StringComparison.Ordinal))
 			{
-				Check(operation.Generated.BytesPerCall <= 0.01, $"{operation.Name} allocates {operation.Generated.BytesPerCall:F2} B/call.");
+				CheckHard(operation.Generated.BytesPerCall <= 0.01, $"{operation.Name} allocates {operation.Generated.BytesPerCall:F2} B/call.");
 			}
 		}
 
 		Console.WriteLine();
-		if (failures.Count == 0)
+		if (hardFailures.Count == 0)
 		{
-			Console.WriteLine("PERF GUARD: PASS");
-			return 0;
+			Console.WriteLine(softPerf ? "PERF GUARD: PASS (hard gates; performance report only)" : "PERF GUARD: PASS");
+		}
+		else
+		{
+			Console.WriteLine("HARD GATES: FAIL");
+			foreach (var failure in hardFailures)
+			{
+				Console.WriteLine("  - " + failure);
+			}
 		}
 
-		Console.WriteLine("PERF GUARD: FAIL");
-		foreach (var failure in failures)
+		if (softFailures.Count > 0)
 		{
-			Console.WriteLine("  - " + failure);
+			Console.WriteLine(softPerf ? "PERF REPORT: soft regression(s) (not a gate in --soft-perf mode)" : "PERF GUARD: FAIL (performance)");
+			foreach (var failure in softFailures)
+			{
+				Console.WriteLine("  - " + failure);
+			}
+		}
+		else if (hardFailures.Count == 0)
+		{
+			Console.WriteLine("PERF REPORT: no soft regressions");
 		}
 
-		return 1;
+		if (hardFailures.Count > 0)
+		{
+			return 1;
+		}
+		return !softPerf && softFailures.Count > 0 ? 1 : 0;
 	}
 
 	private static void PrintCompilation(string name, CompiledBenchmark compiled)
@@ -910,16 +985,8 @@ internal static class Program
 		return Expression.Lambda<Func<Type, object>>(call, parameter).Compile();
 	}
 
-	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated)
+	private static List<MetadataReference> CreateBenchmarkReferences(string enginePath)
 	{
-		return Compile(source, assemblyName, refsDirectory, enginePath, generated, out _);
-	}
-
-	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated, out Diagnostic[] generatorDiagnostics)
-	{
-		generatorDiagnostics = Array.Empty<Diagnostic>();
-		var stopwatch = Stopwatch.StartNew();
-		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 		var references = new List<MetadataReference>();
 		var tpa = (string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
 		if (!string.IsNullOrEmpty(tpa))
@@ -930,6 +997,20 @@ internal static class Program
 			}
 		}
 		references.Add(MetadataReference.CreateFromFile(enginePath));
+		return references;
+	}
+
+	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated)
+	{
+		return Compile(source, assemblyName, refsDirectory, enginePath, generated, out _);
+	}
+
+	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated, out Diagnostic[] generatorDiagnostics)
+	{
+		generatorDiagnostics = Array.Empty<Diagnostic>();
+		var stopwatch = Stopwatch.StartNew();
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+		var references = CreateBenchmarkReferences(enginePath);
 
 		var compilation = CSharpCompilation.Create(
 			assemblyName,
@@ -985,6 +1066,136 @@ internal static class Program
 		var assembly = Assembly.Load(stream.ToArray());
 		stopwatch.Stop();
 		return new CompiledBenchmark(assembly, generatedFiles, generatedSourceBytes, assemblyBytes, stopwatch.Elapsed.TotalMilliseconds);
+	}
+
+	private static int RunScalingBenchmark(string refsDirectory, string enginePath)
+	{
+		Console.WriteLine("Ferrite lifecycle scaling benchmark");
+		Console.WriteLine($"Refs: {refsDirectory}");
+		Console.WriteLine($"Runtime: {Environment.Version}, processors: {Environment.ProcessorCount}");
+		Console.WriteLine();
+
+		foreach (var count in ScalingTypeCounts)
+		{
+			var source = BuildScalingSource(count);
+			var generated = Compile(source, "Scaling.Generated." + count, refsDirectory, enginePath, generated: true);
+			var reflection = Compile(source, "Scaling.Reflection." + count, refsDirectory, enginePath, generated: false);
+			var incremental = MeasureIncrementalEdit(source, count, refsDirectory, enginePath);
+			Console.WriteLine(
+				$"{count,5} types: generated {generated.CompileMs,8:F1} ms, reflection {reflection.CompileMs,7:F1} ms, " +
+				$"overhead +{generated.CompileMs - reflection.CompileMs,7:F1} ms, " +
+				$"files {generated.GeneratedFiles,5}, source {FormatBytes(generated.GeneratedSourceBytes),9}, " +
+				$"assembly {FormatBytes(generated.AssemblyBytes),9}, incremental edit {incremental,7:F1} ms");
+		}
+
+		return 0;
+	}
+
+	private static double MeasureIncrementalEdit(string source, int count, string refsDirectory, string enginePath)
+	{
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+		var references = CreateBenchmarkReferences(enginePath);
+		var sourceTree = CSharpSyntaxTree.ParseText(source, parseOptions, "Scaling.cs");
+		var compilation = CSharpCompilation.Create(
+			"Scaling.Incremental." + count,
+			new[] { sourceTree },
+			references,
+			new CSharpCompilationOptions(
+				OutputKind.DynamicallyLinkedLibrary,
+				optimizationLevel: OptimizationLevel.Release,
+				allowUnsafe: true,
+				nullableContextOptions: NullableContextOptions.Disable,
+				metadataImportOptions: MetadataImportOptions.All));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
+		driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var initialDiagnostics);
+		if (initialDiagnostics.Any(x => x.Severity == DiagnosticSeverity.Error))
+		{
+			throw new InvalidOperationException(string.Join(Environment.NewLine, initialDiagnostics));
+		}
+
+		var marker = "public void Awake() { }";
+		var index = source.IndexOf(marker, StringComparison.Ordinal);
+		if (index < 0)
+		{
+			throw new InvalidOperationException("Scaling source has no Awake method to edit.");
+		}
+		var changedSource = source.Substring(0, index) + marker + " public void OnEnable() { }" + source.Substring(index + marker.Length);
+		var changedTree = CSharpSyntaxTree.ParseText(changedSource, parseOptions, "Scaling.cs");
+		var changedCompilation = compilation.ReplaceSyntaxTree(sourceTree, changedTree);
+		var stopwatch = Stopwatch.StartNew();
+		driver = driver.RunGenerators(changedCompilation);
+		stopwatch.Stop();
+		var result = driver.GetRunResult().Results.Single();
+		if (result.Diagnostics.Any(x => x.Severity == DiagnosticSeverity.Error))
+		{
+			throw new InvalidOperationException(string.Join(Environment.NewLine, result.Diagnostics));
+		}
+		if (result.GeneratedSources.Length < count + 1)
+		{
+			throw new InvalidOperationException($"Expected at least {count + 1} generated sources, got {result.GeneratedSources.Length}.");
+		}
+		return stopwatch.Elapsed.TotalMilliseconds;
+	}
+
+	private static string BuildScalingSource(int count)
+	{
+		var source = new StringBuilder();
+		source.AppendLine("using System;");
+		source.AppendLine("using System.Collections.Generic;");
+		source.AppendLine("using Ferrite;");
+		source.AppendLine("using Ferrite.Lifecycle;");
+		source.AppendLine("namespace Benchmarks");
+		source.AppendLine("{");
+		for (var i = 0; i < count; i++)
+		{
+			source.Append("\tpublic class ScalingComponent").Append(i).AppendLine(" : MonoBehaviour");
+			source.AppendLine("\t{");
+			source.AppendLine("\t\tpublic void Awake() { }");
+			source.AppendLine("\t\tpublic void Update() { }");
+			source.AppendLine("\t}");
+		}
+		source.AppendLine("}");
+		return source.ToString();
+	}
+
+	private static string BuildRealisticSource()
+	{
+		var source = new StringBuilder();
+		source.AppendLine("using System;");
+		source.AppendLine("using System.Collections.Generic;");
+		source.AppendLine("using Ferrite;");
+		source.AppendLine("using Ferrite.Lifecycle;");
+		source.AppendLine("namespace Benchmarks");
+		source.AppendLine("{");
+		source.AppendLine("\tpublic class BenchBase : MonoBehaviour");
+		source.AppendLine("\t{");
+		source.AppendLine("\t\tprotected int Counter;");
+		source.AppendLine("\t\tpublic void Awake() { Counter = 1; }");
+		source.AppendLine("\t\tpublic virtual void Update() { Counter += 3; if (Counter > 1_000_000) Counter = 0; }");
+		source.AppendLine("\t\tpublic void OnDestroy() { Counter = 0; }");
+		source.AppendLine("\t}");
+		for (var i = 0; i < TypeCount; i++)
+		{
+			source.Append("\tpublic class BenchComponent").Append(i).AppendLine(" : BenchBase");
+			source.AppendLine("\t{");
+			source.AppendLine("\t\tpublic override void Update() { Counter += 5; if (Counter > 1_000_000) Counter = 0; }");
+			source.AppendLine("\t}");
+		}
+		source.AppendLine("\tpublic class BenchComponent : BenchBase");
+		source.AppendLine("\t{");
+		source.AppendLine("\t\tpublic void Start() { Counter += 1; }");
+		source.AppendLine("\t\tpublic void OnEnable() { Counter += 2; }");
+		source.AppendLine("\t\tpublic void OnDisable() { Counter -= 2; }");
+		source.AppendLine("\t\tpublic void FixedUpdate() { Counter += 4; if (Counter > 1_000_000) Counter = 0; }");
+		source.AppendLine("\t\tpublic override void Update() { Counter += 7; if (Counter > 1_000_000) Counter = 0; }");
+		source.AppendLine("\t\tpublic void LateUpdate() { Counter += 6; if (Counter > 1_000_000) Counter = 0; }");
+		source.AppendLine("\t\tpublic void Take(int value) { Counter += value; }");
+		source.AppendLine("\t\tpublic void Take(string value) { Counter += value?.Length ?? 0; }");
+		source.AppendLine("\t\tpublic void Take(object value) { Counter += (value?.GetHashCode() ?? 0) & 7; }");
+		source.AppendLine("\t\tpublic void Take(params object[] values) { Counter += values?.Length ?? 0; }");
+		source.AppendLine("\t}");
+		source.AppendLine("}");
+		return source.ToString();
 	}
 
 	private static string BuildSource()
