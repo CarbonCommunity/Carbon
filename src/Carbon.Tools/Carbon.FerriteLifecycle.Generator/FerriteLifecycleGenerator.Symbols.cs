@@ -170,6 +170,32 @@ public sealed partial class FerriteLifecycleGenerator
 		return false;
 	}
 
+	private static bool HasAnyTypeParameters(INamedTypeSymbol type)
+	{
+		for (var current = type; current != null; current = current.ContainingType)
+		{
+			if (current.IsGenericType)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool HasAnyTypeArguments(INamedTypeSymbol type)
+	{
+		for (var current = type; current != null; current = current.ContainingType)
+		{
+			if (current.IsGenericType)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	private static List<ITypeParameterSymbol> GetAllTypeParameters(INamedTypeSymbol type)
 	{
 		var parameters = new List<ITypeParameterSymbol>();
@@ -320,10 +346,11 @@ public sealed partial class FerriteLifecycleGenerator
 		}
 	}
 
-	private static string SafeName(INamedTypeSymbol type)
+	private static string SafeName(string typeName)
 	{
-		var name = new StringBuilder("S_");
-		foreach (var character in type.ToDisplayString(FullyQualified))
+		var name = new StringBuilder(typeName.Length + 16);
+		name.Append("S_");
+		foreach (var character in typeName)
 		{
 			if (char.IsLetterOrDigit(character))
 			{

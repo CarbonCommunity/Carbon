@@ -23,6 +23,10 @@ public sealed partial class FerriteLifecycleGenerator
 		List<ITypeSymbol> requiredComponents)
 	{
 		var typeName = TypeName(type);
+		var typeNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default)
+		{
+			[type] = typeName
+		};
 
 		var noArgument = new List<(IMethodSymbol method, ScriptMessages message)>();
 		var objectArgument = new List<(IMethodSymbol method, ScriptMessages message)>();
@@ -185,11 +189,17 @@ public sealed partial class FerriteLifecycleGenerator
 			Dictionary<ITypeParameterSymbol, string>? holderRenames = null;
 			if (methodTargets.TryGetValue(method, out var targetType) && targetType is INamedTypeSymbol named)
 			{
-				openTarget = TypeName(named);
-				closedTarget = openTarget;
-				var allTypeArguments = GetAllTypeArguments(named);
-				if (!direct && allTypeArguments.Count > 0)
+				if (!typeNames.TryGetValue(named, out var namedTypeName))
 				{
+					namedTypeName = TypeName(named);
+					typeNames[named] = namedTypeName;
+				}
+
+				openTarget = namedTypeName;
+				closedTarget = namedTypeName;
+				if (!direct && HasAnyTypeArguments(named))
+				{
+					var allTypeArguments = GetAllTypeArguments(named);
 					var definition = named.OriginalDefinition;
 					var holderInfo = genericHolders.FirstOrDefault(x => SymbolEqualityComparer.Default.Equals(x.Definition, definition));
 					if (holderInfo == null)
@@ -214,7 +224,7 @@ public sealed partial class FerriteLifecycleGenerator
 					holder = holderInfo.Name;
 					holderRenames = holderInfo.Renames;
 					openTarget = TypeName(definition, holderRenames);
-					closedTarget = TypeName(named);
+					closedTarget = namedTypeName;
 					typeArguments = string.Join(", ", allTypeArguments.Select(x => TypeName(x)));
 					signatureMethod = method.OriginalDefinition;
 				}

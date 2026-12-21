@@ -49,8 +49,13 @@ public sealed partial class FerriteLifecycleGenerator
 			}
 
 			var declared = new List<IMethodSymbol>();
-			foreach (var method in current.GetMembers().OfType<IMethodSymbol>())
+			foreach (var member in current.GetMembers())
 			{
+				if (member is not IMethodSymbol method)
+				{
+					continue;
+				}
+
 				if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, current))
 				{
 					continue;
@@ -140,14 +145,15 @@ public sealed partial class FerriteLifecycleGenerator
 	{
 		foreach (var level in levels)
 		{
-			var named = level.Declared.Where(x => x.Name == name).ToList();
-			if (named.Count == 0)
+			var found = false;
+			foreach (var method in level.Declared)
 			{
-				continue;
-			}
+				if (method.Name != name)
+				{
+					continue;
+				}
 
-			foreach (var method in named)
-			{
+				found = true;
 				if (method.Parameters.Length == 1
 					&& method.ReturnsVoid
 					&& MatchesType(method.Parameters[0].Type, expectedType)
@@ -157,9 +163,14 @@ public sealed partial class FerriteLifecycleGenerator
 				}
 			}
 
-			foreach (var method in named)
+			if (!found)
 			{
-				if (method.Parameters.Length == 0 && method.ReturnsVoid && CanUseAccessor(method, compilation))
+				continue;
+			}
+
+			foreach (var method in level.Declared)
+			{
+				if (method.Name == name && method.Parameters.Length == 0 && method.ReturnsVoid && CanUseAccessor(method, compilation))
 				{
 					return method;
 				}

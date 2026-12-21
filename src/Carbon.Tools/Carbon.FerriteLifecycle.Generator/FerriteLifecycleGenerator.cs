@@ -65,6 +65,11 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 
 		var compilation = context.SemanticModel.Compilation;
 		var monoBehaviour = compilation.GetTypeByMetadataName("Ferrite.MonoBehaviour");
+		if (monoBehaviour == null || !DerivesFrom(type, monoBehaviour))
+		{
+			return null;
+		}
+
 		var providerBase = compilation.GetTypeByMetadataName("Ferrite.Lifecycle.ScriptTableProvider");
 		var scriptType = compilation.GetTypeByMetadataName("Ferrite.Lifecycle.ScriptType");
 		var scriptMessage = compilation.GetTypeByMetadataName("Ferrite.Lifecycle.ScriptMessage");
@@ -73,13 +78,7 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 		var defaultExecutionOrder = compilation.GetTypeByMetadataName("Ferrite.DefaultExecutionOrder");
 		var disallowMultiple = compilation.GetTypeByMetadataName("Ferrite.DisallowMultipleComponent");
 		var requireComponent = compilation.GetTypeByMetadataName("Ferrite.RequireComponent");
-
-		if (monoBehaviour == null || providerBase == null || scriptType == null || scriptMessage == null || scriptMessages == null)
-		{
-			return null;
-		}
-
-		if (!DerivesFrom(type, monoBehaviour))
+		if (providerBase == null || scriptType == null || scriptMessage == null || scriptMessages == null)
 		{
 			return null;
 		}
@@ -100,7 +99,7 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 				return null;
 			}
 
-			if (type.IsGenericType || GetAllTypeParameters(type).Count > 0)
+			if (HasAnyTypeParameters(type))
 			{
 				return Skip("generic MonoBehaviour types cannot be emitted");
 			}
@@ -133,8 +132,8 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 				return Skip("RequireComponent references an inaccessible type");
 			}
 
-			var className = SafeName(type);
-			var typeSource = new StringBuilder();
+			var className = SafeName(typeName);
+			var typeSource = new StringBuilder(1024);
 			EmitType(typeSource, type, className, iEnumerator, defaultExecutionOrder, disallowMultiple, compilation, levels, methodTargets, requiredComponents);
 			return TableModel.Success(typeName, className, BuildTableSource(typeSource.ToString()));
 		}
