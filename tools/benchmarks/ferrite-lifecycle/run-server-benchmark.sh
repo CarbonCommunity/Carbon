@@ -10,11 +10,19 @@ Options:
   --server, -s        Server directory containing RustDedicated.exe
   --executable, -e    Server executable name (default: RustDedicated.exe)
   --timeout, -t       Startup timeout in seconds (default: 120)
+  --steady-state, -w  Seconds to sample after startup (default: 0)
+  --graceful-shutdown Seconds to wait for a graceful RCON quit before force kill (default: 5)
   --csv               Append the result to this CSV file
   --identity          Server identity (default: my_server_identity)
   --hostname          Server hostname (default: LifecycleBenchmark)
   --port              Server port (default: 28015)
+  --rcon-host         RCON host (default: 127.0.0.1)
   --rcon-port         RCON port (default: 28016)
+  --rcon-password     RCON password (default: generated per run)
+  --rcon-timeout      RCON command timeout in seconds (default: 3)
+  --load-command      RCON command to send during steady state; repeat for multiple commands
+  --load-interval     Seconds between load command batches (default: 1)
+  --fps-command       RCON command used to sample FPS (default: avgfps; empty disables)
   --max-players       Max players (default: 1)
   --seed              World seed (default: 1337)
   --world-size        World size (default: 4500)
@@ -27,11 +35,19 @@ mode=""
 server_directory=""
 executable="RustDedicated.exe"
 timeout_seconds=120
+steady_state_seconds=0
+graceful_shutdown_seconds=5
 csv_path=""
 identity="my_server_identity"
 hostname="LifecycleBenchmark"
 port=28015
+rcon_host="127.0.0.1"
 rcon_port=28016
+rcon_password=""
+rcon_timeout=3
+load_commands=()
+load_interval_seconds=1
+fps_command="avgfps"
 max_players=1
 seed=1337
 world_size=4500
@@ -55,6 +71,14 @@ while (($#)); do
 			timeout_seconds="$2"
 			shift 2
 			;;
+		--steady-state|-w)
+			steady_state_seconds="$2"
+			shift 2
+			;;
+		--graceful-shutdown)
+			graceful_shutdown_seconds="$2"
+			shift 2
+			;;
 		--csv)
 			csv_path="$2"
 			shift 2
@@ -71,8 +95,32 @@ while (($#)); do
 			port="$2"
 			shift 2
 			;;
+		--rcon-host)
+			rcon_host="$2"
+			shift 2
+			;;
 		--rcon-port)
 			rcon_port="$2"
+			shift 2
+			;;
+		--rcon-password)
+			rcon_password="$2"
+			shift 2
+			;;
+		--rcon-timeout)
+			rcon_timeout="$2"
+			shift 2
+			;;
+		--load-command)
+			load_commands+=("$2")
+			shift 2
+			;;
+		--load-interval)
+			load_interval_seconds="$2"
+			shift 2
+			;;
+		--fps-command)
+			fps_command="$2"
 			shift 2
 			;;
 		--max-players)
@@ -117,6 +165,67 @@ case "$mode" in
 		;;
 esac
 
+if ! [[ "$timeout_seconds" =~ ^[1-9][0-9]*$ ]]; then
+	echo "--timeout must be a positive integer." >&2
+	exit 2
+fi
+if ! [[ "$steady_state_seconds" =~ ^[0-9]+$ ]]; then
+	echo "--steady-state must be a non-negative integer." >&2
+	exit 2
+fi
+if ! [[ "$graceful_shutdown_seconds" =~ ^[0-9]+$ ]]; then
+	echo "--graceful-shutdown must be a non-negative integer." >&2
+	exit 2
+fi
+if ! [[ "$load_interval_seconds" =~ ^[1-9][0-9]*$ ]]; then
+	echo "--load-interval must be a positive integer." >&2
+	exit 2
+fi
+if ! [[ "$rcon_timeout" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+	echo "--rcon-timeout must be a number." >&2
+	exit 2
+fi
+
+script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repository_root="$(cd "$script_directory/../../.." && pwd)"
+rcon_project="$repository_root/src/Carbon.Tools/Carbon.RconCli/Carbon.RconCli.csproj"
+rcon_assembly="$repository_root/src/Carbon.Tools/Carbon.RconCli/bin/Release/net10.0/Carbon.RconCli.dll"
+rcon_dotnet=""
+if [[ -n "${DOTNET:-}" ]]; then
+	rcon_dotnet="$DOTNET"
+elif command -v dotnet >/dev/null 2>&1; then
+	rcon_dotnet="$(command -v dotnet)"
+elif command -v dotnet.exe >/dev/null 2>&1; then
+	rcon_dotnet="$(command -v dotnet.exe)"
+fi
+if [[ ! -f "$rcon_project" ]]; then
+	echo "Warning: RCON CLI project was not found at $rcon_project; steady-state FPS and graceful shutdown will be skipped." >&2
+elif [[ -z "$rcon_dotnet" ]]; then
+	echo "Warning: dotnet was not found; steady-state FPS and graceful shutdown will be skipped." >&2
+else
+	if ! build_output="$("$rcon_dotnet" build "$rcon_project" -c Release --nologo -v:q 2>&1)"; then
+		echo "Warning: failed to build RCON CLI; steady-state FPS and graceful shutdown will be skipped." >&2
+		printf '%s\n' "$build_output" >&2
+		rcon_dotnet=""
+	elif [[ ! -f "$rcon_assembly" ]]; then
+		echo "Warning: RCON CLI assembly was not found at $rcon_assembly; steady-state FPS and graceful shutdown will be skipped." >&2
+		rcon_dotnet=""
+	fi
+fi
+
+csv_header='Timestamp,Mode,Server,StartupMs,StartupCpuMs,PluginsReadyMs,PluginCount,SteadyStateSeconds,SteadyStateWorkingSetMB,SteadyStateCpuMs,SteadyStateCpuPercent,SteadyStateCpuCores,SteadyStateLoadCommands,SteadyStateFps,SteadyStateFpsMin,SteadyStateFrameMs,SteadyStateFpsSamples,ExitedEarly,Timeout,PeakWorkingSetMB,FallbackWarnings,ShutdownGraceful,OutputDirectory'
+if [[ -n "$csv_path" && -f "$csv_path" && -s "$csv_path" ]]; then
+	IFS= read -r existing_header <"$csv_path" || true
+	if [[ "$existing_header" != "$csv_header" ]]; then
+		echo "CSV header does not match this runner version; use a new --csv path." >&2
+		exit 2
+	fi
+fi
+
+if [[ -z "$rcon_password" ]]; then
+	rcon_password="lifecycle-$(date +%s)-$RANDOM$RANDOM"
+fi
+
 if command -v cygpath >/dev/null 2>&1; then
 	server_directory="$(cygpath -u "$server_directory")"
 fi
@@ -148,6 +257,31 @@ fi
 server_pid=""
 server_winpid=""
 peak_working_set_mb=0
+current_working_set_mb=0
+shutdown_graceful=0
+server_ready=0
+
+rcon_command() {
+	if [[ -z "$rcon_dotnet" || ! -f "$rcon_assembly" ]]; then
+		return 1
+	fi
+
+	DOTNET_ROLL_FORWARD="${DOTNET_ROLL_FORWARD:-Major}" "$rcon_dotnet" "$rcon_assembly" \
+		--host "$rcon_host" \
+		--port "$rcon_port" \
+		--password "$rcon_password" \
+		--timeout "$rcon_timeout" \
+		--command "$1"
+}
+
+server_running() {
+	if [[ -n "$server_winpid" ]] && command -v tasklist >/dev/null 2>&1; then
+		tasklist //FI "PID eq $server_winpid" //FO CSV //NH 2>/dev/null | grep -q "$server_winpid"
+		return
+	fi
+
+	[[ -n "$server_pid" ]] && kill -0 "$server_pid" 2>/dev/null
+}
 
 winpid_for() {
 	local msys_pid="$1"
@@ -181,8 +315,32 @@ stop_server() {
 		if [[ -z "$server_winpid" ]]; then
 			server_winpid="$(winpid_for "$server_pid" || true)"
 		fi
-		if [[ -n "$server_winpid" ]] && command -v taskkill >/dev/null 2>&1; then
-			taskkill //F //T //PID "$server_winpid" >/dev/null 2>&1 || true
+		if [[ -n "$server_winpid" ]]; then
+			if (( graceful_shutdown_seconds > 0 && server_ready )); then
+				rcon_command "server.save" >/dev/null 2>&1 || true
+				local shutdown_deadline=$(( $(date +%s) + graceful_shutdown_seconds ))
+				local quit_sent=0
+				while (( $(date +%s) < shutdown_deadline )); do
+					if ! server_running; then
+						shutdown_graceful=1
+						break
+					fi
+					if (( quit_sent == 0 )); then
+						if rcon_command "quit" >/dev/null 2>&1; then
+							quit_sent=1
+						fi
+					fi
+					if ! server_running; then
+						shutdown_graceful=1
+						break
+					fi
+					sleep 1
+				done
+			fi
+			if server_running && command -v taskkill >/dev/null 2>&1; then
+				taskkill //F //T //PID "$server_winpid" >/dev/null 2>&1 || true
+				shutdown_graceful=0
+			fi
 		fi
 		kill -9 "$server_pid" 2>/dev/null || true
 	fi
@@ -228,9 +386,43 @@ sample_memory() {
 	fi
 
 	memory_mb=$((memory_kb / 1024))
+	current_working_set_mb=$memory_mb
 	if (( memory_mb > peak_working_set_mb )); then
 		peak_working_set_mb=$memory_mb
 	fi
+}
+
+cpu_time_ms() {
+	if [[ -z "$server_winpid" ]]; then
+		return 1
+	fi
+
+	local wmic_exe="wmic"
+	if [[ -x "/c/Windows/System32/wbem/wmic.exe" ]]; then
+		wmic_exe="/c/Windows/System32/wbem/wmic.exe"
+	fi
+	if ! command -v "$wmic_exe" >/dev/null 2>&1 && [[ ! -x "$wmic_exe" ]]; then
+		return 1
+	fi
+
+	local raw value
+	raw="$("$wmic_exe" process where "ProcessId=$server_winpid" get KernelModeTime,UserModeTime /format:csv 2>/dev/null | tr -d '\r' || true)"
+	value="$(printf '%s\n' "$raw" | awk -F, '
+		NF >= 3 {
+			kernel = $2
+			user = $3
+			gsub(/[^0-9]/, "", kernel)
+			gsub(/[^0-9]/, "", user)
+			if (kernel != "" && user != "") {
+				printf "%.0f\n", (kernel + user) / 10000
+				exit
+			}
+		}')"
+	if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+		return 1
+	fi
+
+	printf '%s\n' "$value"
 }
 
 startup_complete() {
@@ -280,7 +472,8 @@ server_args=(
 	+server.maxplayers "$max_players"
 	+server.port "$port"
 	+rcon.port "$rcon_port"
-	+rcon.web 0
+	+rcon.password "$rcon_password"
+	+rcon.web 1
 	+server.saveinterval 0
 	+server.seed "$seed"
 	+server.worldsize "$world_size"
@@ -328,6 +521,7 @@ while :; do
 
 	if startup_complete; then
 		startup_ms=$((now_ms - start_ms))
+		server_ready=1
 		break
 	fi
 
@@ -338,6 +532,65 @@ while :; do
 
 	sleep 0.25
 done
+
+startup_cpu_ms="$(cpu_time_ms || true)"
+steady_state_working_set_mb=""
+steady_state_cpu_ms=""
+steady_state_cpu_percent=""
+steady_state_cpu_cores=""
+steady_state_load_commands=0
+steady_state_fps=""
+steady_state_fps_min=""
+steady_state_frame_ms=""
+steady_state_fps_samples=0
+fps_samples=()
+
+if (( steady_state_seconds > 0 )) && [[ -n "$startup_ms" ]]; then
+	steady_start_ms="$(date +%s%3N)"
+	steady_start_cpu_ms="$(cpu_time_ms || true)"
+	for ((i = 0; i < steady_state_seconds; i++)); do
+		sample_memory
+		if (( ${#load_commands[@]} > 0 )) && (( i % load_interval_seconds == 0 )); then
+			for load_command in "${load_commands[@]}"; do
+				if rcon_command "$load_command" >/dev/null 2>&1; then
+					steady_state_load_commands=$((steady_state_load_commands + 1))
+				fi
+			done
+		fi
+		if [[ -n "$fps_command" ]]; then
+			fps_response="$(rcon_command "$fps_command" 2>/dev/null || true)"
+			fps_response="$(printf '%s\n' "$fps_response" | sed -E 's/\x1b\[[0-9;]*m//g' || true)"
+			if [[ "$fps_response" =~ ([0-9]+([.][0-9]+)?) ]]; then
+				fps_samples+=("${BASH_REMATCH[1]}")
+			fi
+		fi
+		sleep 1
+	done
+
+	steady_end_ms="$(date +%s%3N)"
+	steady_end_cpu_ms="$(cpu_time_ms || true)"
+	steady_state_working_set_mb="$current_working_set_mb"
+	if [[ -n "$steady_start_cpu_ms" && -n "$steady_end_cpu_ms" ]]; then
+		steady_state_cpu_ms=$((steady_end_cpu_ms - steady_start_cpu_ms))
+		wall_ms=$((steady_end_ms - steady_start_ms))
+		if (( wall_ms > 0 )); then
+			steady_state_cpu_cores="$(awk -v cpu="$steady_state_cpu_ms" -v wall="$wall_ms" 'BEGIN { printf "%.2f", cpu / wall }')"
+			steady_state_cpu_percent="$(awk -v cpu="$steady_state_cpu_ms" -v wall="$wall_ms" 'BEGIN { printf "%.1f", cpu / wall * 100 }')"
+		fi
+	fi
+	if (( ${#fps_samples[@]} > 0 )); then
+		steady_state_fps_samples=${#fps_samples[@]}
+		steady_state_fps="$(printf '%s\n' "${fps_samples[@]}" | sort -n | awk '
+			NF { values[++count] = $1 }
+			END {
+				if (!count) exit
+				if (count % 2) printf "%.1f", values[(count + 1) / 2]
+				else printf "%.1f", (values[count / 2] + values[count / 2 + 1]) / 2
+			}')"
+		steady_state_fps_min="$(printf '%s\n' "${fps_samples[@]}" | sort -n | awk 'NF { printf "%.1f", $1; exit }')"
+		steady_state_frame_ms="$(awk -v fps="$steady_state_fps" 'BEGIN { if (fps > 0) printf "%.2f", 1000 / fps }')"
+	fi
+fi
 
 sample_memory
 stop_server
@@ -389,12 +642,24 @@ printf 'Timestamp        : %s\n' "$timestamp"
 printf 'Mode             : %s\n' "$mode"
 printf 'Server           : %s\n' "$server_directory"
 printf 'StartupMs        : %s\n' "$startup_display"
+printf 'StartupCpuMs     : %s\n' "$startup_cpu_ms"
 printf 'PluginsReadyMs   : %s\n' "$plugins_ready_ms"
 printf 'PluginCount      : %s\n' "$plugin_count"
+printf 'SteadyStateSecs  : %s\n' "$steady_state_seconds"
+printf 'SteadyStateMemMB : %s\n' "$steady_state_working_set_mb"
+printf 'SteadyStateCpuMs : %s\n' "$steady_state_cpu_ms"
+printf 'SteadyStateCpuPct: %s\n' "$steady_state_cpu_percent"
+printf 'SteadyStateCores : %s\n' "$steady_state_cpu_cores"
+printf 'SteadyStateLoads : %s\n' "$steady_state_load_commands"
+printf 'SteadyStateFps   : %s\n' "$steady_state_fps"
+printf 'SteadyStateFpsMin: %s\n' "$steady_state_fps_min"
+printf 'SteadyStateFrameMs: %s\n' "$steady_state_frame_ms"
+printf 'SteadyStateFpsN  : %s\n' "$steady_state_fps_samples"
 printf 'ExitedEarly      : %s\n' "$exited_early"
 printf 'Timeout          : %s\n' "$timed_out"
 printf 'PeakWorkingSetMB : %s\n' "$peak_working_set_mb"
 printf 'FallbackWarnings : %s\n' "$fallback_warnings"
+printf 'ShutdownGraceful : %s\n' "$shutdown_graceful"
 printf 'OutputDirectory  : %s\n' "$run_directory"
 
 csv_escape() {
@@ -404,19 +669,31 @@ csv_escape() {
 }
 
 if [[ -n "$csv_path" ]]; then
-	if [[ ! -f "$csv_path" ]]; then
-		printf 'Timestamp,Mode,Server,StartupMs,PluginsReadyMs,PluginCount,ExitedEarly,Timeout,PeakWorkingSetMB,FallbackWarnings,OutputDirectory\n' >>"$csv_path"
+	if [[ ! -f "$csv_path" || ! -s "$csv_path" ]]; then
+		printf '%s\n' "$csv_header" >>"$csv_path"
 	fi
-	printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+	printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
 		"$(csv_escape "$timestamp")" \
 		"$(csv_escape "$mode")" \
 		"$(csv_escape "$server_directory")" \
 		"$(csv_escape "$startup_display")" \
+		"$(csv_escape "$startup_cpu_ms")" \
 		"$(csv_escape "$plugins_ready_ms")" \
 		"$(csv_escape "$plugin_count")" \
+		"$(csv_escape "$steady_state_seconds")" \
+		"$(csv_escape "$steady_state_working_set_mb")" \
+		"$(csv_escape "$steady_state_cpu_ms")" \
+		"$(csv_escape "$steady_state_cpu_percent")" \
+		"$(csv_escape "$steady_state_cpu_cores")" \
+		"$(csv_escape "$steady_state_load_commands")" \
+		"$(csv_escape "$steady_state_fps")" \
+		"$(csv_escape "$steady_state_fps_min")" \
+		"$(csv_escape "$steady_state_frame_ms")" \
+		"$(csv_escape "$steady_state_fps_samples")" \
 		"$(csv_escape "$exited_early")" \
 		"$(csv_escape "$timed_out")" \
 		"$(csv_escape "$peak_working_set_mb")" \
 		"$(csv_escape "$fallback_warnings")" \
+		"$(csv_escape "$shutdown_graceful")" \
 		"$(csv_escape "$run_directory")" >>"$csv_path"
 fi

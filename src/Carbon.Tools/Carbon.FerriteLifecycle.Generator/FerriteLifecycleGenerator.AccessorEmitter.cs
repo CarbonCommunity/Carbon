@@ -18,10 +18,9 @@ public sealed partial class FerriteLifecycleGenerator
 		}
 
 		var accessor = accessors[method];
-		source.Append("\t\tpublic override void ").Append(methodName).AppendLine("(global::Ferrite.MonoBehaviour target)");
+		source.Append("\t\tpublic override void ").Append(methodName).AppendLine("(MonoBehaviour target)");
 		source.AppendLine("\t\t{");
-		source.Append("\t\t\t").Append(AccessorName(accessor)).Append("(global::System.Runtime.CompilerServices.Unsafe.As<")
-			.Append(accessor.ClosedTargetType).AppendLine(">(target));");
+		source.Append("\t\t\t").Append(CallExpression(method, accessors, null, false, null)).AppendLine(";");
 		source.AppendLine("\t\t}");
 		source.AppendLine();
 	}
@@ -41,7 +40,7 @@ public sealed partial class FerriteLifecycleGenerator
 				: signatureMethod.ReturnsByRefReadonly ? "ref readonly " + typeName : typeName;
 		}
 
-		source.Append("\t\t\t[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = \"")
+		source.Append("\t\t\t[UnsafeAccessor(UnsafeAccessorKind.Method, Name = \"")
 			.Append(Escape(method.Name)).AppendLine("\")]");
 		source.Append("\t\t\tpublic static extern ").Append(returnType).Append(' ').Append(accessor).Append('(')
 			.Append(targetType).Append(" target");
@@ -65,6 +64,16 @@ public sealed partial class FerriteLifecycleGenerator
 		}
 
 		return method.Parameters.All(x => IsAccessible(x.Type, compilation));
+	}
+
+	private static bool CanCallDirectly(IMethodSymbol method, Compilation compilation)
+	{
+		return method.MethodKind == MethodKind.Ordinary
+			&& !method.IsStatic
+			&& !method.IsGenericMethod
+			&& !method.ReturnsByRef
+			&& !method.ReturnsByRefReadonly
+			&& compilation.IsSymbolAccessibleWithin(method, compilation.Assembly);
 	}
 
 	private static bool IsCoroutineReturn(IMethodSymbol? method, INamedTypeSymbol? iEnumerator)
@@ -94,10 +103,10 @@ public sealed partial class FerriteLifecycleGenerator
 	{
 		if (messages == ScriptMessages.None)
 		{
-			return "global::Ferrite.Lifecycle.ScriptMessages.None";
+			return "ScriptMessages.None";
 		}
 
 		return string.Join(" | ", messages.ToString().Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries)
-			.Select(x => "global::Ferrite.Lifecycle.ScriptMessages." + x));
+			.Select(x => "ScriptMessages." + x));
 	}
 }

@@ -454,7 +454,7 @@ public sealed partial class GeneratorTests
 			"OnTriggerEnter", "OnTriggerStay", "OnTriggerExit", "OnJointBreak", "OnApplicationFocus",
 			"OnBecameVisible", "OnBecameInvisible", "OnAnimatorMove"
 		};
-		const string prefix = "global::Ferrite.Lifecycle.ScriptMessages.";
+		const string prefix = "ScriptMessages.";
 
 		string Expression(uint value)
 		{
@@ -650,12 +650,13 @@ public sealed partial class GeneratorTests
 
 		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
 		Assert.Contains(generatorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("generic MonoBehaviour", StringComparison.Ordinal));
-		var generatedTree = outputCompilation.SyntaxTrees.Single(x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal));
-		var generatedDiagnostics = generatedTree.GetDiagnostics().Where(x => x.Severity >= DiagnosticSeverity.Warning).ToList();
+		var generatedTrees = GeneratedTrees(outputCompilation);
+		Assert.NotEmpty(generatedTrees);
+		var generatedDiagnostics = generatedTrees.SelectMany(x => x.GetDiagnostics()).Where(x => x.Severity >= DiagnosticSeverity.Warning).ToList();
 		Assert.Empty(generatedDiagnostics);
 		var errors = outputCompilation.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
 		Assert.Empty(errors);
-		Assert.Contains("#nullable disable", generatedTree.ToString());
+		Assert.All(generatedTrees, x => Assert.Contains("#nullable disable", x.ToString()));
 
 		using var stream = new System.IO.MemoryStream();
 		var emit = outputCompilation.Emit(stream);
@@ -675,7 +676,7 @@ public sealed partial class GeneratorTests
 		driver.RunGeneratorsAndUpdateCompilation(withoutFerrite, out var withoutFerriteOutput, out var withoutFerriteDiagnostics);
 		Assert.Empty(withoutFerriteDiagnostics);
 		Assert.Single(withoutFerriteOutput.SyntaxTrees);
-		Assert.DoesNotContain(withoutFerriteOutput.SyntaxTrees, x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal));
+		Assert.Empty(GeneratedTrees(withoutFerriteOutput));
 
 		var noCandidates = CSharpCompilation.Create(
 			"NoCandidates_" + Guid.NewGuid().ToString("N"),
@@ -689,7 +690,7 @@ public sealed partial class GeneratorTests
 		driver.RunGeneratorsAndUpdateCompilation(noCandidates, out var noCandidatesOutput, out var noCandidatesDiagnostics);
 		Assert.Empty(noCandidatesDiagnostics);
 		Assert.Equal(2, noCandidatesOutput.SyntaxTrees.Count());
-		Assert.DoesNotContain(noCandidatesOutput.SyntaxTrees, x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal));
+		Assert.Empty(GeneratedTrees(noCandidatesOutput));
 	}
 
 	[Fact]
@@ -889,7 +890,7 @@ public sealed partial class GeneratorTests
 			""";
 
 		var (_, generatedSource, _) = Build(source);
-		const string attribute = "[global::System.CodeDom.Compiler.GeneratedCode(\"Carbon.FerriteLifecycle.Generator\", \"1.1.0\")]";
+		const string attribute = "[GeneratedCode(\"Carbon.FerriteLifecycle.Generator\", \"1.1.0\")]";
 		Assert.Equal(2, generatedSource.Split(new[] { attribute }, StringSplitOptions.None).Length - 1);
 	}
 
@@ -916,8 +917,8 @@ public sealed partial class GeneratorTests
 		Assert.Equal(
 			first.GeneratorDiagnostics.Select(x => x.Id + ":" + x.Location.SourceSpan),
 			second.GeneratorDiagnostics.Select(x => x.Id + ":" + x.Location.SourceSpan));
-		Assert.True(firstSource.IndexOf("class S_global__Tests_Alpha", StringComparison.Ordinal) < firstSource.IndexOf("class S_global__Tests_Middle", StringComparison.Ordinal));
-		Assert.True(firstSource.IndexOf("class S_global__Tests_Middle", StringComparison.Ordinal) < firstSource.IndexOf("class S_global__Tests_Zeta", StringComparison.Ordinal));
+		Assert.True(firstSource.IndexOf("class S_global_c_cTests_dAlpha", StringComparison.Ordinal) < firstSource.IndexOf("class S_global_c_cTests_dMiddle", StringComparison.Ordinal));
+		Assert.True(firstSource.IndexOf("class S_global_c_cTests_dMiddle", StringComparison.Ordinal) < firstSource.IndexOf("class S_global_c_cTests_dZeta", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -1067,7 +1068,7 @@ public sealed partial class GeneratorTests
 		driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var generatorDiagnostics);
 		Assert.DoesNotContain(generatorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
 
-		var generatedSource = outputCompilation.SyntaxTrees.Single(x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal)).ToString();
+		var generatedSource = GeneratedSource(outputCompilation);
 		Assert.Contains("global::Tests.Host", generatedSource);
 		Assert.Contains("global::Tests.InternalHost", generatedSource);
 		Assert.DoesNotContain("global::Tests.BrokenHost", generatedSource);

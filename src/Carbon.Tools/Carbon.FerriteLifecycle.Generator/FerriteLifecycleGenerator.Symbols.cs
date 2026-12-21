@@ -341,22 +341,34 @@ public sealed partial class FerriteLifecycleGenerator
 		}
 	}
 
-	private static string SafeName(INamedTypeSymbol type, HashSet<string> used)
+	private static string SafeName(INamedTypeSymbol type)
 	{
 		var name = new StringBuilder("S_");
 		foreach (var character in type.ToDisplayString(FullyQualified))
 		{
-			name.Append(char.IsLetterOrDigit(character) ? character : '_');
+			if (char.IsLetterOrDigit(character))
+			{
+				name.Append(character);
+			}
+			else if (character == '_')
+			{
+				name.Append("__");
+			}
+			else if (character == '.')
+			{
+				name.Append("_d");
+			}
+			else if (character == ':')
+			{
+				name.Append("_c");
+			}
+			else
+			{
+				name.Append("_x").Append(((int)character).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)).Append('_');
+			}
 		}
 
-		var value = name.ToString();
-		var suffix = 1;
-		while (!used.Add(value))
-		{
-			value = name + "_" + suffix++;
-		}
-
-		return value;
+		return name.ToString();
 	}
 
 	private static string Escape(string value)

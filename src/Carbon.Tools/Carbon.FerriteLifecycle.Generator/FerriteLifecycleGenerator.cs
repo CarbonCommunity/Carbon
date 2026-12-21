@@ -2,8 +2,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
+using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Carbon.FerriteLifecycle;
 
@@ -20,11 +24,47 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		context.RegisterSourceOutput(context.CompilationProvider, static (production, compilation) => Execute(compilation, production));
+		var tables = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (node, _) => node is TypeDeclarationSyntax declaration
+					&& (declaration.BaseList?.Types.Count > 0 || declaration.Modifiers.Any(SyntaxKind.PartialKeyword)),
+				static (syntaxContext, cancellationToken) => TryCreateTable(syntaxContext, cancellationToken))
+			.Where(static model => model is not null)
+			.Select(static (model, _) => model!)
+			.WithTrackingName("LifecycleTables");
+
+		context.RegisterSourceOutput(tables, static (production, model) => EmitTable(production, model));
+
+		var registrations = tables
+			.Where(static model => model.Source is not null)
+			.Select(static (model, _) => new TableRegistration(model.TypeName, model.ClassName))
+			.WithTrackingName("LifecycleRegistrations");
+
+		context.RegisterSourceOutput(registrations.Collect(), static (production, items) => EmitProvider(production, items));
 	}
 
-	private static void Execute(Compilation compilation, SourceProductionContext context)
+	private static TableModel? TryCreateTable(GeneratorSyntaxContext context, CancellationToken cancellationToken)
 	{
+		cancellationToken.ThrowIfCancellationRequested();
+		var node = (TypeDeclarationSyntax)context.Node;
+		var type = context.SemanticModel.GetDeclaredSymbol(node, cancellationToken) as INamedTypeSymbol;
+		if (type == null)
+		{
+			return null;
+		}
+
+		var primaryDeclaration = type.DeclaringSyntaxReferences
+			.Select(reference => reference.GetSyntax(cancellationToken))
+			.OfType<TypeDeclarationSyntax>()
+			.FirstOrDefault(declaration => declaration.BaseList?.Types.Count > 0);
+		if (primaryDeclaration == null
+		    || primaryDeclaration.SyntaxTree != node.SyntaxTree
+		    || primaryDeclaration.Span != node.Span)
+		{
+			return null;
+		}
+
+		var compilation = context.SemanticModel.Compilation;
 		var monoBehaviour = compilation.GetTypeByMetadataName("Ferrite.MonoBehaviour");
 		var providerBase = compilation.GetTypeByMetadataName("Ferrite.Lifecycle.ScriptTableProvider");
 		var scriptType = compilation.GetTypeByMetadataName("Ferrite.Lifecycle.ScriptType");
@@ -37,93 +77,72 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 
 		if (monoBehaviour == null || providerBase == null || scriptType == null || scriptMessage == null || scriptMessages == null)
 		{
-			return;
+			return null;
 		}
 
-		context.CancellationToken.ThrowIfCancellationRequested();
-
-		var all = new List<INamedTypeSymbol>();
-		CollectTypes(compilation.Assembly.GlobalNamespace, all);
-		all.Sort((left, right) => string.CompareOrdinal(left.ToDisplayString(FullyQualified), right.ToDisplayString(FullyQualified)));
-
-		var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-		var usedNames = new HashSet<string>(StringComparer.Ordinal);
-		var emitted = new List<(INamedTypeSymbol Type, string Name, string Source)>();
-		foreach (var type in all)
+		if (!DerivesFrom(type, monoBehaviour))
 		{
-			context.CancellationToken.ThrowIfCancellationRequested();
+			return null;
+		}
 
+		var typeName = type.ToDisplayString(FullyQualified);
+		TableModel Skip(string reason)
+		{
+			return TableModel.Skip(typeName, CreateSkip(type, reason), CreateHotLifecycleFallback(type, reason, monoBehaviour));
+		}
+
+		try
+		{
 			if (type.TypeKind != TypeKind.Class
 			    || type.IsStatic
 			    || type.IsImplicitlyDeclared
 			    || (type.Name.Length > 0 && type.Name[0] == '<'))
 			{
-				continue;
+				return null;
 			}
 
-			try
+			if (type.IsGenericType || GetAllTypeParameters(type).Count > 0)
 			{
-				if (!DerivesFrom(type, monoBehaviour))
-				{
-					continue;
-				}
-
-				if (type.IsGenericType || GetAllTypeParameters(type).Count > 0)
-				{
-					ReportSkip(context, type, "generic MonoBehaviour types cannot be emitted");
-					continue;
-				}
-
-				if (IsFileLocal(type))
-				{
-					ReportSkip(context, type, "file-local types are not accessible to generated code");
-					continue;
-				}
-
-				if (IsObsoleteError(type))
-				{
-					ReportSkip(context, type, "the type is marked obsolete as error");
-					continue;
-				}
-
-				if (!IsAccessible(type, compilation))
-				{
-					ReportSkip(context, type, "the type is not accessible to generated code");
-					continue;
-				}
-
-				if (HasUnsupportedDispatchSignatures(type, monoBehaviour, compilation))
-				{
-					ReportSkip(context, type, "a dispatch signature cannot be emitted safely");
-					continue;
-				}
-
-				if (HasUnsupportedRequiredComponents(type, requireComponent, compilation))
-				{
-					ReportSkip(context, type, "RequireComponent references an inaccessible type");
-					continue;
-				}
-
-				if (!seen.Add(type))
-				{
-					continue;
-				}
-
-				var name = SafeName(type, usedNames);
-				var typeSource = new StringBuilder();
-				EmitType(typeSource, type, name, monoBehaviour, iEnumerator, defaultExecutionOrder, disallowMultiple, requireComponent, compilation);
-				emitted.Add((type, name, typeSource.ToString()));
+				return Skip("generic MonoBehaviour types cannot be emitted");
 			}
-			catch (OperationCanceledException)
+
+			if (IsFileLocal(type))
 			{
-				throw;
+				return Skip("file-local types are not accessible to generated code");
 			}
-			catch (Exception ex)
+
+			if (IsObsoleteError(type))
 			{
-				ReportFailure(context, type, ex);
+				return Skip("the type is marked obsolete as error");
 			}
+
+			if (!IsAccessible(type, compilation))
+			{
+				return Skip("the type is not accessible to generated code");
+			}
+
+			if (HasUnsupportedDispatchSignatures(type, monoBehaviour, compilation))
+			{
+				return Skip("a dispatch signature cannot be emitted safely");
+			}
+
+			if (HasUnsupportedRequiredComponents(type, requireComponent, compilation))
+			{
+				return Skip("RequireComponent references an inaccessible type");
+			}
+
+			var className = SafeName(type);
+			var typeSource = new StringBuilder();
+			EmitType(typeSource, type, className, monoBehaviour, iEnumerator, defaultExecutionOrder, disallowMultiple, requireComponent, compilation);
+			return TableModel.Success(typeName, className, BuildTableSource(typeSource.ToString()));
 		}
-
-		EmitSource(context, emitted);
+		catch (OperationCanceledException)
+		{
+			throw;
+		}
+		catch (Exception ex)
+		{
+			return TableModel.Failure(typeName, CreateFailure(type, ex));
+		}
 	}
 }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.Loader;
@@ -7,6 +8,7 @@ using System.Text;
 using Carbon.FerriteLifecycle;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Carbon.FerriteLifecycle.Benchmarks;
 
@@ -32,12 +34,46 @@ internal static class Program
 	private static int Main(string[] args)
 	{
 		CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-		var refsDirectory = args.Length > 0
-			? args[0]
-			: Environment.GetEnvironmentVariable("FERRITE_REFS_DIR");
+		var refsDirectory = Environment.GetEnvironmentVariable("FERRITE_REFS_DIR");
+		var verify = false;
+		string? pluginSources = null;
+		for (var i = 0; i < args.Length; i++)
+		{
+			switch (args[i])
+			{
+				case "--verify":
+					verify = true;
+					break;
+				case "--refs":
+					if (++i >= args.Length)
+					{
+						Console.Error.WriteLine("--refs requires a directory.");
+						return 2;
+					}
+					refsDirectory = args[i];
+					break;
+				case "--plugin-sources":
+					if (++i >= args.Length)
+					{
+						Console.Error.WriteLine("--plugin-sources requires a directory.");
+						return 2;
+					}
+					pluginSources = args[i];
+					break;
+				default:
+					if (args[i].StartsWith("-", StringComparison.Ordinal))
+					{
+						Console.Error.WriteLine($"Unknown argument: {args[i]}");
+						return 2;
+					}
+					refsDirectory = args[i];
+					break;
+			}
+		}
+
 		if (string.IsNullOrWhiteSpace(refsDirectory))
 		{
-			Console.Error.WriteLine("Usage: Carbon.FerriteLifecycle.Benchmarks <Ferrite refs directory>");
+			Console.Error.WriteLine("Usage: Carbon.FerriteLifecycle.Benchmarks <Ferrite refs directory> [--verify]");
 			Console.Error.WriteLine("   or: set FERRITE_REFS_DIR");
 			return 2;
 		}
@@ -63,6 +99,11 @@ internal static class Program
 		};
 
 		var engine = AssemblyLoadContext.Default.LoadFromAssemblyPath(enginePath);
+		if (!string.IsNullOrWhiteSpace(pluginSources))
+		{
+			return RunRealPluginBenchmark(refsDirectory, enginePath, pluginSources);
+		}
+
 		var source = BuildSource();
 		var generated = Compile(source, "Benchmarks.Generated", refsDirectory, enginePath, generated: true);
 		var reflection = Compile(source, "Benchmarks.Reflection", refsDirectory, enginePath, generated: false);
@@ -108,12 +149,13 @@ internal static class Program
 		}
 		var generatedTarget = CreateTarget(generatedTable);
 		var reflectionTarget = CreateTarget(reflectionTable);
+		var operations = new List<OperationResult>();
 
 		foreach (var updateMethod in new[] { "UpdateOne", "FixedUpdateOne", "LateUpdateOne" })
 		{
 			var generatedUpdate = CreateTableDelegate(generatedTable, scriptType, updateMethod);
 			var reflectionUpdate = CreateTableDelegate(reflectionTable, scriptType, updateMethod);
-			BenchmarkOperation(updateMethod, generatedUpdate, reflectionUpdate, generatedTarget, reflectionTarget, UpdateIterations);
+			operations.Add(BenchmarkOperation(updateMethod, generatedUpdate, reflectionUpdate, generatedTarget, reflectionTarget, UpdateIterations));
 		}
 
 		foreach (var messageName in LifecycleMessages)
@@ -128,7 +170,7 @@ internal static class Program
 			var message = Enum.Parse(scriptMessage, messageName);
 			var generatedInvoke = CreateInvokeDelegate(generatedTable, scriptType, message);
 			var reflectionInvoke = CreateInvokeDelegate(reflectionTable, scriptType, message);
-			BenchmarkOperation($"Invoke({messageName})", generatedInvoke, reflectionInvoke, generatedTarget, reflectionTarget, InvokeIterations);
+			operations.Add(BenchmarkOperation($"Invoke({messageName})", generatedInvoke, reflectionInvoke, generatedTarget, reflectionTarget, InvokeIterations));
 		}
 
 		var sendCases = new (string Label, string Name, object? Value)[]
@@ -153,10 +195,492 @@ internal static class Program
 
 			Action<object> generatedAction = _ => { generatedSend(generatedTarget, sendCase.Name, sendCase.Value); };
 			Action<object> reflectionAction = _ => { reflectionSend(reflectionTarget, sendCase.Name, sendCase.Value); };
-			BenchmarkOperation($"SendMessage({sendCase.Label})", generatedAction, reflectionAction, generatedTarget, reflectionTarget, SendMessageIterations);
+			operations.Add(BenchmarkOperation($"SendMessage({sendCase.Label})", generatedAction, reflectionAction, generatedTarget, reflectionTarget, SendMessageIterations));
+		}
+
+		if (!verify)
+		{
+			return 0;
+		}
+
+		return RunPerfGuard(generated, reflection, generatedCreation, reflectionCreation, operations);
+	}
+
+	private static int RunRealPluginBenchmark(
+		string refsDirectory,
+		string enginePath,
+		string pluginSources)
+	{
+		if (!Directory.Exists(pluginSources))
+		{
+			Console.Error.WriteLine($"Plugin source directory was not found: {pluginSources}");
+			return 2;
+		}
+
+		var sources = CollectPluginSources(pluginSources);
+		if (sources.Count == 0)
+		{
+			Console.Error.WriteLine($"No plugin sources were found in: {pluginSources}");
+			return 2;
+		}
+
+		var extractedSource = BuildRealPluginComponentSource(sources);
+		var generated = Compile(extractedSource, "RealPlugins.Generated", refsDirectory, enginePath, generated: true, out var generatorDiagnostics);
+		var reflection = Compile(extractedSource, "RealPlugins.Reflection", refsDirectory, enginePath, generated: false, out _);
+
+		var engine = AssemblyLoadContext.Default.LoadFromAssemblyPath(enginePath);
+		var registry = engine.GetType("Ferrite.Lifecycle.ScriptRegistry", throwOnError: true)!;
+		var scriptType = engine.GetType("Ferrite.Lifecycle.ScriptType", throwOnError: true)!;
+		var monoBehaviour = engine.GetType("Ferrite.MonoBehaviour", throwOnError: true)!;
+		var forget = CreateAction(registry.GetMethod("ForgetForReload", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!);
+		var forType = CreateFor(registry.GetMethod("For", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!);
+
+		var generatedTypes = GetComponentTypes(generated.Assembly, monoBehaviour);
+		var reflectionTypes = GetComponentTypes(reflection.Assembly, monoBehaviour);
+
+		Console.WriteLine("Ferrite lifecycle real-plugin component benchmark");
+		Console.WriteLine($"Refs: {refsDirectory}");
+		Console.WriteLine($"Plugin sources: {pluginSources} ({sources.Count} files, extracted {generatedTypes.Length} components)");
+		Console.WriteLine($"Runtime: {Environment.Version}, processors: {Environment.ProcessorCount}");
+		Console.WriteLine();
+		PrintCompilation("Generated", generated);
+		PrintCompilation("Reflection", reflection);
+		Console.WriteLine($"Compile overhead: +{generated.CompileMs - reflection.CompileMs:F1} ms");
+		Console.WriteLine(
+			$"Fallback warnings: FER3002={generatorDiagnostics.Count(x => x.Id == "FER3002")}, " +
+			$"FER3003={generatorDiagnostics.Count(x => x.Id == "FER3003")}, " +
+			$"FER3001={generatorDiagnostics.Count(x => x.Id == "FER3001")}");
+		Console.WriteLine();
+
+		var generatedCreation = BenchmarkCreation("Generated", generatedTypes, forget, forType);
+		var reflectionCreation = BenchmarkCreation("Reflection", reflectionTypes, forget, forType);
+		Console.WriteLine($"Creation speedup: {reflectionCreation.MedianMs / generatedCreation.MedianMs:F2}x");
+		Console.WriteLine($"Allocation delta (generated - reflection): {FormatSigned(generatedCreation.MedianBytes - reflectionCreation.MedianBytes)}");
+
+		foreach (var updateMethod in new[] { "UpdateOne", "FixedUpdateOne", "LateUpdateOne" })
+		{
+			var methodName = updateMethod.Substring(0, updateMethod.Length - "One".Length);
+			var generatedComponent = generatedTypes.FirstOrDefault(type => HasNoArgumentMethod(type, methodName));
+			var reflectionComponent = reflectionTypes.FirstOrDefault(type => HasNoArgumentMethod(type, methodName));
+			if (generatedComponent == null || reflectionComponent == null)
+			{
+				Console.WriteLine();
+				Console.WriteLine($"{updateMethod} skipped: no real plugin component exposes {methodName}().");
+				continue;
+			}
+
+			var generatedTable = ResolveTable(generatedComponent, forType);
+			var reflectionTable = ResolveTable(reflectionComponent, forType);
+			var generatedTarget = CreateTarget(generatedTable);
+			var reflectionTarget = CreateTarget(reflectionTable);
+			var generatedUpdate = CreateTableDelegate(generatedTable, scriptType, updateMethod);
+			var reflectionUpdate = CreateTableDelegate(reflectionTable, scriptType, updateMethod);
+			BenchmarkOperation($"{updateMethod} ({generatedComponent.FullName})", generatedUpdate, reflectionUpdate, generatedTarget, reflectionTarget, UpdateIterations);
 		}
 
 		return 0;
+	}
+
+	private static List<(string Name, string Source)> CollectPluginSources(string directory)
+	{
+		var sources = new List<(string Name, string Source)>();
+		foreach (var path in Directory.EnumerateFiles(directory, "*.cs", SearchOption.TopDirectoryOnly))
+		{
+			sources.Add((Path.GetFileName(path), File.ReadAllText(path)));
+		}
+
+		foreach (var path in Directory.EnumerateFiles(directory, "*.cszip", SearchOption.TopDirectoryOnly))
+		{
+			using var archive = ZipFile.OpenRead(path);
+			foreach (var entry in archive.Entries.Where(entry => entry.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
+			{
+				using var reader = new StreamReader(entry.Open());
+				sources.Add((Path.GetFileName(path) + "/" + entry.FullName, reader.ReadToEnd()));
+			}
+		}
+
+		return sources;
+	}
+
+	private sealed class ExtractedPluginGroup
+	{
+		public string Key = string.Empty;
+		public List<ClassDeclarationSyntax> Chain = new();
+		public List<ClassDeclarationSyntax> Components = new();
+	}
+
+	private static string BuildRealPluginComponentSource(List<(string Name, string Source)> files)
+	{
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Preview, preprocessorSymbols: new[] { "FERRITE" });
+		var groups = new Dictionary<string, ExtractedPluginGroup>(StringComparer.Ordinal);
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var file in files)
+		{
+			var root = CSharpSyntaxTree.ParseText(file.Source, parseOptions, file.Name).GetCompilationUnitRoot();
+			var privateTypes = root.DescendantNodes()
+				.OfType<ClassDeclarationSyntax>()
+				.Where(type => type.Modifiers.Any(SyntaxKind.PrivateKeyword))
+				.Select(type => type.Identifier.ValueText)
+				.ToHashSet(StringComparer.Ordinal);
+			foreach (var component in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+			{
+				if (GetComponentBaseName(component) == null
+				    || component.TypeParameterList != null
+				    || component.Modifiers.Any(SyntaxKind.StaticKeyword)
+				    || component.Modifiers.Any(SyntaxKind.AbstractKeyword))
+				{
+					continue;
+				}
+
+				var chain = new List<ClassDeclarationSyntax>();
+				for (var node = component.Parent; node != null; node = node.Parent)
+				{
+					if (node is ClassDeclarationSyntax outer)
+					{
+						chain.Add(outer);
+					}
+				}
+
+				chain.Reverse();
+				if (chain.Any(type => type.TypeParameterList != null))
+				{
+					continue;
+				}
+
+				var namespaceName = GetNamespaceName(component);
+				var key = namespaceName + "|" + string.Join("/", chain.Select(type => type.Identifier.ValueText));
+				if (!seen.Add(key + "/" + component.Identifier.ValueText))
+				{
+					continue;
+				}
+
+				if (!groups.TryGetValue(key, out var group))
+				{
+					group = new ExtractedPluginGroup { Key = key, Chain = chain };
+					groups[key] = group;
+				}
+
+				group.Components.Add(component);
+			}
+		}
+
+		var source = new StringBuilder();
+		source.AppendLine("using System;");
+		source.AppendLine("using System.Collections;");
+		source.AppendLine("using Ferrite;");
+		source.AppendLine();
+		source.AppendLine("namespace Benchmarks.RealPluginCorpus");
+		source.AppendLine("{");
+		source.AppendLine("\tpublic class FacepunchBehaviour : MonoBehaviour { }");
+		source.AppendLine("\tpublic class LootHandler : MonoBehaviour { }");
+		var groupIndex = 0;
+		foreach (var group in groups.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value))
+		{
+			source.Append("\tnamespace G").Append(groupIndex++).AppendLine();
+			source.AppendLine("\t{");
+			var indent = "\t\t";
+			for (var i = 0; i < group.Chain.Count; i++)
+			{
+				source.Append(indent).Append(ModifierFor(group.Chain[i], i > 0)).Append("class ")
+					.Append(group.Chain[i].Identifier.ValueText).AppendLine();
+				source.Append(indent).AppendLine("{");
+				indent += "\t";
+			}
+
+			foreach (var component in group.Components)
+			{
+				AppendExtractedComponent(source, component, indent);
+			}
+
+			for (var i = 0; i < group.Chain.Count; i++)
+			{
+				indent = indent.Substring(1);
+				source.Append(indent).AppendLine("}");
+			}
+
+			source.AppendLine("\t}");
+		}
+
+		source.AppendLine("}");
+		return source.ToString();
+	}
+
+	private static void AppendExtractedComponent(StringBuilder source, ClassDeclarationSyntax component, string indent)
+	{
+		var baseName = GetComponentBaseName(component)!;
+		var baseType = baseName switch
+		{
+			"MonoBehaviour" => "global::Ferrite.MonoBehaviour",
+			"FacepunchBehaviour" => "global::Benchmarks.RealPluginCorpus.FacepunchBehaviour",
+			"LootHandler" => "global::Benchmarks.RealPluginCorpus.LootHandler",
+			_ => "global::Ferrite.MonoBehaviour"
+		};
+		var componentNested = component.Parent is ClassDeclarationSyntax;
+		var privateTypes = component.SyntaxTree.GetRoot().DescendantNodes()
+			.OfType<ClassDeclarationSyntax>()
+			.Where(type => type.Modifiers.Any(SyntaxKind.PrivateKeyword))
+			.Select(type => type.Identifier.ValueText)
+			.ToHashSet(StringComparer.Ordinal);
+		var nestedParameters = new HashSet<string>(StringComparer.Ordinal);
+		var methods = new List<string>();
+		var signatures = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var method in component.Members.OfType<MethodDeclarationSyntax>())
+		{
+			if (method.Modifiers.Any(SyntaxKind.StaticKeyword)
+			    || method.Modifiers.Any(SyntaxKind.AbstractKeyword)
+			    || method.TypeParameterList != null
+			    || method.ParameterList.Parameters.Count > 1
+			    || method.ReturnType is RefTypeSyntax
+			    || method.Identifier.ValueText.StartsWith("<", StringComparison.Ordinal))
+			{
+				continue;
+			}
+
+			var name = method.Identifier.ValueText;
+			var returnType = RightmostName(method.ReturnType) == "IEnumerator"
+				? "System.Collections.IEnumerator"
+				: "void";
+			var parameterText = string.Empty;
+			if (method.ParameterList.Parameters.Count == 1)
+			{
+				var parameter = method.ParameterList.Parameters[0];
+				var prefix = string.Empty;
+				if (parameter.Modifiers.Any(SyntaxKind.RefKeyword))
+				{
+					prefix = "ref ";
+				}
+				else if (parameter.Modifiers.Any(SyntaxKind.OutKeyword))
+				{
+					prefix = "out ";
+				}
+				else if (parameter.Modifiers.Any(SyntaxKind.InKeyword))
+				{
+					prefix = "in ";
+				}
+				else if (parameter.Modifiers.Any(SyntaxKind.ParamsKeyword))
+				{
+					prefix = "params ";
+				}
+
+				parameterText = prefix + MapParameterType(parameter.Type, privateTypes, nestedParameters) + " value";
+			}
+
+			var signature = name + "(" + parameterText + ")";
+			if (!signatures.Add(signature))
+			{
+				continue;
+			}
+
+			var body = returnType == "void" ? "{ }" : "{ yield break; }";
+			methods.Add(ModifierFor(method, nested: true) + returnType + " " + name + "(" + parameterText + ") " + body);
+		}
+
+		source.Append(indent).Append(ModifierFor(component, componentNested)).Append("class ")
+			.Append(component.Identifier.ValueText).Append(" : ").Append(baseType).AppendLine();
+		source.Append(indent).AppendLine("{");
+		foreach (var nested in nestedParameters.OrderBy(name => name, StringComparer.Ordinal))
+		{
+			source.Append(indent).Append("\tprivate class ").Append(nested).AppendLine(" { }");
+		}
+
+		foreach (var method in methods)
+		{
+			source.Append(indent).Append('\t').AppendLine(method);
+		}
+
+		source.Append(indent).AppendLine("}");
+	}
+
+	private static string MapParameterType(TypeSyntax? type, HashSet<string> privateTypes, HashSet<string> nestedParameters)
+	{
+		if (type is NullableTypeSyntax nullable)
+		{
+			var inner = MapParameterType(nullable.ElementType, privateTypes, nestedParameters);
+			return inner is "int" or "long" or "short" or "byte" or "sbyte" or "uint" or "ulong" or "ushort" or "char" or "float" or "double" or "bool"
+				? inner + "?"
+				: "object";
+		}
+
+		if (type is ArrayTypeSyntax array)
+		{
+			return MapParameterType(array.ElementType, privateTypes, nestedParameters) + "[]";
+		}
+
+		var name = RightmostName(type);
+		switch (name)
+		{
+			case "bool":
+			case "byte":
+			case "sbyte":
+			case "short":
+			case "ushort":
+			case "int":
+			case "uint":
+			case "long":
+			case "ulong":
+			case "char":
+			case "float":
+			case "double":
+			case "string":
+			case "object":
+				return name;
+			case "Collision":
+				return "global::Ferrite.Collision";
+			case "IEnumerator":
+				return "System.Collections.IEnumerator";
+		}
+
+		if (!string.IsNullOrEmpty(name) && privateTypes.Contains(name))
+		{
+			nestedParameters.Add(name);
+			return name;
+		}
+
+		return "object";
+	}
+
+	private static string? GetComponentBaseName(ClassDeclarationSyntax component)
+	{
+		var baseType = component.BaseList?.Types.FirstOrDefault()?.Type;
+		var name = RightmostName(baseType);
+		return name is "MonoBehaviour" or "FacepunchBehaviour" or "LootHandler" ? name : null;
+	}
+
+	private static string RightmostName(SyntaxNode? node)
+	{
+		return node switch
+		{
+			PredefinedTypeSyntax predefined => predefined.Keyword.ValueText,
+			NullableTypeSyntax nullable => RightmostName(nullable.ElementType),
+			ArrayTypeSyntax array => RightmostName(array.ElementType),
+			IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+			GenericNameSyntax generic => generic.Identifier.ValueText,
+			QualifiedNameSyntax qualified => RightmostName(qualified.Right),
+			AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+			_ => node?.ToString() ?? string.Empty
+		};
+	}
+
+	private static string GetNamespaceName(SyntaxNode node)
+	{
+		return string.Join(".", node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(x => x.Name.ToString()));
+	}
+
+	private static string ModifierFor(MemberDeclarationSyntax member, bool nested)
+	{
+		if (member.Modifiers.Any(SyntaxKind.PrivateKeyword) && member.Modifiers.Any(SyntaxKind.ProtectedKeyword))
+		{
+			return "private protected ";
+		}
+		if (member.Modifiers.Any(SyntaxKind.ProtectedKeyword) && member.Modifiers.Any(SyntaxKind.InternalKeyword))
+		{
+			return "protected internal ";
+		}
+		if (member.Modifiers.Any(SyntaxKind.PrivateKeyword))
+		{
+			return "private ";
+		}
+		if (member.Modifiers.Any(SyntaxKind.ProtectedKeyword))
+		{
+			return "protected ";
+		}
+		if (member.Modifiers.Any(SyntaxKind.InternalKeyword))
+		{
+			return "internal ";
+		}
+		if (member.Modifiers.Any(SyntaxKind.PublicKeyword))
+		{
+			return "public ";
+		}
+
+		return nested ? "private " : "internal ";
+	}
+
+	private static Type[] GetComponentTypes(Assembly assembly, Type monoBehaviour)
+	{
+		try
+		{
+			return assembly.GetTypes()
+				.Where(type => !type.IsAbstract && monoBehaviour.IsAssignableFrom(type))
+				.OrderBy(type => type.FullName, StringComparer.Ordinal)
+				.ToArray();
+		}
+		catch (ReflectionTypeLoadException exception)
+		{
+			return exception.Types
+				.Where(type => type != null && !type.IsAbstract && monoBehaviour.IsAssignableFrom(type))
+				.Select(type => type!)
+				.OrderBy(type => type.FullName, StringComparer.Ordinal)
+				.ToArray();
+		}
+	}
+
+	private static bool HasNoArgumentMethod(Type type, string name)
+	{
+		for (var current = type; current != null && current != typeof(object); current = current.BaseType)
+		{
+			var method = current.GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+			if (method != null && method.ReturnType == typeof(void))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static int RunPerfGuard(
+		CompiledBenchmark generated,
+		CompiledBenchmark reflection,
+		CreationSummary generatedCreation,
+		CreationSummary reflectionCreation,
+		List<OperationResult> operations)
+	{
+		var failures = new List<string>();
+		void Check(bool condition, string message)
+		{
+			if (!condition)
+			{
+				failures.Add(message);
+			}
+		}
+
+		Check(generated.GeneratedFiles >= TypeCount + 1, $"Expected at least {TypeCount + 1} generated files, got {generated.GeneratedFiles}.");
+		Check(generated.GeneratedSourceBytes <= 2_500_000, $"Generated source is too large: {generated.GeneratedSourceBytes} bytes.");
+		Check(generated.AssemblyBytes <= 800_000, $"Generated assembly is too large: {generated.AssemblyBytes} bytes.");
+		Check(generated.CompileMs <= reflection.CompileMs + 30_000, $"Generated compile overhead is too high: {generated.CompileMs - reflection.CompileMs:F1} ms.");
+		Check(generatedCreation.MedianMs > 0 && reflectionCreation.MedianMs / generatedCreation.MedianMs >= 10, "Cold table creation speedup is below 10x.");
+		Check(generatedCreation.MedianBytes / (TypeCount + 1) <= 512, $"Generated table creation allocates too much: {generatedCreation.MedianBytes / (TypeCount + 1):F1} B/type.");
+
+		foreach (var operation in operations)
+		{
+			var speedup = operation.Generated.NanosecondsPerCall <= 0
+				? 0
+				: operation.Reflection.NanosecondsPerCall / operation.Generated.NanosecondsPerCall;
+			var minimumSpeedup = operation.Name.Contains("(miss)", StringComparison.Ordinal)
+				? 0.5
+				: operation.Name.StartsWith("Invoke(", StringComparison.Ordinal) ? 1.2 : 1.5;
+			Check(speedup >= minimumSpeedup, $"{operation.Name} speedup is below {minimumSpeedup:F1}x: {speedup:F2}x.");
+			if (operation.Name.StartsWith("SendMessage(", StringComparison.Ordinal))
+			{
+				Check(operation.Generated.BytesPerCall <= 0.01, $"{operation.Name} allocates {operation.Generated.BytesPerCall:F2} B/call.");
+			}
+		}
+
+		Console.WriteLine();
+		if (failures.Count == 0)
+		{
+			Console.WriteLine("PERF GUARD: PASS");
+			return 0;
+		}
+
+		Console.WriteLine("PERF GUARD: FAIL");
+		foreach (var failure in failures)
+		{
+			Console.WriteLine("  - " + failure);
+		}
+
+		return 1;
 	}
 
 	private static void PrintCompilation(string name, CompiledBenchmark compiled)
@@ -211,7 +735,7 @@ internal static class Program
 		return new CreationSummary(medianMs, p95Ms, medianBytes);
 	}
 
-	private static void BenchmarkOperation(
+	private static OperationResult BenchmarkOperation(
 		string operation,
 		Action<object> generated,
 		Action<object> reflection,
@@ -245,6 +769,7 @@ internal static class Program
 		PrintSample("Generated", generatedMedian);
 		PrintSample("Reflection", reflectionMedian);
 		Console.WriteLine($"  Speedup   : {reflectionMedian.NanosecondsPerCall / generatedMedian.NanosecondsPerCall,8:F2}x, {reflectionMedian.BytesPerCall - generatedMedian.BytesPerCall,8:F2} B/call saved");
+		return new OperationResult(operation, generatedMedian, reflectionMedian);
 	}
 
 	private static void PrintSample(string name, Sample sample)
@@ -387,6 +912,12 @@ internal static class Program
 
 	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated)
 	{
+		return Compile(source, assemblyName, refsDirectory, enginePath, generated, out _);
+	}
+
+	private static CompiledBenchmark Compile(string source, string assemblyName, string refsDirectory, string enginePath, bool generated, out Diagnostic[] generatorDiagnostics)
+	{
+		generatorDiagnostics = Array.Empty<Diagnostic>();
 		var stopwatch = Stopwatch.StartNew();
 		var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
 		var references = new List<MetadataReference>();
@@ -423,6 +954,7 @@ internal static class Program
 		{
 			var driver = CSharpGeneratorDriver.Create(new IIncrementalGenerator[] { new FerriteLifecycleGenerator() });
 			driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+			generatorDiagnostics = diagnostics.ToArray();
 			var errors = diagnostics.Where(x => x.Severity == DiagnosticSeverity.Error).ToList();
 			if (errors.Count > 0)
 			{
@@ -516,4 +1048,5 @@ internal static class Program
 	private readonly record struct CreationSample(double Milliseconds, long Bytes);
 	private readonly record struct CreationSummary(double MedianMs, double P95Ms, double MedianBytes);
 	private readonly record struct CompiledBenchmark(Assembly Assembly, int GeneratedFiles, long GeneratedSourceBytes, long AssemblyBytes, double CompileMs);
+	private readonly record struct OperationResult(string Name, Sample Generated, Sample Reflection);
 }

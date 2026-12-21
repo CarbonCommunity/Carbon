@@ -5,6 +5,8 @@ on:
     paths:
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator/**"
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/**"
+      - "src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/**"
+      - "tools/benchmarks/ferrite-lifecycle/**"
       - "src/Carbon.Components/Carbon.Common/**"
       - "src/Carbon.Components/Carbon.Compat/**"
       - ".github/workflows/ferrite-lifecycle-generator-tests.yml"
@@ -12,6 +14,8 @@ on:
     paths:
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator/**"
       - "src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/**"
+      - "src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/**"
+      - "tools/benchmarks/ferrite-lifecycle/**"
       - "src/Carbon.Components/Carbon.Common/**"
       - "src/Carbon.Components/Carbon.Compat/**"
       - ".github/workflows/ferrite-lifecycle-generator-tests.yml"
@@ -44,6 +48,28 @@ jobs:
         shell: pwsh
         run: dotnet test src/Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj -c Release -f ${{ matrix.framework }} ${{ matrix.properties }} -p:CollectCoverage=true -p:CoverletOutputFormat=cobertura -p:CoverletOutput=TestResults/coverage-${{ matrix.framework }}.cobertura.xml -p:Threshold=85 -p:ThresholdType=line -p:ThresholdStat=total --nologo
 
+  benchmark-tools:
+    name: Benchmark Tooling
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Validate Benchmark Scripts
+        shell: bash
+        run: |
+          bash -n tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh
+          bash -n tools/benchmarks/ferrite-lifecycle/run-server-benchmark-matrix.sh
+
+      - name: Test RCON CLI
+        shell: pwsh
+        run: dotnet test src/Carbon.Tools/Carbon.RconCli.Tests/Carbon.RconCli.Tests.csproj -c Release --nologo
+
   ferrite-build:
     name: Ferrite Build
     runs-on: windows-latest
@@ -71,6 +97,10 @@ jobs:
       - name: Download Ferrite References
         shell: pwsh
         run: dotnet ./runner-bin/Carbon.Runner.dll tools/build/runners/update.cs new-engine
+
+      - name: Verify Generator Perf Guard
+        shell: pwsh
+        run: dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- --refs "${{ github.workspace }}\rust\windows_ferrite\bin" --verify
 
       - name: Build Ferrite Carbon.Common and Carbon.Compat
         shell: pwsh

@@ -182,13 +182,14 @@ public sealed partial class FerriteLifecycleGenerator
 			var closedTarget = typeName;
 			var typeArguments = string.Empty;
 			var signatureMethod = method;
+			var direct = CanCallDirectly(method, compilation);
 			Dictionary<ITypeParameterSymbol, string>? holderRenames = null;
 			if (methodTargets.TryGetValue(method, out var targetType) && targetType is INamedTypeSymbol named)
 			{
 				openTarget = TypeName(named);
 				closedTarget = openTarget;
 				var allTypeArguments = GetAllTypeArguments(named);
-				if (allTypeArguments.Count > 0)
+				if (!direct && allTypeArguments.Count > 0)
 				{
 					var definition = named.OriginalDefinition;
 					var holderInfo = genericHolders.FirstOrDefault(x => SymbolEqualityComparer.Default.Equals(x.Definition, definition));
@@ -228,7 +229,8 @@ public sealed partial class FerriteLifecycleGenerator
 				ClosedTargetType = closedTarget,
 				TypeArguments = typeArguments,
 				SignatureMethod = signatureMethod,
-				Renames = holderRenames
+				Renames = holderRenames,
+				Direct = direct
 			};
 		}
 
@@ -323,15 +325,15 @@ public sealed partial class FerriteLifecycleGenerator
 			messages |= ScriptMessages.LateUpdate;
 		}
 
-		source.Append("\t[global::System.CodeDom.Compiler.GeneratedCode(\"").Append(GeneratorName).Append("\", \"").Append(GeneratorVersion).AppendLine("\")]");
-		source.Append("\tinternal sealed class ").Append(className).AppendLine(" : global::Ferrite.Lifecycle.ScriptType");
+		source.Append("\t[GeneratedCode(\"").Append(GeneratorName).Append("\", \"").Append(GeneratorVersion).AppendLine("\")]");
+		source.Append("\tinternal sealed class ").Append(className).AppendLine(" : ScriptType");
 		source.AppendLine("\t{");
 		source.AppendLine("\t\tprivate static class A");
 		source.AppendLine("\t\t{");
 
 		foreach (var pair in accessors)
 		{
-			if (pair.Value.Holder == "A")
+			if (!pair.Value.Direct && pair.Value.Holder == "A")
 			{
 				EmitAccessor(source, pair.Key, pair.Value.Method, pair.Value.OpenTargetType, pair.Value.SignatureMethod, pair.Value.Renames);
 			}
@@ -351,7 +353,7 @@ public sealed partial class FerriteLifecycleGenerator
 			source.AppendLine("\t\t{");
 			foreach (var pair in accessors)
 			{
-				if (pair.Value.Holder == holder.Name)
+				if (!pair.Value.Direct && pair.Value.Holder == holder.Name)
 				{
 					EmitAccessor(source, pair.Key, pair.Value.Method, pair.Value.OpenTargetType, pair.Value.SignatureMethod, pair.Value.Renames);
 				}
@@ -378,13 +380,13 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (canCreate && !directCreate)
 		{
-			source.AppendLine("\t\t[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Constructor)]");
+			source.AppendLine("\t\t[UnsafeAccessor(UnsafeAccessorKind.Constructor)]");
 			source.Append("\t\tprivate static extern ").Append(typeName).AppendLine(" CreateInstance();");
 			source.AppendLine();
 		}
 
 		source.Append("\t\tpublic ").Append(className).AppendLine("()");
-		source.Append("\t\t\t: base(typeof(").Append(typeName).Append("), (global::Ferrite.Lifecycle.ScriptMessages)(")
+		source.Append("\t\t\t: base(typeof(").Append(typeName).Append("), (ScriptMessages)(")
 			.Append(MessageExpression(messages)).Append("), ").Append(executionOrder).AppendLine(", null)");
 		source.AppendLine("\t\t{");
 		source.AppendLine("\t\t}");
@@ -398,16 +400,16 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (requiredComponents.Count > 0)
 		{
-			source.Append("\t\tprivate static readonly global::System.Type[] RequiredComponentsValue = new global::System.Type[] { ")
+			source.Append("\t\tprivate static readonly Type[] RequiredComponentsValue = new Type[] { ")
 				.Append(string.Join(", ", requiredComponents.Select(x => "typeof(" + TypeName(x) + ")")))
 				.AppendLine(" };");
-			source.AppendLine("\t\tpublic override global::System.Type[] RequiredComponents => RequiredComponentsValue;");
+			source.AppendLine("\t\tpublic override Type[] RequiredComponents => RequiredComponentsValue;");
 			source.AppendLine();
 		}
 
 		if (canCreate)
 		{
-			source.AppendLine("\t\tpublic override global::Ferrite.MonoBehaviour Create()");
+			source.AppendLine("\t\tpublic override MonoBehaviour Create()");
 			source.AppendLine("\t\t{");
 			if (directCreate)
 			{
@@ -423,7 +425,7 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (startRoutine != null)
 		{
-			source.AppendLine("\t\tpublic override global::System.Collections.IEnumerator StartRoutine(global::Ferrite.MonoBehaviour target)");
+			source.AppendLine("\t\tpublic override IEnumerator StartRoutine(MonoBehaviour target)");
 			source.AppendLine("\t\t{");
 			source.Append("\t\t\treturn ").Append(CallExpression(startRoutine, accessors, null, false, iEnumerator)).AppendLine(";");
 			source.AppendLine("\t\t}");
@@ -436,13 +438,13 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (noArgument.Count > 0)
 		{
-			source.AppendLine("\t\tpublic override void Invoke(global::Ferrite.MonoBehaviour target, global::Ferrite.Lifecycle.ScriptMessage message)");
+			source.AppendLine("\t\tpublic override void Invoke(MonoBehaviour target, ScriptMessage message)");
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (message)");
 			source.AppendLine("\t\t\t{");
 			foreach (var item in noArgument)
 			{
-				source.Append("\t\t\t\tcase global::Ferrite.Lifecycle.ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
+				source.Append("\t\t\t\tcase ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
 				source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, null, false, iEnumerator)).AppendLine(";");
 				source.AppendLine("\t\t\t\t\tbreak;");
 			}
@@ -456,13 +458,13 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (objectArgument.Count > 0)
 		{
-			source.AppendLine("\t\tpublic override void InvokeWith(global::Ferrite.MonoBehaviour target, global::Ferrite.Lifecycle.ScriptMessage message, object argument)");
+			source.AppendLine("\t\tpublic override void InvokeWith(MonoBehaviour target, ScriptMessage message, object argument)");
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (message)");
 			source.AppendLine("\t\t\t{");
 			foreach (var item in objectArgument)
 			{
-				source.Append("\t\t\t\tcase global::Ferrite.Lifecycle.ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
+				source.Append("\t\t\t\tcase ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
 				if (item.Method.Parameters.Length == 0)
 				{
 					source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, null, false, iEnumerator)).AppendLine(";");
@@ -472,7 +474,7 @@ public sealed partial class FerriteLifecycleGenerator
 					var parameterType = TypeName(item.Method.Parameters[0].Type);
 					var value = item.Method.Parameters[0].Type.IsValueType
 						? "((" + parameterType + ")argument)"
-						: "global::System.Runtime.CompilerServices.Unsafe.As<" + parameterType + ">(argument)";
+						: "Unsafe.As<" + parameterType + ">(argument)";
 					source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, value, false, iEnumerator)).AppendLine(";");
 				}
 				source.AppendLine("\t\t\t\t\tbreak;");
@@ -488,13 +490,13 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (floatArgument.Count > 0)
 		{
-			source.AppendLine("\t\tpublic override void InvokeWith(global::Ferrite.MonoBehaviour target, global::Ferrite.Lifecycle.ScriptMessage message, float value)");
+			source.AppendLine("\t\tpublic override void InvokeWith(MonoBehaviour target, ScriptMessage message, float value)");
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (message)");
 			source.AppendLine("\t\t\t{");
 			foreach (var item in floatArgument)
 			{
-				source.Append("\t\t\t\tcase global::Ferrite.Lifecycle.ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
+				source.Append("\t\t\t\tcase ScriptMessage.").Append(item.Message.ToString()).AppendLine(":");
 				string? arg = item.Method.Parameters.Length == 0 ? null : "value";
 				source.Append("\t\t\t\t\t").Append(CallExpression(item.Method, accessors, arg, false, iEnumerator)).AppendLine(";");
 				source.AppendLine("\t\t\t\t\tbreak;");
@@ -509,7 +511,7 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (sendMethods.Count > 0)
 		{
-			source.AppendLine("\t\tpublic override bool Send(global::Ferrite.MonoBehaviour target, string name, object value, ref bool called)");
+			source.AppendLine("\t\tpublic override bool Send(MonoBehaviour target, string name, object value, ref bool called)");
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (name)");
 			source.AppendLine("\t\t\t{");
@@ -526,7 +528,7 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (messageGroups.Count > 0)
 		{
-			source.AppendLine("\t\tpublic override bool SendMessage(global::Ferrite.MonoBehaviour target, string name, object value)");
+			source.AppendLine("\t\tpublic override bool SendMessage(MonoBehaviour target, string name, object value)");
 			source.AppendLine("\t\t{");
 			source.AppendLine("\t\t\tswitch (name)");
 			source.AppendLine("\t\t\t{");

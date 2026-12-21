@@ -7,7 +7,11 @@ at compile time, eliminating runtime reflection for table construction and callb
 Types that cannot be represented safely retain Ferrite's reflection fallback.
 
 The generator is an incremental source generator and is also compiled into Carbon.Common for
-plugin compilation. Generated source is written to `FerriteLifecycleTables.g.cs`.
+plugin compilation. Each table is emitted to its own `FerriteLifecycleTable.<Name>.g.cs` file and
+the provider is emitted to `FerriteLifecycleTables.g.cs`. Tables are tracked independently, so
+editing one component type re-emits only that type's table; the provider is regenerated only when
+the set of table registrations changes. Added, removed and changed types are covered by generator
+driver tracking tests.
 
 ## Compatibility guarantees
 
@@ -39,8 +43,10 @@ Flag-only callbacks:
 Dispatch walks the type hierarchy from the most-derived class toward `MonoBehaviour`, stopping
 before `MonoBehaviour` itself. Within each type, declared ordinary instance methods are
 considered in declaration/metadata order. Static, generic and compiler-generated/special methods
-are ignored. Non-public methods are included; generated accessors use `UnsafeAccessor`, and
-private methods on base levels are not treated as `SendMessage` candidates.
+are ignored. Non-public methods are included. Methods accessible from the generated table assembly
+(public and accessible internal methods) are called directly with typed parameters; methods that
+need unsafe access use `UnsafeAccessor`, and private methods on base levels are not treated as
+`SendMessage` candidates.
 
 ### `Send`
 
@@ -98,6 +104,11 @@ must use the original reflection path for the entire type. Skipped types are rep
 fail plugin compilation. A failure while generating one type skips that type and does not stop
 generation for other types.
 
+A skipped type that declares `FixedUpdate`, `Update` or `LateUpdate` callbacks also reports
+`FER3003`. `FER3003` identifies fallback tables that run on hot per-frame paths, so the fallback
+cannot quietly become a steady-state cost. It is a warning, not an error, and does not change the
+semantics of `FER3002`.
+
 Types are skipped when they are:
 
 - open generic MonoBehaviour types, including non-generic nested types inside generic containing
@@ -112,9 +123,9 @@ Types are skipped when they are:
 Private nested parameter types and other inaccessible signatures therefore fall back for the
 whole type rather than producing a partial table.
 
-Generated code is ordered deterministically: types are sorted by fully qualified name and
-diagnostics follow that order. Tables use a dictionary lookup in `Create(Type)` so runtime lookup
-does not scan the table list.
+Each type's table and its `FER3001`/`FER3002`/`FER3003` diagnostics are emitted independently in
+deterministic compilation-tree order. Provider registrations are sorted by fully qualified name.
+Tables use a dictionary lookup in `Create(Type)` so runtime lookup does not scan the table list.
 
 ## Generated code versioning
 
@@ -140,6 +151,8 @@ The suite keeps separate evidence layers:
 | Golden snapshots | Generated source changes are intentional and deterministic |
 | Reflection parity | Generated dispatch matches Ferrite's reflection oracle |
 | Compilation tests | Generated source compiles against the target surface |
+| Incremental tracking | Editing, adding or removing a type only invalidates its own table |
+| Real plugin corpus | Observed fallback shapes emit `FER3002`/`FER3003` deterministically |
 | Real Ferrite smoke | Integration works in the actual runtime |
 
 Golden fixtures are component types under `Fixtures/` (`BasicComponent.cs` and
@@ -153,6 +166,10 @@ FERRITE_LIFECYCLE_UPDATE_SNAPSHOTS=1 dotnet test src/Carbon.Tools/Carbon.Ferrite
 
 Review the resulting `.g.cs` diff before committing. Exhaustive parity tests also cover every
 ordered subset of representative overloads and the numeric source/target conversion matrix.
+`GeneratorProductionReadinessTests` compiles `Fixtures/RealPluginCorpus.cs`, which mirrors the
+private handler, private coroutine, nested private parameter-type and hot-fallback shapes found
+in real plugins, and checks both diagnostics and incremental tracking across edits and
+additions/removals.
 
 ## Performance validation
 
@@ -176,17 +193,39 @@ Example local run on .NET 11, 501 component types:
 
 | Metric | Generated | Reflection |
 | --- | ---: | ---: |
-| Compile | 3579 ms | 206 ms |
-| Generated source / assembly | 1.82 MB / 403 KB | 0 B / 46 KB |
-| Cold table creation | 0.20 ms, 139 B/type | 10.69 ms, 18.3 KB/type |
-| `UpdateOne` | 3.93 ns/call | 19.36 ns/call |
-| `Invoke(OnDestroy)` | 3.74 ns/call | 18.65 ns/call |
-| `SendMessage(Take, int)` | 26.51 ns/call, 0 B | 183.64 ns/call, 96 B |
-| `SendMessage(Take, object)` | 9.29 ns/call, 0 B | 123.92 ns/call, 192 B |
+| Compile | 4032 ms | 213 ms |
+| Generated files / source / assembly | 502 / 1.29 MB / 354 KB | 0 / 0 B / 45.5 KB |
+| Cold table creation | 0.21 ms, 139 B/type | 11.71 ms, 18.3 KB/type |
+| `UpdateOne` | 4.24 ns/call | 28.71 ns/call |
+| `Invoke(OnDestroy)` | 7.62 ns/call | 18.53 ns/call |
+| `SendMessage(Take, int)` | 22.33 ns/call, 0 B | 181.16 ns/call, 96 B |
+| `SendMessage(Take, object)` | 7.96 ns/call, 0 B | 191.81 ns/call, 192 B |
 
 The generator trades a one-time compile cost and larger assembly for much cheaper cold table
 creation and steady-state dispatch, with no per-call allocation on generated `SendMessage` paths.
-These are illustrative local numbers, not CI thresholds; compare medians on the target machine.
+Direct calls for accessible methods keep the generated source smaller than the earlier
+`UnsafeAccessor`-only path. These are illustrative local numbers; use `--verify` for repeatable
+regression thresholds:
+
+```
+dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- "<Ferrite managed bin directory>" --verify
+```
+
+`--verify` checks generated file count, source and assembly size, compile overhead, cold creation
+speedup and allocation per type, dispatch speedups, and zero generated `SendMessage` allocations.
+The CI `ferrite-build` job runs this guard after downloading Ferrite references.
+
+The benchmark also has a real-plugin smoke mode that collects plugin `.cs`/`.cszip` sources,
+extracts component declarations into compilable stubs, and measures table creation and dispatch:
+
+```
+dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- "<Ferrite managed bin directory>" --plugin-sources "<plugin directory>"
+```
+
+It reports emitted generator diagnostics for the extracted corpus, so the current real plugin
+sources can be checked for unexpected `FER3001` failures or new fallback cases. On the local
+`rustds_new_engine` plugin set it extracts 10 components, generates 6 files (5 tables plus the
+provider), and reports `FER3002=5`, `FER3003=1`, `FER3001=0`, matching the committed fixture.
 
 Server measurements complement the microbenchmark. The Ferrite runtime supports
 `CARBON_FERRITE_LIFECYCLE=reflection` as a diagnostic override that compiles plugins without the
@@ -201,26 +240,60 @@ three modes:
 
 `tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh` runs one mode, waits for
 `Server startup complete`, records startup time, plugin batch time and count, sampled peak working
-set and fallback warnings, then stops the server. Run it from Git Bash on Windows:
+set and fallback warnings, optionally samples steady-state CPU/memory/FPS, then shuts down through
+RCON. Run it from Git Bash on Windows:
 
 ```
-bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode ferrite-generated --server "<server directory>" --timeout 120
-bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode ferrite-reflection --server "<server directory>" --timeout 120
-bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh --mode unity --server "<server directory>" --timeout 120
+bash tools/benchmarks/ferrite-lifecycle/run-server-benchmark.sh \
+  --mode ferrite-generated --server "<server directory>" --timeout 180 \
+  --steady-state 60 --load-command "<rcon load command>" --load-interval 1 \
+  --graceful-shutdown 30 --csv results.csv
 ```
 
-Example local run with the same 4500/1337 map and plugin sources:
+Steady-state behaviour:
 
-| Mode | Startup | Plugins ready | Plugins | Peak | Fallback warnings |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Unity baseline | 93.7 s | 90.5 s | 25 | 6504 MB | 0 |
-| Ferrite generated | 48.4 s | 46.4 s | 26 | 5120 MB | 7 |
-| Ferrite reflection | 49.9 s | 48.8 s | 26 | 5111 MB | 2 |
+- `--steady-state` samples the server once per second after startup.
+- `--load-command` sends a command over RCON at the start of each `--load-interval` window;
+  repeat it for multiple commands. Use commands that exercise the plugin workload under test.
+- `--fps-command` defaults to Carbon's `avgfps` RCON command; every sample records the median,
+  minimum, frame time and sample count. Set it to an empty string to disable FPS sampling.
+- CPU time comes from Windows `wmic` process counters, not PowerShell; the runner computes CPU
+  milliseconds, percent and consumed cores over the measured wall interval.
+- The runner enables WebSocket RCON with a per-run generated password, saves, retries `quit`
+  through RCON during the `--graceful-shutdown` window while waiting for the process to exit, and
+  only then falls back to `taskkill /F`. `ShutdownGraceful=1` means the RCON shutdown completed.
+- The RCON client is the C# `Carbon.RconCli` tool (`src/Carbon.Tools/Carbon.RconCli`), built once
+  by the runner before starting the server. Set `DOTNET` to a specific .NET executable if needed.
+  The protocol and CLI exit-code behaviour are covered by the xUnit `Carbon.RconCli.Tests`
+  project; the CI benchmark-tooling job validates the shell scripts and runs those tests.
 
-The Unity baseline rejected Ferrite's navmesh and rebuilt it, so its startup is not a pure engine
+Example local smoke run on Ferrite (6 seconds steady state, `server.save` load every 2 seconds,
+same 4500/1337 map and plugin set):
+
+| Metric | Value |
+| --- | ---: |
+| Startup / plugins ready | 133.8 s / 131.9 s |
+| Plugins / fallback warnings | 26 / 7 |
+| Peak working set | 5665 MB |
+| Steady-state working set | 5641 MB |
+| Steady-state CPU | 22.36 s, 156.0%, 1.56 cores |
+| Steady-state FPS (median / min) | 50.0 / 14.0 |
+| Steady-state frame time | 20.00 ms |
+| Load commands sent / FPS samples | 2 / 5 |
+| Graceful shutdown | yes |
+
+That startup includes Carbon's automatic update retry timeouts in this environment; earlier
+three-mode runs (Unity / Ferrite generated / Ferrite reflection) completed in 93.7 s / 48.4 s /
+49.9 s with peak working sets 6504 / 5120 / 5111 MB and 0 / 7 / 2 fallback warnings. The Unity
+baseline rejected Ferrite's navmesh and rebuilt it, so its startup is not a pure engine
 comparison. Both logs show the same 24 loaded plugin names; the batch counter differs (25 vs 26),
-which appears to be a Carbon build accounting difference. Use these numbers as an integration
-smoke test, not as a generator microbenchmark.
+which appears to be a Carbon build accounting difference. Use these numbers as integration smoke
+tests, not as a generator microbenchmark.
+
+`tools/benchmarks/ferrite-lifecycle/run-server-benchmark-matrix.sh` runs all three modes
+repeatedly and prints medians for startup, plugin readiness, memory, CPU, FPS/frame time, load
+command count, fallback warnings and timeout indicators. Pass the same steady-state/load/RCON
+options there.
 
 Use the same `--identity`, `--seed` and `--world-size` for all three modes. Copy the
 `proceduralmap.<world-size>.<seed>.<protocol>*` files into each server's
@@ -234,5 +307,7 @@ generator's isolated table-creation and dispatch cost.
 
 `FER3002` is a warning, not an error: the generator intentionally skips types that generated code
 cannot access or whose dispatch signature cannot be emitted safely, and Ferrite falls back to
-reflection for those types. A reflection-mode run emits no `FER3002`; a generated run emits it
-only for intentional fallback cases, plus a runtime notice when the fallback table is first used.
+reflection for those types. `FER3003` additionally flags skipped types that have `FixedUpdate`,
+`Update` or `LateUpdate` callbacks, because those fallbacks execute every frame. A reflection-mode
+run emits no `FER3002`; a generated run emits it only for intentional fallback cases, plus a
+runtime notice when the fallback table is first used.

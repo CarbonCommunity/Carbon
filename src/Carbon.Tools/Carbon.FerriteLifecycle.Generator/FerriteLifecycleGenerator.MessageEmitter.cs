@@ -56,7 +56,7 @@ public sealed partial class FerriteLifecycleGenerator
 
 		if (first.Parameters.Length > 1)
 		{
-			source.Append("\t\t\t\t\tglobal::Ferrite.Lifecycle.ScriptType.MessageArgumentCount(target, \"")
+			source.Append("\t\t\t\t\tScriptType.MessageArgumentCount(target, \"")
 				.Append(Escape(group.Name)).Append("\", (value != null) ? 1 : 0, ").Append(first.Parameters.Length).AppendLine(");");
 			source.AppendLine("\t\t\t\t\treturn true;");
 			source.AppendLine("\t\t\t\t}");
@@ -65,14 +65,14 @@ public sealed partial class FerriteLifecycleGenerator
 
 		source.AppendLine("\t\t\t\t\tif (value == null)");
 		source.AppendLine("\t\t\t\t\t{");
-		source.Append("\t\t\t\t\t\tglobal::Ferrite.Lifecycle.ScriptType.MessageArgumentCount(target, \"")
+		source.Append("\t\t\t\t\t\tScriptType.MessageArgumentCount(target, \"")
 			.Append(Escape(group.Name)).AppendLine("\", 0, 1);");
 		source.AppendLine("\t\t\t\t\t\treturn true;");
 		source.AppendLine("\t\t\t\t\t}");
 
 		if (first.Parameters[0].RefKind != RefKind.None)
 		{
-			source.Append("\t\t\t\t\tglobal::Ferrite.Lifecycle.ScriptType.MessageByRef(target, \"")
+			source.Append("\t\t\t\t\tScriptType.MessageByRef(target, \"")
 				.Append(Escape(group.Name)).AppendLine("\");");
 			source.AppendLine("\t\t\t\t\treturn true;");
 			source.AppendLine("\t\t\t\t}");
@@ -174,7 +174,7 @@ public sealed partial class FerriteLifecycleGenerator
 			}
 		}
 
-		source.Append("\t\t\t\t\tglobal::Ferrite.Lifecycle.ScriptType.MessageNotFound(target, \"")
+		source.Append("\t\t\t\t\tScriptType.MessageNotFound(target, \"")
 			.Append(Escape(group.Name)).AppendLine("\");");
 		source.AppendLine("\t\t\t\t\treturn true;");
 		source.AppendLine("\t\t\t\t}");
@@ -198,8 +198,17 @@ public sealed partial class FerriteLifecycleGenerator
 	private static string CallExpression(IMethodSymbol method, Dictionary<IMethodSymbol, AccessorInfo> accessors, string? argument, bool startCoroutine, INamedTypeSymbol? iEnumerator)
 	{
 		var accessor = accessors[method];
-		var call = AccessorName(accessor) + "(global::System.Runtime.CompilerServices.Unsafe.As<" + accessor.ClosedTargetType + ">(target)"
-			+ (argument == null ? string.Empty : ", " + argument) + ")";
+		var directArgument = argument;
+		if (directArgument != null && method.Parameters.Length == 1)
+		{
+			directArgument = "((" + TypeName(method.Parameters[0].Type) + ")" + directArgument + ")";
+		}
+
+		var call = accessor.Direct
+			? "((" + accessor.ClosedTargetType + ")target)." + EscapeIdentifier(method.Name)
+				+ "(" + (directArgument ?? string.Empty) + ")"
+			: AccessorName(accessor) + "(Unsafe.As<" + accessor.ClosedTargetType + ">(target)"
+				+ (argument == null ? string.Empty : ", " + argument) + ")";
 		if (startCoroutine && IsCoroutineReturn(method, iEnumerator))
 		{
 			return "target.StartCoroutine(" + call + ")";

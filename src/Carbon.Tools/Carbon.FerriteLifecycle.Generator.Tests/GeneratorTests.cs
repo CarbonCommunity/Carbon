@@ -757,6 +757,7 @@ public sealed partial class GeneratorTests
 		public required string Source { get; init; }
 		public required Compilation Compilation { get; init; }
 		public required Diagnostic[] GeneratorDiagnostics { get; init; }
+		public required string[] GeneratedFiles { get; init; }
 
 		public Type Type(string name) => Assembly.GetType(name, throwOnError: true)!;
 
@@ -925,8 +926,8 @@ public sealed partial class GeneratorTests
 
 		Assert.Empty(generatorDiagnostics.Where(x => x.Severity == DiagnosticSeverity.Error));
 
-		var generatedTree = outputCompilation.SyntaxTrees.SingleOrDefault(x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal));
-		var generatedSource = generatedTree?.ToString() ?? string.Empty;
+		var generatedTrees = GeneratedTrees(outputCompilation);
+		var generatedSource = string.Join("\n", generatedTrees.Select(x => x.ToString()));
 		Assert.NotEmpty(generatedSource);
 
 		if (!compile)
@@ -941,7 +942,28 @@ public sealed partial class GeneratorTests
 		assembly.GetType("Ferrite.Lifecycle.ScriptType")!.GetField("Diagnostics")!.SetValue(null, new List<string>());
 		assembly.GetType("Ferrite.MonoBehaviour")!.GetField("StartCoroutineCalls")!.SetValue(null, 0);
 		assembly.GetType("Ferrite.MonoBehaviour")!.GetField("StartedRoutines")!.SetValue(null, new List<object>());
-		return (new Generated { Assembly = assembly, Source = generatedSource, Compilation = outputCompilation, GeneratorDiagnostics = generatorDiagnostics.ToArray() }, generatedSource, outputCompilation);
+		return (new Generated
+		{
+			Assembly = assembly,
+			Source = generatedSource,
+			Compilation = outputCompilation,
+			GeneratorDiagnostics = generatorDiagnostics.ToArray(),
+			GeneratedFiles = generatedTrees.Select(x => x.FilePath).ToArray()
+		}, generatedSource, outputCompilation);
+	}
+
+	private static SyntaxTree[] GeneratedTrees(Compilation compilation)
+	{
+		return compilation.SyntaxTrees
+			.Where(x => x.FilePath.Contains("FerriteLifecycle", StringComparison.Ordinal))
+			.OrderBy(x => x.FilePath.EndsWith("FerriteLifecycleTables.g.cs", StringComparison.Ordinal) ? 0 : 1)
+			.ThenBy(x => x.FilePath, StringComparer.Ordinal)
+			.ToArray();
+	}
+
+	private static string GeneratedSource(Compilation compilation)
+	{
+		return string.Join("\n", GeneratedTrees(compilation).Select(x => x.ToString()));
 	}
 
 	private static List<string> Trace(Generated g)
