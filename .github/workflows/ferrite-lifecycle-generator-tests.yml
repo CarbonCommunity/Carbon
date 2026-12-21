@@ -106,6 +106,29 @@ jobs:
         shell: pwsh
         run: dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- --refs "${{ github.workspace }}\rust\windows_ferrite\bin" --verify --soft-perf
 
+      - name: Generate Carbon Build Metadata
+        shell: pwsh
+        run: |
+          $buildPath = "src/Carbon.Components/Carbon.Common/src/Carbon/Build.cs"
+          $template = Get-Content -Raw "src/Carbon.Components/Carbon.Common/src/Carbon/Build.cs.template"
+          $branch = (git branch --show-current).Trim()
+          $hashShort = (git rev-parse --short HEAD).Trim()
+          $hashLong = (git rev-parse HEAD).Trim()
+          $author = (git show -s --format=%an HEAD).Trim()
+          $comment = (git log -1 --pretty=%B HEAD).Trim().Replace('"', '""')
+          $date = (git log -1 --format=%ci HEAD).Trim()
+          $tag = (git describe --tags --always).Trim()
+          $url = (git remote get-url origin).Trim() + "/commit/" + $hashLong
+          $content = $template.Replace("[GIT_BRANCH]", $branch)
+          $content = $content.Replace("[GIT_AUTHOR]", $author)
+          $content = $content.Replace("[GIT_COMMENT]", $comment)
+          $content = $content.Replace("[GIT_DATE]", $date)
+          $content = $content.Replace("[GIT_TAG]", $tag)
+          $content = $content.Replace("[GIT_HASH_SHORT]", $hashShort)
+          $content = $content.Replace("[GIT_HASH_LONG]", $hashLong)
+          $content = $content.Replace("[GIT_URL]", $url)
+          [System.IO.File]::WriteAllText((Join-Path $PWD $buildPath), $content)
+
       - name: Build Ferrite Carbon.Common and Carbon.Compat
         shell: pwsh
         run: |
