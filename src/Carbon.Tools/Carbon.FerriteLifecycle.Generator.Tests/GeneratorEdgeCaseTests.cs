@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -162,7 +162,8 @@ public sealed partial class GeneratorTests
 				table.InvokeWith(target, "OnJointBreak", 12.5f);
 				results.Add("msg:" + table.SendMessage(target, "Update", null));
 				results.Add("send:" + table.Send(target, "Update", null, out var called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.AllInvalidLifecycle", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.AllInvalidLifecycle");
@@ -186,7 +187,8 @@ public sealed partial class GeneratorTests
 				table.InvokeWith(target, "OnTriggerStay", collider);
 				table.InvokeWith(target, "OnTriggerExit", collider);
 				table.InvokeWith(target, "OnJointBreak", 1f);
-			}),
+			}
+		),
 			("Tests.InvalidParamLifecycle", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.InvalidParamLifecycle");
@@ -201,7 +203,8 @@ public sealed partial class GeneratorTests
 				results.Add("trig-stay:" + table.SendMessage(target, "OnTriggerStay", null));
 				results.Add("trig-exit:" + table.SendMessage(target, "OnTriggerExit", 1));
 				results.Add("joint:" + table.SendMessage(target, "OnJointBreak", 1f));
-			}),
+			}
+		),
 			("Tests.ValidZeroArgPhysics", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.ValidZeroArgPhysics");
@@ -220,7 +223,8 @@ public sealed partial class GeneratorTests
 				{
 					results.Add(name + ":" + table.SendMessage(target, name, name == "OnJointBreak" ? 3f : null));
 				}
-			}),
+			}
+		),
 			("Tests.DerivedInvalidHides", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.DerivedInvalidHides");
@@ -234,7 +238,8 @@ public sealed partial class GeneratorTests
 				results.Add("start:" + table.SendMessage(target, "Start", null));
 				results.Add("col:" + table.SendMessage(target, "OnCollisionEnter", collision));
 				results.Add("joint:" + table.SendMessage(target, "OnJointBreak", 2f));
-			}),
+			}
+		),
 			("Tests.DerivedOverloadDoesNotHide", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.DerivedOverloadDoesNotHide");
@@ -248,7 +253,8 @@ public sealed partial class GeneratorTests
 				results.Add("start:" + table.SendMessage(target, "Start", null));
 				results.Add("col:" + table.SendMessage(target, "OnCollisionEnter", collision));
 				results.Add("joint:" + table.SendMessage(target, "OnJointBreak", 2f));
-			}));
+			}
+		));
 	}
 
 	[Fact]
@@ -373,14 +379,16 @@ public sealed partial class GeneratorTests
 					{
 					}
 				}
-			}),
+			}
+		),
 			("Tests.RefStartDerived", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.RefStartDerived");
 				table.InvokeMessage(target, "Start");
 				results.Add("msg-start:" + table.SendMessage(target, "Start", null));
 				results.Add("send-start:" + table.Send(target, "Start", null, out var called) + ":" + called);
-			}));
+			}
+		));
 	}
 
 	[Fact]
@@ -431,13 +439,15 @@ public sealed partial class GeneratorTests
 				results.Add("u-derived:" + table.SendMessage(target, "TakeU", derivedArg));
 				results.Add("u-base:" + table.SendMessage(target, "TakeU", baseArg));
 				results.Add("send-u:" + table.Send(target, "TakeU", derivedArg, out var called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.DerivedNotNull", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.DerivedNotNull");
 				results.Add("msg:" + table.SendMessage(target, "Take", "value"));
 				results.Add("send:" + table.Send(target, "Take", "value", out var called) + ":" + called);
-			}));
+			}
+		));
 	}
 
 	[Fact]
@@ -734,12 +744,18 @@ public sealed partial class GeneratorTests
 
 		AssertParityMany(
 			source,
-			("Tests.AttributeHost", (table, results) => { }),
-			("Tests.ThreeRequiredHost", (table, results) => { }),
-			("Tests.AttributeBase", (table, results) => { }),
-			("Tests.AttributeDerived", (table, results) => { }),
-			("Tests.InheritedAttributeDerived", (table, results) => { }),
-			("Tests.OverrideOrderDerived", (table, results) => { }));
+			("Tests.AttributeHost", (table, results) => { }
+		),
+			("Tests.ThreeRequiredHost", (table, results) => { }
+		),
+			("Tests.AttributeBase", (table, results) => { }
+		),
+			("Tests.AttributeDerived", (table, results) => { }
+		),
+			("Tests.InheritedAttributeDerived", (table, results) => { }
+		),
+			("Tests.OverrideOrderDerived", (table, results) => { }
+		));
 	}
 
 	[Fact]

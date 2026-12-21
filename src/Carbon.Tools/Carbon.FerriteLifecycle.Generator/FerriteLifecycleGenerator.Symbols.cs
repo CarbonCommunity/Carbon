@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -62,8 +62,8 @@ public sealed partial class FerriteLifecycleGenerator
 				}
 
 				if (attribute.ConstructorArguments.Length == 2
-				    && attribute.ConstructorArguments[1].Value is bool isError
-				    && isError)
+					&& attribute.ConstructorArguments[1].Value is bool isError
+					&& isError)
 				{
 					return true;
 				}
@@ -85,8 +85,8 @@ public sealed partial class FerriteLifecycleGenerator
 			foreach (var attribute in current.GetAttributes())
 			{
 				if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType)
-				    && attribute.ConstructorArguments.Length == 1
-				    && attribute.ConstructorArguments[0].Value is int order)
+					&& attribute.ConstructorArguments.Length == 1
+					&& attribute.ConstructorArguments[0].Value is int order)
 				{
 					return order;
 				}
@@ -255,8 +255,8 @@ public sealed partial class FerriteLifecycleGenerator
 	private static string PatternTypeName(ITypeSymbol type)
 	{
 		if (type is INamedTypeSymbol named
-		    && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
-		    && named.TypeArguments.Length == 1)
+			&& named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+			&& named.TypeArguments.Length == 1)
 		{
 			return PatternTypeName(named.TypeArguments[0]);
 		}

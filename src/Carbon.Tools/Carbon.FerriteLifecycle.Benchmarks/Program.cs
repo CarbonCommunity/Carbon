@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Linq.Expressions;
@@ -372,9 +372,9 @@ internal static class Program
 			foreach (var component in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
 			{
 				if (GetComponentBaseName(component) == null
-				    || component.TypeParameterList != null
-				    || component.Modifiers.Any(SyntaxKind.StaticKeyword)
-				    || component.Modifiers.Any(SyntaxKind.AbstractKeyword))
+					|| component.TypeParameterList != null
+					|| component.Modifiers.Any(SyntaxKind.StaticKeyword)
+					|| component.Modifiers.Any(SyntaxKind.AbstractKeyword))
 				{
 					continue;
 				}
@@ -474,11 +474,11 @@ internal static class Program
 		foreach (var method in component.Members.OfType<MethodDeclarationSyntax>())
 		{
 			if (method.Modifiers.Any(SyntaxKind.StaticKeyword)
-			    || method.Modifiers.Any(SyntaxKind.AbstractKeyword)
-			    || method.TypeParameterList != null
-			    || method.ParameterList.Parameters.Count > 1
-			    || method.ReturnType is RefTypeSyntax
-			    || method.Identifier.ValueText.StartsWith("<", StringComparison.Ordinal))
+				|| method.Modifiers.Any(SyntaxKind.AbstractKeyword)
+				|| method.TypeParameterList != null
+				|| method.ParameterList.Parameters.Count > 1
+				|| method.ReturnType is RefTypeSyntax
+				|| method.Identifier.ValueText.StartsWith("<", StringComparison.Ordinal))
 			{
 				continue;
 			}

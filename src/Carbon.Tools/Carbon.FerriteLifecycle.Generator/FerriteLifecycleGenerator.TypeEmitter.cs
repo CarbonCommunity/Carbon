@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -140,8 +140,8 @@ public sealed partial class FerriteLifecycleGenerator
 					foreach (var candidate in levels[candidateLevelIndex].Declared)
 					{
 						if (candidate.Name != method.Name
-						    || candidate.Parameters.Length != 1
-						    || candidate.Parameters[0].RefKind != RefKind.None)
+							|| candidate.Parameters.Length != 1
+							|| candidate.Parameters[0].RefKind != RefKind.None)
 						{
 							continue;
 						}
@@ -370,8 +370,8 @@ public sealed partial class FerriteLifecycleGenerator
 		var canCreate = constructor != null;
 		var directCreate = constructor != null
 			&& (constructor.DeclaredAccessibility == Accessibility.Public
-			    || constructor.DeclaredAccessibility == Accessibility.Internal
-			    || constructor.DeclaredAccessibility == Accessibility.ProtectedOrInternal);
+				|| constructor.DeclaredAccessibility == Accessibility.Internal
+				|| constructor.DeclaredAccessibility == Accessibility.ProtectedOrInternal);
 		if (canCreate)
 		{
 			source.AppendLine("\t\tpublic override bool CanCreate => true;");

@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -57,8 +57,8 @@ public sealed partial class FerriteLifecycleGenerator
 				}
 
 				if (method.MethodKind != MethodKind.Ordinary
-				    || method.IsStatic
-				    || method.IsGenericMethod)
+					|| method.IsStatic
+					|| method.IsGenericMethod)
 				{
 					continue;
 				}
@@ -151,9 +151,9 @@ public sealed partial class FerriteLifecycleGenerator
 			foreach (var method in named)
 			{
 				if (method.Parameters.Length == 1
-				    && method.ReturnsVoid
-				    && MatchesType(method.Parameters[0].Type, expectedType)
-				    && CanUseAccessor(method, compilation))
+					&& method.ReturnsVoid
+					&& MatchesType(method.Parameters[0].Type, expectedType)
+					&& CanUseAccessor(method, compilation))
 				{
 					return method;
 				}

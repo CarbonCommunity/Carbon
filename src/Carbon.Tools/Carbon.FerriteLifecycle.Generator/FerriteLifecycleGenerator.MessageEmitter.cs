@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System.Collections.Generic;
 using System.Text;
@@ -90,7 +90,7 @@ public sealed partial class FerriteLifecycleGenerator
 				}
 
 				if ((firstToCode == 9 && (fromCode == 13 || fromCode == 14))
-				    || (firstToCode == 13 && fromCode == 14))
+					|| (firstToCode == 13 && fromCode == 14))
 				{
 					EmitNumericCall(source, "\t\t\t\t\t", group.Name, first, sourceType, TypeName(first.Parameters[0].Type), accessors, iEnumerator, argIndex++);
 				}

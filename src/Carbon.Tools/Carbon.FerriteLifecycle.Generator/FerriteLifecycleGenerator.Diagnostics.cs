@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -75,12 +75,12 @@ public sealed partial class FerriteLifecycleGenerator
 			foreach (var method in current.GetMembers().OfType<IMethodSymbol>())
 			{
 				if (method.MethodKind == MethodKind.Ordinary
-				    && !method.IsStatic
-				    && !method.IsGenericMethod
-				    && method.Parameters.Length == 0
-				    && method.ReturnsVoid
-				    && HotLifecycleNames.Contains(method.Name)
-				    && seen.Add(method.Name))
+					&& !method.IsStatic
+					&& !method.IsGenericMethod
+					&& method.Parameters.Length == 0
+					&& method.ReturnsVoid
+					&& HotLifecycleNames.Contains(method.Name)
+					&& seen.Add(method.Name))
 				{
 					callbacks.Add(method.Name);
 				}

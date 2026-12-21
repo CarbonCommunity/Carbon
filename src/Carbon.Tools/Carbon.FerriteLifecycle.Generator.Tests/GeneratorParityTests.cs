@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -149,7 +149,8 @@ public sealed partial class GeneratorTests
 				results.Add("send-awake:" + table.Send(target, "Awake", null, out called) + ":" + called);
 				results.Add("msg-collision:" + table.SendMessage(target, "OnCollisionEnter", collision));
 				results.Add("send-collision:" + table.Send(target, "OnCollisionEnter", collision, out called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.NewDerived", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.NewDerived");
@@ -157,14 +158,16 @@ public sealed partial class GeneratorTests
 				results.Add("send-awake:" + table.Send(target, "Awake", null, out var called) + ":" + called);
 				results.Add("send-hit:" + table.Send(target, "Hit", 7, out called) + ":" + called);
 				results.Add("msg-hit:" + table.SendMessage(target, "Hit", 7));
-			}),
+			}
+		),
 			("Tests.SealedDerived", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.SealedDerived");
 				table.InvokeMessage(target, "OnEnable");
 				results.Add("send-enable:" + table.Send(target, "OnEnable", null, out var called) + ":" + called);
 				results.Add("msg-enable:" + table.SendMessage(target, "OnEnable", null));
-			}));
+			}
+		));
 	}
 
 	[Fact]
@@ -226,7 +229,8 @@ public sealed partial class GeneratorTests
 				results.Add("msg-many-scalar:" + table.SendMessage(target, "Many", 5));
 				results.Add("send-inner:" + table.Send(target, "Inner", 7, out var called) + ":" + called);
 				results.Add("send-many:" + table.Send(target, "Many", new[] { 1, 2 }, out called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.DerivedDeep", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.DerivedDeep");
@@ -234,7 +238,8 @@ public sealed partial class GeneratorTests
 				table.InvokeMessage(target, "OnEnable");
 				results.Add("msg-take:" + table.SendMessage(target, "Take", 9L));
 				results.Add("send-take:" + table.Send(target, "Take", 9L, out var called) + ":" + called);
-			}));
+			}
+		));
 	}
 
 	[Fact]
@@ -319,7 +324,8 @@ public sealed partial class GeneratorTests
 				var target = table.CreateInstance(typeName);
 				results.Add("msg:" + table.SendMessage(target, "OnApplicationFocus", true));
 				results.Add("send:" + table.Send(target, "OnApplicationFocus", true, out var called) + ":" + called);
-			}));
+			}
+			));
 		}
 
 		foreach (var typeName in new[]
@@ -334,7 +340,8 @@ public sealed partial class GeneratorTests
 				var target = table.CreateInstance(typeName);
 				results.Add("msg:" + table.SendMessage(target, "OnBecameVisible", null));
 				results.Add("send:" + table.Send(target, "OnBecameVisible", null, out var called) + ":" + called);
-			}));
+			}
+			));
 		}
 
 		foreach (var typeName in new[]
@@ -347,7 +354,8 @@ public sealed partial class GeneratorTests
 			{
 				var target = table.CreateInstance(typeName);
 				results.Add("msg:" + table.SendMessage(target, "OnBecameInvisible", null));
-			}));
+			}
+			));
 		}
 
 		foreach (var typeName in new[]
@@ -361,7 +369,8 @@ public sealed partial class GeneratorTests
 			{
 				var target = table.CreateInstance(typeName);
 				results.Add("msg:" + table.SendMessage(target, "OnAnimatorMove", null));
-			}));
+			}
+			));
 		}
 
 		AssertParityMany(source, cases.ToArray());
@@ -446,14 +455,16 @@ public sealed partial class GeneratorTests
 				var both = table.CreateInstance("Tests.Both");
 				results.Add("msg:" + table.SendMessage(target, "Hit", both));
 				results.Add("send:" + table.Send(target, "Hit", both, out var called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.Specific", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.Specific");
 				var impl = table.CreateInstance("Tests.Impl");
 				results.Add("msg:" + table.SendMessage(target, "Hit", impl));
 				results.Add("send:" + table.Send(target, "Hit", impl, out var called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.MixedArity", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.MixedArity");
@@ -461,21 +472,24 @@ public sealed partial class GeneratorTests
 				results.Add("msg-value:" + table.SendMessage(target, "Zero", 5));
 				results.Add("send-value:" + table.Send(target, "Zero", 5, out var called) + ":" + called);
 				results.Add("send-null:" + table.Send(target, "Zero", null, out called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.TwoFirst", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.TwoFirst");
 				results.Add("msg-null:" + table.SendMessage(target, "Many", null));
 				results.Add("msg-value:" + table.SendMessage(target, "Many", 5));
 				results.Add("send-value:" + table.Send(target, "Many", 5, out var called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.DerivedOverloads", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.DerivedOverloads");
 				results.Add("msg-int:" + table.SendMessage(target, "Target", 5));
 				results.Add("msg-string:" + table.SendMessage(target, "Target", "x"));
 				results.Add("send-int:" + table.Send(target, "Target", 5, out var called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.ParamsHost", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.ParamsHost");
@@ -483,7 +497,8 @@ public sealed partial class GeneratorTests
 				results.Add("msg-array:" + table.SendMessage(target, "Take", new object[] { "a" }));
 				results.Add("send-string:" + table.Send(target, "Take", "x", out var called) + ":" + called);
 				results.Add("send-array:" + table.Send(target, "Take", new object[] { "a" }, out called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.ParamsOnly", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.ParamsOnly");
@@ -491,13 +506,15 @@ public sealed partial class GeneratorTests
 				results.Add("msg-null:" + table.SendMessage(target, "Take", null));
 				results.Add("send-scalar:" + table.Send(target, "Take", "x", out var called) + ":" + called);
 				results.Add("send-array:" + table.Send(target, "Take", new object[] { "a" }, out called) + ":" + called);
-			}),
+			}
+		),
 			("Tests.ByRefHost", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.ByRefHost");
 				results.Add("msg:" + table.SendMessage(target, "Ref", 5));
 				results.Add("send:" + table.Send(target, "Ref", 5, out var called) + ":" + called);
-			}));
+			}
+		));
 	}
 
 	[Fact]
@@ -619,7 +636,8 @@ public sealed partial class GeneratorTests
 				var target = table.CreateInstance("Tests.PartialHost");
 				results.Add("msg:" + table.SendMessage(target, "Take", null));
 				results.Add("send:" + table.Send(target, "Take", null, out var called) + ":" + called);
-			}));
+			}
+		));
 	}
 
 	[Fact]
@@ -672,8 +690,10 @@ public sealed partial class GeneratorTests
 
 		AssertParityMany(
 			source,
-			("Tests.AbstractBase", (table, results) => { }),
-			("Tests.AbstractMid", (table, results) => { }),
+			("Tests.AbstractBase", (table, results) => { }
+		),
+			("Tests.AbstractMid", (table, results) => { }
+		),
 			("Tests.ConcreteDerived", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.ConcreteDerived");
@@ -683,14 +703,16 @@ public sealed partial class GeneratorTests
 				results.Add("send-update:" + table.Send(target, "Update", null, out var called) + ":" + called);
 				results.Add("msg-update:" + table.SendMessage(target, "Update", null));
 				results.Add("msg-enable:" + table.SendMessage(target, "OnEnable", null));
-			}),
+			}
+		),
 			("Tests.ConcreteInherited", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.ConcreteInherited");
 				table.UpdateOne(target);
 				table.InvokeMessage(target, "OnEnable");
 				results.Add("msg-update:" + table.SendMessage(target, "Update", null));
-			}),
+			}
+		),
 			("Tests.NewDerived", (table, results) =>
 			{
 				var target = table.CreateInstance("Tests.NewDerived");
@@ -699,6 +721,7 @@ public sealed partial class GeneratorTests
 				results.Add("send-update:" + table.Send(target, "Update", null, out var called) + ":" + called);
 				results.Add("msg-update:" + table.SendMessage(target, "Update", null));
 				results.Add("msg-enable:" + table.SendMessage(target, "OnEnable", null));
-			}));
+			}
+		));
 	}
 }

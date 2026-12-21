@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -58,8 +58,8 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 			.OfType<TypeDeclarationSyntax>()
 			.FirstOrDefault(declaration => declaration.BaseList?.Types.Count > 0);
 		if (primaryDeclaration == null
-		    || primaryDeclaration.SyntaxTree != node.SyntaxTree
-		    || primaryDeclaration.Span != node.Span)
+			|| primaryDeclaration.SyntaxTree != node.SyntaxTree
+			|| primaryDeclaration.Span != node.Span)
 		{
 			return null;
 		}
@@ -94,9 +94,9 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 		try
 		{
 			if (type.TypeKind != TypeKind.Class
-			    || type.IsStatic
-			    || type.IsImplicitlyDeclared
-			    || (type.Name.Length > 0 && type.Name[0] == '<'))
+				|| type.IsStatic
+				|| type.IsImplicitlyDeclared
+				|| (type.Name.Length > 0 && type.Name[0] == '<'))
 			{
 				return null;
 			}

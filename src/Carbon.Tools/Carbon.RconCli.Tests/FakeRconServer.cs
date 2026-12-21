@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -85,10 +85,10 @@ internal sealed class FakeRconServer : IAsyncDisposable
 			data.Add(buffer[0]);
 			var count = data.Count;
 			if (count >= 4
-			    && data[count - 4] == '\r'
-			    && data[count - 3] == '\n'
-			    && data[count - 2] == '\r'
-			    && data[count - 1] == '\n')
+				&& data[count - 4] == '\r'
+				&& data[count - 3] == '\n'
+				&& data[count - 2] == '\r'
+				&& data[count - 1] == '\n')
 			{
 				break;
 			}
@@ -139,10 +139,10 @@ internal sealed class FakeRconConnection
 	{
 		var accept = FakeRconServer.ComputeAccept(_webSocketKey);
 		var response = "HTTP/1.1 101 Switching Protocols\r\n" +
-		               "Upgrade: websocket\r\n" +
-		               "Connection: Upgrade\r\n" +
-		               $"Sec-WebSocket-Accept: {accept}\r\n" +
-		               "\r\n";
+					   "Upgrade: websocket\r\n" +
+					   "Connection: Upgrade\r\n" +
+					   $"Sec-WebSocket-Accept: {accept}\r\n" +
+					   "\r\n";
 		await WriteAsciiAsync(response);
 	}
 
