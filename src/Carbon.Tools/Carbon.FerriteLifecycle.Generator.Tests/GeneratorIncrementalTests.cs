@@ -254,10 +254,10 @@ public sealed partial class GeneratorTests
 						public void Update() { }
 					}
 
-					internal class ImageAssetsLike : MonoBehaviour
+					internal class PayloadComponentLike : MonoBehaviour
 					{
-						private class QueueItem { }
-						private IEnumerator Download(QueueItem item) { yield break; }
+						private class PayloadItem { }
+						private IEnumerator Download(PayloadItem item) { yield break; }
 						private void OnDestroy() { }
 					}
 
@@ -273,9 +273,20 @@ public sealed partial class GeneratorTests
 
 		Assert.NotNull(generated.Table("Tests.Plugin+VisibleComponent"));
 		Assert.Null(generated.Table("Tests.Plugin+HiddenComponent"));
-		Assert.Null(generated.Table("Tests.Plugin+ImageAssetsLike"));
-		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.Severity == DiagnosticSeverity.Warning && x.GetMessage().Contains("HiddenComponent", StringComparison.Ordinal));
-		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.Severity == DiagnosticSeverity.Warning && x.GetMessage().Contains("ImageAssetsLike", StringComparison.Ordinal) && x.GetMessage().Contains("dispatch signature", StringComparison.Ordinal));
+		Assert.Null(generated.Table("Tests.Plugin+PayloadComponentLike"));
+		var hiddenDiagnostic = Assert.Single(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("HiddenComponent", StringComparison.Ordinal));
+		Assert.Equal(DiagnosticSeverity.Warning, hiddenDiagnostic.Severity);
+		Assert.Contains("private nested type in 'Tests.Plugin'", hiddenDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("make it public or internal", hiddenDiagnostic.GetMessage(), StringComparison.Ordinal);
+
+		var signatureDiagnostic = Assert.Single(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("PayloadComponentLike", StringComparison.Ordinal));
+		Assert.Equal(DiagnosticSeverity.Warning, signatureDiagnostic.Severity);
+		Assert.Contains("dispatch signature", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("Download", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("parameter 'item'", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("PayloadItem", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("private nested type in 'Tests.Plugin.PayloadComponentLike'", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("make it public or internal", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
 		Assert.DoesNotContain(generated.GeneratorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
 	}
 

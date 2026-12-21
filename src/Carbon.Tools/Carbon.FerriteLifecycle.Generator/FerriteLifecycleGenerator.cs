@@ -101,45 +101,51 @@ public sealed partial class FerriteLifecycleGenerator : IIncrementalGenerator
 
 			if (HasAnyTypeParameters(type))
 			{
-				return Skip("generic MonoBehaviour types cannot be emitted");
+				return Skip("open generic MonoBehaviour types cannot be emitted because generated code cannot name their type parameters");
 			}
 
 			if (IsFileLocal(type))
 			{
-				return Skip("file-local types are not accessible to generated code");
+				return Skip("file-local types are not accessible to generated code; remove the 'file' modifier or keep reflection fallback");
 			}
 
 			if (IsObsoleteError(type))
 			{
-				return Skip("the type is marked obsolete as error or has a custom obsolete diagnostic id");
+				return Skip("the type or a containing type is marked obsolete as error or has a custom ObsoleteAttribute.DiagnosticId; generated code cannot reference it safely");
 			}
 
 			if (IsExperimental(type))
 			{
-				return Skip("the type is marked experimental");
+				return Skip("the type or a containing type is marked experimental; generated code cannot reference it safely");
 			}
 
 			if (!IsAccessible(type, compilation))
 			{
-				return Skip("the type is not accessible to generated code");
+				var typeIssue = DescribeInaccessibleType(type, compilation);
+				return Skip("the type is not accessible to generated code: " + (typeIssue ?? typeName));
 			}
 
 			var methodTargets = new Dictionary<IMethodSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-			var levels = CollectLevels(type, monoBehaviour, methodTargets, compilation);
+			var levels = CollectLevels(type, monoBehaviour, methodTargets, compilation, out var levelsFailure);
 			if (levels == null)
 			{
-				return Skip("a base type is not accessible to generated code");
+				return Skip(levelsFailure ?? "a base type is not accessible to generated code");
 			}
 
-			if (HasUnsupportedDispatchSignatures(levels, compilation))
+			var dispatchFailure = FindUnsupportedDispatchSignature(levels, compilation);
+			if (dispatchFailure != null)
 			{
-				return Skip("a dispatch signature cannot be emitted safely");
+				return Skip(dispatchFailure);
 			}
 
 			var requiredComponents = GetRequiredComponents(type, requireComponent);
-			if (requiredComponents.Any(x => !IsAccessible(x, compilation)))
+			foreach (var requiredComponent in requiredComponents)
 			{
-				return Skip("RequireComponent references an inaccessible type");
+				var requiredIssue = DescribeInaccessibleType(requiredComponent, compilation);
+				if (requiredIssue != null)
+				{
+					return Skip("RequireComponent references " + requiredIssue);
+				}
 			}
 
 			var className = SafeName(typeName);

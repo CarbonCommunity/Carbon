@@ -12,45 +12,45 @@ namespace Carbon.FerriteLifecycle.Tests;
 public sealed partial class GeneratorTests
 {
 	[Fact]
-	public void RealPluginFallbackCorpusIsClassifiedAndMonitored()
+	public void FallbackShapeCorpusIsClassifiedAndMonitored()
 	{
-		var source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "RealPluginCorpus.cs"));
+		var source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "FallbackShapeCorpus.cs"));
 		var (generated, generatedSource, _) = Build(source);
 
-		Assert.NotNull(generated.Table("Tests.RealPlugins.VisibleComponent"));
+		Assert.NotNull(generated.Table("Tests.FallbackShapes.VisibleComponent"));
 
 		var fallbackTypes = new[]
 		{
-			"Tests.RealPlugins.HazedBox+SkinSetHandler",
-			"Tests.RealPlugins.HazedBox+SprayCanWatcher",
-			"Tests.RealPlugins.ImageLibrary+ImageAssets",
-			"Tests.RealPlugins.SignArtist+ImageDownloader",
-			"Tests.RealPlugins.Telekinesis+TelekinesisComponent"
+			"Tests.FallbackShapes.PrivateHandlerHost+PrivateHandler",
+			"Tests.FallbackShapes.PrivateHandlerHost+PrivateHotWatcher",
+			"Tests.FallbackShapes.NestedPayloadHost+PayloadComponent",
+			"Tests.FallbackShapes.RequestHost+RequestComponent",
+			"Tests.FallbackShapes.InheritedHost+InheritedComponent"
 		};
 		foreach (var typeName in fallbackTypes)
 		{
 			Assert.Null(generated.Table(typeName));
 		}
 
-		Assert.DoesNotContain("SkinSetHandler", generatedSource);
-		Assert.DoesNotContain("SprayCanWatcher", generatedSource);
-		Assert.DoesNotContain("ImageAssets", generatedSource);
-		Assert.DoesNotContain("ImageDownloader", generatedSource);
-		Assert.DoesNotContain("TelekinesisComponent", generatedSource);
+		Assert.DoesNotContain("PrivateHandler", generatedSource);
+		Assert.DoesNotContain("PrivateHotWatcher", generatedSource);
+		Assert.DoesNotContain("PayloadComponent", generatedSource);
+		Assert.DoesNotContain("RequestComponent", generatedSource);
+		Assert.DoesNotContain("InheritedComponent", generatedSource);
 
 		var skipped = generated.GeneratorDiagnostics.Where(x => x.Id == "FER3002").ToList();
 		Assert.Equal(5, skipped.Count);
 		Assert.All(skipped, x => Assert.Equal(DiagnosticSeverity.Warning, x.Severity));
-		Assert.Contains(skipped, x => x.GetMessage().Contains("SkinSetHandler", StringComparison.Ordinal) && x.GetMessage().Contains("not accessible", StringComparison.Ordinal));
-		Assert.Contains(skipped, x => x.GetMessage().Contains("SprayCanWatcher", StringComparison.Ordinal) && x.GetMessage().Contains("not accessible", StringComparison.Ordinal));
-		Assert.Contains(skipped, x => x.GetMessage().Contains("ImageAssets", StringComparison.Ordinal) && x.GetMessage().Contains("dispatch signature", StringComparison.Ordinal));
-		Assert.Contains(skipped, x => x.GetMessage().Contains("ImageDownloader", StringComparison.Ordinal) && x.GetMessage().Contains("dispatch signature", StringComparison.Ordinal));
-		Assert.Contains(skipped, x => x.GetMessage().Contains("TelekinesisComponent", StringComparison.Ordinal) && x.GetMessage().Contains("not accessible", StringComparison.Ordinal));
+		Assert.Contains(skipped, x => x.GetMessage().Contains("PrivateHandler", StringComparison.Ordinal) && x.GetMessage().Contains("not accessible", StringComparison.Ordinal) && x.GetMessage().Contains("private nested type in 'Tests.FallbackShapes.PrivateHandlerHost'", StringComparison.Ordinal));
+		Assert.Contains(skipped, x => x.GetMessage().Contains("PrivateHotWatcher", StringComparison.Ordinal) && x.GetMessage().Contains("not accessible", StringComparison.Ordinal) && x.GetMessage().Contains("make it public or internal", StringComparison.Ordinal));
+		Assert.Contains(skipped, x => x.GetMessage().Contains("PayloadComponent", StringComparison.Ordinal) && x.GetMessage().Contains("dispatch signature", StringComparison.Ordinal) && x.GetMessage().Contains("Download", StringComparison.Ordinal) && x.GetMessage().Contains("PayloadItem", StringComparison.Ordinal) && x.GetMessage().Contains("parameter 'item'", StringComparison.Ordinal));
+		Assert.Contains(skipped, x => x.GetMessage().Contains("RequestComponent", StringComparison.Ordinal) && x.GetMessage().Contains("dispatch signature", StringComparison.Ordinal) && x.GetMessage().Contains("Enqueue", StringComparison.Ordinal) && x.GetMessage().Contains("RequestData", StringComparison.Ordinal) && x.GetMessage().Contains("parameter 'request'", StringComparison.Ordinal));
+		Assert.Contains(skipped, x => x.GetMessage().Contains("InheritedComponent", StringComparison.Ordinal) && x.GetMessage().Contains("not accessible", StringComparison.Ordinal) && x.GetMessage().Contains("private nested type in 'Tests.FallbackShapes.InheritedHost'", StringComparison.Ordinal));
 
 		var hotFallback = generated.GeneratorDiagnostics.Where(x => x.Id == "FER3003").ToList();
 		var warning = Assert.Single(hotFallback);
 		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
-		Assert.Contains("SprayCanWatcher", warning.GetMessage());
+		Assert.Contains("PrivateHotWatcher", warning.GetMessage());
 		Assert.Contains("LateUpdate", warning.GetMessage());
 		Assert.DoesNotContain(generated.GeneratorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
 		Assert.DoesNotContain(generated.GeneratorDiagnostics, x => x.Id == "FER3001");

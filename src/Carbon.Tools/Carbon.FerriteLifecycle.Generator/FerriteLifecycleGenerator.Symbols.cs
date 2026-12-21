@@ -204,38 +204,81 @@ public sealed partial class FerriteLifecycleGenerator
 
 	private static bool IsAccessible(ITypeSymbol type, Compilation compilation)
 	{
+		return DescribeInaccessibleType(type, compilation) == null;
+	}
+
+	private static string? DescribeInaccessibleType(ITypeSymbol type, Compilation compilation)
+	{
 		switch (type)
 		{
-			case ITypeParameterSymbol _:
-				return false;
+			case ITypeParameterSymbol typeParameter:
+				return "type parameter '" + typeParameter.Name + "'";
 			case IArrayTypeSymbol array:
-				return IsAccessible(array.ElementType, compilation);
+				var elementIssue = DescribeInaccessibleType(array.ElementType, compilation);
+				return elementIssue == null ? null : "array of " + elementIssue;
 			case IPointerTypeSymbol _:
+				return "pointer type '" + type.ToDisplayString() + "'";
 			case IFunctionPointerTypeSymbol _:
-				return false;
+				return "function pointer type '" + type.ToDisplayString() + "'";
 			case INamedTypeSymbol named:
-				if (named.TypeKind == TypeKind.Error || named.IsRefLikeType || IsObsoleteError(named) || IsExperimental(named))
+				if (named.TypeKind == TypeKind.Error)
 				{
-					return false;
+					return "unresolved type '" + named.ToDisplayString() + "'";
+				}
+
+				if (named.IsRefLikeType)
+				{
+					return "ref-like type '" + named.ToDisplayString() + "'";
+				}
+
+				if (IsObsoleteError(named))
+				{
+					return "obsolete-as-error type '" + named.ToDisplayString() + "' (or a type with a custom ObsoleteAttribute.DiagnosticId)";
+				}
+
+				if (IsExperimental(named))
+				{
+					return "experimental type '" + named.ToDisplayString() + "'";
 				}
 
 				if (!compilation.IsSymbolAccessibleWithin(named, compilation.Assembly))
 				{
-					return false;
+					return "inaccessible type '" + named.ToDisplayString() + "' (" + DescribeDeclaredAccessibility(named) + ")";
 				}
 
 				foreach (var typeArgument in named.TypeArguments)
 				{
-					if (!IsAccessible(typeArgument, compilation))
+					var argumentIssue = DescribeInaccessibleType(typeArgument, compilation);
+					if (argumentIssue != null)
 					{
-						return false;
+						return "type '" + named.ToDisplayString() + "' with " + argumentIssue;
 					}
 				}
 
-				return true;
+				return null;
 			default:
-				return true;
+				return null;
 		}
+	}
+
+	private static string DescribeDeclaredAccessibility(INamedTypeSymbol named)
+	{
+		var accessibility = named.DeclaredAccessibility switch
+		{
+			Accessibility.Private => "private",
+			Accessibility.Protected => "protected",
+			Accessibility.ProtectedAndInternal => "private protected",
+			Accessibility.ProtectedOrInternal => "protected internal",
+			Accessibility.Internal => "internal",
+			Accessibility.Public => "public",
+			_ => "unknown accessibility"
+		};
+		if (named.ContainingType != null)
+		{
+			return accessibility + " nested type in '" + named.ContainingType.ToDisplayString() + "'; make it public or internal to allow generated tables";
+		}
+
+		return accessibility + " type in assembly '" + (named.ContainingAssembly?.Name ?? "<unknown>") + "'; make it public to allow generated tables";
 	}
 
 	private static bool DerivesFrom(ITypeSymbol type, INamedTypeSymbol baseType)

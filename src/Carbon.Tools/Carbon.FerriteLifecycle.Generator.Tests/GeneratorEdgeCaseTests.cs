@@ -807,8 +807,17 @@ public sealed partial class GeneratorTests
 		Assert.Null(generated.Table("Tests.Container+AttributeHost"));
 		Assert.NotNull(generated.Table("Tests.NormalBehaviour"));
 		Assert.DoesNotContain(generated.GeneratorDiagnostics, x => x.Severity == DiagnosticSeverity.Error);
-		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.InaccessibleSignature", StringComparison.Ordinal));
-		Assert.Contains(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("RequireComponent", StringComparison.Ordinal));
+		var signatureDiagnostic = Assert.Single(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("Tests.InaccessibleSignature", StringComparison.Ordinal));
+		Assert.Contains("dispatch signature", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("CreateHidden", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("Tests.InaccessibleSignature.Hidden", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("private nested type in 'Tests.InaccessibleSignature'", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("make it public or internal", signatureDiagnostic.GetMessage(), StringComparison.Ordinal);
+
+		var requiredDiagnostic = Assert.Single(generated.GeneratorDiagnostics, x => x.Id == "FER3002" && x.GetMessage().Contains("RequireComponent", StringComparison.Ordinal));
+		Assert.Contains("HiddenRequired", requiredDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("private nested type in 'Tests.Container'", requiredDiagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("make it public or internal", requiredDiagnostic.GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact]

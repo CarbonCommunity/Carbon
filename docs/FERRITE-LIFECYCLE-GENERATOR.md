@@ -124,10 +124,12 @@ Types are skipped when they are:
 - reference an inaccessible `RequireComponent` type.
 
 Private nested parameter types and other inaccessible signatures therefore fall back for the
-whole type rather than producing a partial table. Members that are obsolete or experimental,
-constructors on types with `required` members, and other non-directly-callable callbacks use
-`UnsafeAccessor`; unbound partial method definitions are ignored, and tuple parameters are
-rendered as `ValueTuple` types and patterns.
+whole type rather than producing a partial table. `FER3002` identifies the offending type,
+method, parameter or return type and, for inaccessible nested types, suggests making the type
+public or internal. Members that are obsolete or experimental, constructors on types with
+`required` members, and other non-directly-callable callbacks use `UnsafeAccessor`; unbound
+partial method definitions are ignored, and tuple parameters are rendered as `ValueTuple` types
+and patterns.
 
 Each type's table and its `FER3001`/`FER3002`/`FER3003` diagnostics are emitted independently in
 deterministic compilation-tree order. Provider registrations are sorted by fully qualified name.
@@ -180,10 +182,9 @@ FERRITE_LIFECYCLE_UPDATE_SNAPSHOTS=1 dotnet test src/Carbon.Tools/Carbon.Ferrite
 
 Review the resulting `.g.cs` diff before committing. Exhaustive parity tests also cover every
 ordered subset of representative overloads and the numeric source/target conversion matrix.
-`GeneratorProductionReadinessTests` compiles `Fixtures/RealPluginCorpus.cs`, which mirrors the
-private handler, private coroutine, nested private parameter-type and hot-fallback shapes found
-in real plugins, and checks both diagnostics and incremental tracking across edits and
-additions/removals.
+`GeneratorProductionReadinessTests` compiles `Fixtures/FallbackShapeCorpus.cs`, a synthetic
+corpus of private handlers, nested payload types and hot-fallback shapes, and checks both
+diagnostics and incremental tracking across edits and additions/removals.
 
 ## Performance validation
 
@@ -246,19 +247,18 @@ hard PR gates; `--verify` remains for the fixed 501-type synthetic correctness/a
 The workflow's `scaling-benchmark` job runs `--scaling` on the weekly schedule and on manual
 `workflow_dispatch`, never on normal PRs.
 
-The benchmark also has a real-plugin smoke mode that collects plugin `.cs`/`.cszip` sources,
+The benchmark also has a plugin-source smoke mode that collects plugin `.cs`/`.cszip` sources,
 extracts component declarations into compilable stubs, and measures table creation and dispatch:
 
 ```
 dotnet run --project src/Carbon.Tools/Carbon.FerriteLifecycle.Benchmarks/Carbon.FerriteLifecycle.Benchmarks.csproj -c Release -- "<Ferrite managed bin directory>" --plugin-sources "<plugin directory>"
 ```
 
-It reports emitted generator diagnostics for the extracted corpus, so the current real plugin
-sources can be checked for unexpected `FER3001` failures or new fallback cases. Add `--verify`
-to fail the run when the extracted corpus produces no tables or any `FER3001` failure; this is a
-manual/nightly corpus guard because it needs an external plugin directory. On the local
-`rustds_new_engine` plugin set it extracts 10 components, generates 6 files (5 tables plus the
-provider), and reports `FER3002=5`, `FER3003=1`, `FER3001=0`, matching the committed fixture.
+It reports emitted generator diagnostics for the extracted corpus, so an external plugin set
+can be checked for unexpected `FER3001` failures or new fallback cases. Add `--verify` to fail
+the run when the extracted corpus produces no tables or any `FER3001` failure; this is a
+manual/nightly corpus guard because it needs an external plugin directory. No plugin sources
+are committed to the repository.
 
 Server measurements complement the microbenchmark. The Ferrite runtime supports
 `CARBON_FERRITE_LIFECYCLE=reflection` as a diagnostic override that compiles plugins without the

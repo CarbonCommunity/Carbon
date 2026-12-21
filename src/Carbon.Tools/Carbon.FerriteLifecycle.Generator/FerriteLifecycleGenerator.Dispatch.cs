@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -37,13 +38,22 @@ public sealed partial class FerriteLifecycleGenerator
 		public List<IMethodSymbol> Candidates = null!;
 	}
 
-	private static List<TypeLevel>? CollectLevels(INamedTypeSymbol type, INamedTypeSymbol monoBehaviour, Dictionary<IMethodSymbol, ITypeSymbol> targets, Compilation compilation)
+	private static List<TypeLevel>? CollectLevels(INamedTypeSymbol type, INamedTypeSymbol monoBehaviour, Dictionary<IMethodSymbol, ITypeSymbol> targets, Compilation compilation, out string? failureReason)
 	{
+		failureReason = null;
 		var levels = new List<TypeLevel>();
 		for (var current = type; current != null && !SymbolEqualityComparer.Default.Equals(current, monoBehaviour); current = current.BaseType)
 		{
-			if (current.TypeKind != TypeKind.Class || !IsAccessible(current, compilation))
+			if (current.TypeKind != TypeKind.Class)
 			{
+				failureReason = "base type '" + current.ToDisplayString() + "' is not a class";
+				return null;
+			}
+
+			var levelIssue = DescribeInaccessibleType(current, compilation);
+			if (levelIssue != null)
+			{
+				failureReason = "base type '" + current.ToDisplayString() + "' cannot be used: " + levelIssue;
 				return null;
 			}
 
@@ -83,8 +93,9 @@ public sealed partial class FerriteLifecycleGenerator
 		return levels;
 	}
 
-	private static bool HasUnsupportedDispatchSignatures(List<TypeLevel> levels, Compilation compilation)
+	private static string? FindUnsupportedDispatchSignature(List<TypeLevel> levels, Compilation compilation)
 	{
+		var issues = new List<string>();
 		foreach (var level in levels)
 		{
 			foreach (var method in level.Declared)
@@ -99,14 +110,55 @@ public sealed partial class FerriteLifecycleGenerator
 					continue;
 				}
 
-				if (!CanUseAccessor(method, compilation))
+				if (CanUseAccessor(method, compilation))
 				{
-					return true;
+					continue;
+				}
+
+				var issue = DescribeUnsupportedDispatchSignature(method, compilation);
+				if (!issues.Contains(issue))
+				{
+					issues.Add(issue);
 				}
 			}
 		}
 
-		return false;
+		return issues.Count == 0
+			? null
+			: "a dispatch signature cannot be emitted safely: " + string.Join("; ", issues);
+	}
+
+	private static string DescribeUnsupportedDispatchSignature(IMethodSymbol method, Compilation compilation)
+	{
+		var signature = new StringBuilder();
+		signature.Append(method.ContainingType.ToDisplayString()).Append('.').Append(method.Name).Append('(');
+		for (var i = 0; i < method.Parameters.Length; i++)
+		{
+			if (i > 0)
+			{
+				signature.Append(", ");
+			}
+
+			signature.Append(method.Parameters[i].Type.ToDisplayString());
+		}
+
+		signature.Append(')');
+		var returnIssue = DescribeInaccessibleType(method.ReturnType, compilation);
+		if (returnIssue != null)
+		{
+			return "method '" + signature + "' has return " + returnIssue;
+		}
+
+		foreach (var parameter in method.Parameters)
+		{
+			var parameterIssue = DescribeInaccessibleType(parameter.Type, compilation);
+			if (parameterIssue != null)
+			{
+				return "method '" + signature + "' has parameter '" + parameter.Name + "' of " + parameterIssue;
+			}
+		}
+
+		return "method '" + signature + "' cannot be called through UnsafeAccessor";
 	}
 
 	private static IMethodSymbol? FindNoArgument(List<TypeLevel> levels, string name)
