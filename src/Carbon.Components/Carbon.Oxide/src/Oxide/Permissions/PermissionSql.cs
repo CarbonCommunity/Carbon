@@ -11,6 +11,7 @@ public class PermissionSql : Permission
 	public static string GetDatabasePath(string defaultValue = null) => CommandLineEx.GetArgumentResult("-carbon.sqlpermsdb", defaultValue);
 
 	public PermissionDatabase db;
+	internal bool UsersPreloaded { get; private set; }
 	private int _transactionDepth;
 
 	public void InitializeDb()
@@ -690,7 +691,8 @@ public class PermissionSql : Permission
 		if (!string.IsNullOrEmpty(moderatorDefaultGroup) && !GroupExists(moderatorDefaultGroup))
 			CreateGroup(moderatorDefaultGroup, moderatorDefaultGroup.ToCamelCase(), 1);
 
-		if (PermissionsConfig.Current.SqlPermissionUserPreload)
+		UsersPreloaded = PermissionsConfig.Current.SqlPermissionUserPreload;
+		if (UsersPreloaded)
 		{
 			var userdata = db.QueryUsers();
 			foreach (var user in userdata)
@@ -746,6 +748,28 @@ public class PermissionSql : Permission
 		public IEnumerable<(string userId, UserData data)> QueryUsers()
 		{
 			return this.ExecuteAndReadQueryResults(Prepare("SELECT * FROM users"), ReadUserRow);
+		}
+		internal IEnumerable<(string id, string name)> SearchUserNames(string filter)
+		{
+			for (var i = 0; i < filter.Length; i++)
+			{
+				if (filter[i] <= 127) continue;
+
+				// SQLite's lower() only folds ASCII.
+				var names = Prepare("SELECT userId, lastSeenNickname FROM users WHERE length(lastSeenNickname) != length(CAST(lastSeenNickname AS BLOB))");
+				return ExecuteAndReadQueryResults(names, ReadUserName);
+			}
+			var statement = Prepare("SELECT userId, lastSeenNickname FROM users WHERE instr(userId, ?) OR instr(lower(lastSeenNickname), lower(?))");
+			Bind(statement, 1, filter);
+			Bind(statement, 2, filter);
+			return ExecuteAndReadQueryResults(statement, ReadUserName);
+		}
+		private static (string id, string name) ReadUserName(IntPtr row) => (GetColumnValue<string>(row, 0), GetColumnValue<string>(row, 1));
+		internal UserData QueryUserById(string id)
+		{
+			var statement = Prepare("SELECT * FROM users WHERE userId = ?");
+			Bind(statement, 1, id);
+			return ExecuteAndReadQueryResults(statement, ReadUserRow).FirstOrDefault().data;
 		}
 		public (string userId, UserData data) QueryUser(string id)
 		{

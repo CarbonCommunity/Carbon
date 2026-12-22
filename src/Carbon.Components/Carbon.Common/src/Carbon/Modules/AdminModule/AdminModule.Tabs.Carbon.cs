@@ -43,15 +43,15 @@ public partial class AdminModule
 
 		public static Tab Get()
 		{
-			Instance = new Tab("carbon", "Carbon", Community.Runtime.Core, (ap, t) =>
+			var tab = new Tab("carbon", "Carbon", Community.Runtime.Core, (ap, t) =>
 			{
 				ap.SetStorage(t, "carbontabedit", false);
 				Refresh(t, ap);
 			}, "carbon.use");
-			Instance.AddColumn(0);
-			Instance.AddColumn(1);
+			tab.AddColumn(0);
+			tab.AddColumn(1);
 
-			return Instance;
+			return tab;
 		}
 
 		public static void Refresh(Tab tab, PlayerSession ap)

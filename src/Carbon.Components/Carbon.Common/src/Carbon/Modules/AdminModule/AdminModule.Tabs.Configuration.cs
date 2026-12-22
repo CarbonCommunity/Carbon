@@ -30,7 +30,15 @@ public partial class AdminModule
 			Items
 		}
 
-		public static ConfigurationTab GetOrCache() => _instance ??= Make();
+		public static ConfigurationTab GetOrCache()
+		{
+			if (_instance == null)
+			{
+				_instance = Make();
+				_instance.CreateInstance = _ => Make();
+			}
+			return _instance;
+		}
 
 		private static ConfigurationTab Make()
 		{
