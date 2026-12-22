@@ -38,7 +38,7 @@ public static partial class WebControlPanel
 			serverInfo.maxConnections = config.BridgeServer.MaxConnections;
 			serverInfo.maxConnectionsPerIp = config.BridgeServer.MaxConnectionsPerIp;
 			serverInfo.relay = GetRelayKey();
-			serverInfo.relayAddress = config.Relay.Address;
+			serverInfo.relayAddress = config.Relay.GetAddress();
 			if (serverInfo.relay != null && config.WebAccounts.Any(x => x.Password is not { Length: >= 12 }))
 			{
 				Logger.Warn("An account of the Control Panel has a password with less than 12 characters. With the relay on, anyone who knows the server's ID can try to guess it, so make it longer in config.webpanel.json");
@@ -64,9 +64,9 @@ public static partial class WebControlPanel
 		{
 			return null;
 		}
-		if (!Uri.TryCreate(config.Relay.Address, UriKind.Absolute, out var address) || address.Scheme is not ("ws" or "wss"))
+		if (!Uri.TryCreate(config.Relay.GetAddress(), UriKind.Absolute, out var address) || address.Scheme is not ("ws" or "wss"))
 		{
-			Logger.Warn("WebControlPanel can't use the relay: its address in the config has to look like wss://relay.carbonmod.gg");
+			Logger.Warn("WebControlPanel can't use the relay: its address in the config has to look like wss://relay.example.com, or be empty for Carbon's own");
 			return null;
 		}
 		if (string.IsNullOrEmpty(config.Relay.Key))
@@ -93,7 +93,7 @@ public static partial class WebControlPanel
 		public PanelConfig Panel = new();
 		/// <summary>Where the panel listens and how many can connect.</summary>
 		public ServerConfig BridgeServer = new();
-		/// <summary>Reaching the panel through carbonmod.gg instead of a port.</summary>
+		/// <summary>Reaching the panel through a relay instead of a port.</summary>
 		public RelayConfig Relay = new();
 		/// <summary>Who can connect. The password alone decides which account you get, so give each one its own.</summary>
 		public Account[] WebAccounts = [new()

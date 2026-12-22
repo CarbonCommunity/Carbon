@@ -119,12 +119,19 @@ public static partial class WebControlPanel
 
 	public class RelayConfig
 	{
+		internal const string DefaultAddress = "wss://carbon-relay.carbon-relay.workers.dev";
+
 		/// <summary>Connects out to the relay, so the panel works without an open port. What goes through it is encrypted, the relay can't read it.</summary>
 		public bool Enabled;
-		/// <summary>Address of the relay.</summary>
-		public string Address = "wss://relay.carbonmod.gg";
+		/// <summary>Address of a relay you run yourself. Empty uses Carbon's.</summary>
+		public string Address = string.Empty;
 		/// <summary>Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.</summary>
 		public string Key = string.Empty;
+
+		internal string GetAddress()
+		{
+			return string.IsNullOrWhiteSpace(Address) ? DefaultAddress : Address.Trim();
+		}
 	}
 
 	public class PanelConfig
