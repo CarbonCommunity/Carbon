@@ -138,7 +138,7 @@ public static partial class WebControlPanel
 			MethodId = Vault.Pool.Get(method.Name);
 		}
 
-		[AttributeUsage(AttributeTargets.Method)]
+		[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
 		public class Condition : Attribute
 		{
 			public virtual bool Test(BridgeConnection connection)
@@ -146,7 +146,7 @@ public static partial class WebControlPanel
 				return true;
 			}
 
-			[AttributeUsage(AttributeTargets.Method)]
+			[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
 			public class Permission(PermissionTypes permission) : Condition
 			{
 				public PermissionTypes PermissionType = permission;

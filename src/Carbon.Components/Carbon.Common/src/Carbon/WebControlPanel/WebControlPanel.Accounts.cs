@@ -75,6 +75,8 @@ public static partial class WebControlPanel
 				PermissionTypes.MapTerrain => account.Permissions.map_terrain,
 				PermissionTypes.MapData => account.Permissions.map_data,
 				PermissionTypes.DrawUi => account.Permissions.draw_ui,
+				PermissionTypes.ContentView => account.Permissions.content_view,
+				PermissionTypes.ContentEdit => account.Permissions.content_edit,
 				_ => false
 			};
 		}
@@ -124,6 +126,10 @@ public static partial class WebControlPanel
 		public bool map_data = enabled;
 		/// <summary>Show and remove UI on the screens of players.</summary>
 		public bool draw_ui = enabled;
+		/// <summary>See what players painted, photographed, recorded and wrote.</summary>
+		public bool content_view = enabled;
+		/// <summary>Remove what players painted, photographed, recorded and wrote.</summary>
+		public bool content_edit = enabled;
 
 		public void Serialize(BridgeWrite write)
 		{
@@ -148,6 +154,9 @@ public static partial class WebControlPanel
 			write.WriteObject(map_terrain);
 			write.WriteObject(map_data);
 			write.WriteObject(draw_ui);
+			// The panel reads these in order: new ones go last
+			write.WriteObject(content_view);
+			write.WriteObject(content_edit);
 		}
 	}
 
@@ -174,6 +183,8 @@ public static partial class WebControlPanel
 		MapEntities,
 		MapTerrain,
 		MapData,
-		DrawUi
+		DrawUi,
+		ContentView,
+		ContentEdit
 	}
 }
