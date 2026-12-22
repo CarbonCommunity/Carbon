@@ -271,6 +271,11 @@ public partial class CorePlugin
 								p.FileName = plugin.FileName;
 							});
 
+							if (pluginSource?.Loader?.Scripts?.Find(x => x.Instance == plugin) is { } script)
+							{
+								script.Instance = newPlugin;
+							}
+
 							Pool.FreeUnmanaged(ref hooks);
 							Pool.FreeUnmanaged(ref hookMethods);
 							Pool.FreeUnmanaged(ref pluginReferences);
