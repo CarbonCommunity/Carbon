@@ -332,14 +332,17 @@ public partial class CorePlugin
 				foreach (var plugin in ProcessableFiles)
 				{
 					var source = plugin.Source;
-					if (IsExcepted(arg, plugin.Id) || source.Entries.ContainsKey(plugin.Id))
+					if (source.Get(plugin.Id) is { IsActive: true })
 					{
 						continue;
 					}
-					if (!source.Exists(plugin.Path, byFile: true))
+					if (IsExcepted(arg, plugin.Id))
 					{
-						source.Prepare(plugin.Id, plugin.Path);
+						// Or a plugin it requires would start it
+						source.Ignore(plugin.Path);
+						continue;
 					}
+					source.Prepare(plugin.Id, plugin.Path);
 				}
 				break;
 			default:
