@@ -103,7 +103,7 @@ public class Defines
 	public static string GetLibFolder()
 	{
 		_initializeCommandLine();
-		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customModuleFolder) ? Path.Combine(GetManagedFolder(), "lib") : _customModuleFolder);
+		var folder = Path.GetFullPath(Path.Combine(GetManagedFolder(), "lib"));
 		Directory.CreateDirectory(folder);
 
 		return folder;
