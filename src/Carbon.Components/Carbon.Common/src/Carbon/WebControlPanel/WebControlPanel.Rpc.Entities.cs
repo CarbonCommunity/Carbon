@@ -23,18 +23,29 @@ public static partial class WebControlPanel
 				Vis.Entities(range.position, range.range, entities, ~0, QueryTriggerInteraction.Ignore);
 				for (int i = entities.Count - 1; i >= 0; i--)
 				{
-					if (string.IsNullOrEmpty(range.filter))
+					var entity = entities[i];
+					if (!entity.IsValid() || entity.IsDestroyed)
 					{
-						break;
+						entities.RemoveAt(i);
+						continue;
 					}
 
-					var entity = entities[i];
-					if (entities.Count > maxCount || (!(entity.GetType().Name.Contains(range.filter, comparison)) ||
-					                                  entity.PrefabName.Contains(range.filter, comparison) ||
-					                                  entity.net.ID.Value.ToString().Contains(range.filter, comparison)))
+					if (string.IsNullOrEmpty(range.filter))
+					{
+						continue;
+					}
+
+					if (!entity.GetType().Name.Contains(range.filter, comparison) &&
+					    !entity.PrefabName.Contains(range.filter, comparison) &&
+					    !entity.net.ID.Value.ToString().Contains(range.filter, comparison))
 					{
 						entities.RemoveAt(i);
 					}
+				}
+
+				if (entities.Count > maxCount)
+				{
+					entities.RemoveRange(maxCount, entities.Count - maxCount);
 				}
 
 				break;
