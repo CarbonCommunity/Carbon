@@ -128,6 +128,25 @@ public partial class CorePlugin
 		}
 	}
 
+	/// <summary>If the name was listed after the * of c.reload, c.load or c.unload.</summary>
+	private static bool IsExcepted(ConsoleSystem.Arg arg, string name)
+	{
+		for (int i = 1; i < arg.Args.Length; i++)
+		{
+			if (arg.GetString(i).Equals(name, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool IsExcepted(ConsoleSystem.Arg arg, Plugin plugin)
+	{
+		return IsExcepted(arg, plugin.Name) || IsExcepted(arg, plugin.Source?.Key);
+	}
+
 	[ConsoleCommand("reload", "Reloads all or specific plugins. E.g 'c.reload * <except[]>' to reload everything, 'c.reload PluginA [PluginB..]' to reload multiple..")]
 	[AuthLevel(2)]
 	private void Reload(ConsoleSystem.Arg arg)
@@ -140,7 +159,7 @@ public partial class CorePlugin
 		ProcessableFilesLookup();
 
 		var name = arg.GetFullString();
-		switch (name)
+		switch (arg.GetString(0))
 		{
 			case "*":
 			{
@@ -149,6 +168,11 @@ public partial class CorePlugin
 
 				foreach (var plugin in plugins)
 				{
+					if (IsExcepted(arg, plugin))
+					{
+						continue;
+					}
+
 					Puts($"Processing {plugin}");
 					ProcessInput(plugin.Name, arg);
 				}
@@ -297,20 +321,18 @@ public partial class CorePlugin
 		ProcessableFilesLookup();
 
 		var name = arg.GetFullString();
-		switch (name)
+		switch (arg.GetString(0))
 		{
 			case "*":
-				var except = arg.GetFullString(1);
-
 				foreach (var source in Community.Runtime.PluginSources.All)
 				{
-					source.IgnoreList.RemoveAll(x => !except.Any() || except.Any(y => x.Contains(y.ToString())));
+					source.IgnoreList.RemoveAll(x => !IsExcepted(arg, source.GetKey(x)));
 				}
 
 				foreach (var plugin in ProcessableFiles)
 				{
 					var source = plugin.Source;
-					if (except.Any(plugin.Path.Contains) || source.Entries.ContainsKey(plugin.Id))
+					if (IsExcepted(arg, plugin.Id) || source.Entries.ContainsKey(plugin.Id))
 					{
 						continue;
 					}
@@ -364,24 +386,29 @@ public partial class CorePlugin
 		ProcessableFilesLookup();
 
 		var name = arg.GetFullString();
-		switch (name)
+		switch (arg.GetString(0))
 		{
 			case "*":
 			{
-				var except = arg.Args.Skip(1).Select(x => x.ToString());
 				{
+					using var plugins = Pool.Get<PooledList<Plugin>>();
+					ModLoader.Packages.GetAllHookables(plugins, true);
+
+					var except = plugins.Where(x => x.Source != null && IsExcepted(arg, x)).Select(x => x.Source.File)
+						.Concat(ProcessableFiles.Where(x => IsExcepted(arg, x.Id)).Select(x => x.Path)).ToArray();
+
 					foreach (var source in Community.Runtime.PluginSources.All)
 					{
 						source.Clear(except);
 					}
 
-					using var plugins = Pool.Get<PooledList<Plugin>>();
+					plugins.Clear();
 					ModLoader.Packages.GetAllHookables(plugins, true);
 
 					for(int i = 0; i < plugins.Count; i++)
 					{
 						var plugin = plugins[i];
-						if (except.Contains(plugin.Name))
+						if (IsExcepted(arg, plugin))
 						{
 							continue;
 						}
