@@ -92,7 +92,7 @@ public static partial class WebControlPanel
 		public bool chat_view = enabled;
 		/// <summary>Send chat messages.</summary>
 		public bool chat_input = enabled;
-		/// <summary>See the player list.</summary>
+		/// <summary>See players, teams and clans.</summary>
 		public bool players_view = enabled;
 		/// <summary>See the IP addresses of players.</summary>
 		public bool players_ip = enabled;
