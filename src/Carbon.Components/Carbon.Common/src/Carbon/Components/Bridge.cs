@@ -98,6 +98,9 @@ public struct BridgeServerInfo
 	public BridgeMessages messages;
 	public int maxConnections;
 	public int maxConnectionsPerIp;
+	/// <summary>Connects out to a relay with this key, next to the port or instead of it when the port is 0.</summary>
+	public BridgeRelayKey relay;
+	public string relayAddress;
 }
 
 /// <summary>
@@ -105,7 +108,10 @@ public struct BridgeServerInfo
 /// </summary>
 public abstract class BridgeServer
 {
+	/// <summary>Null when it runs without a port of its own.</summary>
 	public Listener Listener;
+	/// <summary>Null when it doesn't use a relay.</summary>
+	public BridgeRelay Relay;
 	public Action<BridgeConnection> OnNewConnection;
 	public Action<BridgeConnection> OnClosedConnection;
 	public BridgeMessages Messages;
@@ -117,6 +123,8 @@ public abstract class BridgeServer
 	private readonly ConcurrentQueue<Action> _bridgeEvents = new();
 	private Coroutine _routine;
 	private string _context;
+	private string _password;
+	private int _nextConnectionId;
 	private bool _isConnected;
 
 	public void Start(BridgeServerInfo serverInfo)
@@ -129,66 +137,91 @@ public abstract class BridgeServer
 
 		SetMessages(serverInfo.messages);
 
+		_password = Vault.ApplyReplacement(serverInfo.password) ?? serverInfo.password;
+		if (serverInfo.port != 0 && !StartListener(serverInfo))
+		{
+			return;
+		}
+		if (serverInfo.relay != null)
+		{
+			Relay = new BridgeRelay(serverInfo.relayAddress, serverInfo.relay, AcceptSocket);
+			Relay.Start();
+			Logger.Log($"Started Carbon.Bridge through {serverInfo.relayAddress} ({_context})");
+		}
+		if (Listener == null && Relay == null)
+		{
+			return;
+		}
+		_isConnected = true;
+		OnServerConnected();
+	}
+	private bool StartListener(BridgeServerInfo serverInfo)
+	{
 		var listener = Listener = new Listener();
 		if (!string.IsNullOrEmpty(serverInfo.ip))
 		{
 			listener.Address = serverInfo.ip;
 		}
 
-		listener.Password = Vault.ApplyReplacement(serverInfo.password) ?? serverInfo.password;
+		listener.Password = _password;
 		listener.Port = serverInfo.port;
 		try
 		{
 			listener.Start(serverInfo.maxConnections, serverInfo.maxConnectionsPerIp);
 			listener.server._config = socket =>
 			{
-				lock (listener.clients)
+				if (!AcceptSocket(socket))
 				{
-					if (!OnSocketValidate(socket))
-					{
-						socket.Close();
-					}
-					else
-					{
-						var connectionId = Interlocked.Increment(ref listener.nextClientId);
-						var bridgeConnection = Pool.Get<BridgeConnection>().Init(connectionId, socket, Messages);
-						socket.OnOpen = () =>
-						{
-							_bridgeEvents.Enqueue(() => OnOpenSocket(socket, bridgeConnection));
-						};
-						socket.OnClose = () =>
-						{
-							_bridgeEvents.Enqueue(() => OnCloseSocket(socket, bridgeConnection));
-						};
-						socket.OnBinary += data =>
-						{
-							var stream = Pool.Get<BufferStream>().Initialize();
-							stream._buffer = BufferStream.RentBuffer(data.Length);
-							stream._length = stream._buffer.Length;
-							stream._isBufferOwned = true;
-							for (var i = 0; i < data.Length; i++)
-							{
-								stream._buffer[i] = data[i];
-							}
-
-							_bridgeEvents.Enqueue(() => OnBinarySocket(socket, bridgeConnection, stream));
-						};
-						socket.OnError = e =>
-						{
-							Logger.Error("Socket failure", e);
-						};
-					}
+					socket.Close();
 				}
 			};
 			Logger.Log($"Started Carbon.Bridge on port {serverInfo.port} ({_context})");
-			_isConnected = true;
-			OnServerConnected();
+			return true;
 		}
 		catch(Exception ex)
 		{
 			Logger.Error($"Failed to start Carbon.Bridge on port {serverInfo.port} ({_context})", ex);
 			Shutdown();
+			return false;
 		}
+	}
+	/// <summary>
+	/// Takes a socket in, from the port or the relay. Returns false when its password isn't right.
+	/// </summary>
+	private bool AcceptSocket(IWebSocketConnection socket)
+	{
+		if (!OnSocketValidate(socket))
+		{
+			return false;
+		}
+
+		var bridgeConnection = Pool.Get<BridgeConnection>().Init(Interlocked.Increment(ref _nextConnectionId), socket, Messages);
+		socket.OnOpen = () =>
+		{
+			_bridgeEvents.Enqueue(() => OnOpenSocket(socket, bridgeConnection));
+		};
+		socket.OnClose = () =>
+		{
+			_bridgeEvents.Enqueue(() => OnCloseSocket(socket, bridgeConnection));
+		};
+		socket.OnBinary += data =>
+		{
+			var stream = Pool.Get<BufferStream>().Initialize();
+			stream._buffer = BufferStream.RentBuffer(data.Length);
+			stream._length = stream._buffer.Length;
+			stream._isBufferOwned = true;
+			for (var i = 0; i < data.Length; i++)
+			{
+				stream._buffer[i] = data[i];
+			}
+
+			_bridgeEvents.Enqueue(() => OnBinarySocket(socket, bridgeConnection, stream));
+		};
+		socket.OnError = e =>
+		{
+			Logger.Error("Socket failure", e);
+		};
+		return true;
 	}
 	public void Shutdown()
 	{
@@ -214,6 +247,9 @@ public abstract class BridgeServer
 			Logger.Log($"Stopped Carbon.Bridge on port {Listener.Port} ({_context})");
 		}
 		Listener?.Shutdown();
+		Listener = null;
+		Relay?.Dispose();
+		Relay = null;
 		OnNewConnection = null;
 		OnClosedConnection = null;
 		Messages = null;
@@ -223,7 +259,7 @@ public abstract class BridgeServer
 
 	public bool IsConnected()
 	{
-		return Listener != null && _isConnected;
+		return _isConnected && (Listener != null || Relay != null);
 	}
 
 	public virtual void OnServerConnected()
@@ -244,7 +280,7 @@ public abstract class BridgeServer
 	}
 	public virtual bool OnSocketValidate(IWebSocketConnection socket)
 	{
-		return socket.ConnectionInfo.Path == $"/{Listener.Password}";
+		return socket.ConnectionInfo.Path == $"/{_password}";
 	}
 	public abstract void OnBridgeConnection(BridgeConnection connection);
 	public abstract void OnBridgeDisconnection(BridgeConnection connection);
@@ -272,7 +308,7 @@ public abstract class BridgeServer
 
 	private void OnOpenSocket(IWebSocketConnection socket, BridgeConnection bridgeConnection)
 	{
-		Listener.clients.Add(bridgeConnection.Id, new RconConnection(socket, bridgeConnection.Id));
+		Listener?.clients.Add(bridgeConnection.Id, new RconConnection(socket, bridgeConnection.Id));
 		Connections[bridgeConnection.Id] = bridgeConnection;
 		ConnectionsList.Add(bridgeConnection);
 		OnNewConnection?.Invoke(bridgeConnection);
@@ -280,7 +316,7 @@ public abstract class BridgeServer
 	}
 	private void OnCloseSocket(IWebSocketConnection socket, BridgeConnection bridgeConnection)
 	{
-		Listener.clients.Remove(bridgeConnection.Id);
+		Listener?.clients.Remove(bridgeConnection.Id);
 		if (Connections.ContainsKey(bridgeConnection.Id))
 		{
 			OnBridgeDisconnection(bridgeConnection);

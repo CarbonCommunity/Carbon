@@ -34,6 +34,30 @@ public partial class CorePlugin
 		WebControlPanel.RestartServer();
 	}
 
+	[ConsoleCommand("webpanel.setrelay", "Turns the relay on or off, so the WebControlPanel works without an open port. Prints the server's ID")]
+	[AuthLevel(2)]
+	private void SetWebControlPanelRelay(ConsoleSystem.Arg arg)
+	{
+		var relay = WebControlPanel.config.Relay;
+		if (arg.HasArgs(1))
+		{
+			relay.Enabled = arg.GetBool(0, relay.Enabled);
+			WebControlPanel.SaveConfig();
+			WebControlPanel.RestartServer();
+		}
+
+		var key = WebControlPanel.GetRelayKey();
+		if (key == null)
+		{
+			arg.ReplyWith(relay.Enabled ? "The relay is on, but can't be used" : "The relay is off");
+			return;
+		}
+		var state = !WebControlPanel.config.Enabled ? "The panel itself is off, turn it on with c.webpanel.setenabled true"
+			: WebControlPanel.server?.Relay?.IsConnected ?? false ? "Connected"
+			: "Connecting";
+		arg.ReplyWith($"ID for the Control Panel: {key.Id}\n{state}");
+	}
+
 	[CommandVar("webpanel.connected", "Is the WebControlPanel server connected")]
 	[AuthLevel(2)]
 	private bool IsWebControlPanelServerConnected => WebControlPanel.server?.IsConnected() ?? false;

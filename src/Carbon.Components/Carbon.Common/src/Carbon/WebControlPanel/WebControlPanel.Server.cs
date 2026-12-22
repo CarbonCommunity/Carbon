@@ -117,6 +117,16 @@ public static partial class WebControlPanel
 		public int MaxConnectionsPerIp = 5;
 	}
 
+	public class RelayConfig
+	{
+		/// <summary>Connects out to the relay, so the panel works without an open port. What goes through it is encrypted, the relay can't read it.</summary>
+		public bool Enabled;
+		/// <summary>Address of the relay.</summary>
+		public string Address = "wss://relay.carbonmod.gg";
+		/// <summary>Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.</summary>
+		public string Key = string.Empty;
+	}
+
 	public class PanelConfig
 	{
 		/// <summary>Resolution of the map image, 0.1 to 1. Lower is smaller and loads faster.</summary>
