@@ -61,17 +61,17 @@ public class Defines
 	public static string GetConfigFile()
 	{
 		_initializeCommandLine();
-		return Path.Combine(GetRootFolder(), "config.json");
+		return Path.Combine(GetCarbonConfigFolder(), "config.json");
 	}
 	public static string GetMonoProfilerConfigFile()
 	{
 		_initializeCommandLine();
-		return Path.Combine(GetRootFolder(), "config.profiler.json");
+		return Path.Combine(GetCarbonConfigFolder(), "config.profiler.json");
 	}
 	public static string GetCarbonAutoFile()
 	{
 		_initializeCommandLine();
-		return Path.Combine(GetRootFolder(), "config.auto.json");
+		return Path.Combine(GetCarbonConfigFolder(), "config.auto.json");
 	}
 	public static string GetVaultFile()
 	{
@@ -80,7 +80,7 @@ public class Defines
 	public static string GetWebPanelConfigFile()
 	{
 		_initializeCommandLine();
-		return Path.Combine(GetRootFolder(), "config.webpanel.json");
+		return Path.Combine(GetCarbonConfigFolder(), "config.webpanel.json");
 	}
 
 	public static string GetRootFolder()
@@ -94,7 +94,7 @@ public class Defines
 	public static string GetCarbonConfigFolder()
 	{
 		_initializeCommandLine();
-		var folder = string.IsNullOrEmpty(_customCarbonConfigFolder) ? GetRootFolder() : _customRootFolder;
+		var folder = string.IsNullOrEmpty(_customCarbonConfigFolder) ? GetRootFolder() : Path.GetFullPath(_customCarbonConfigFolder);
 		Directory.CreateDirectory(folder);
 
 		return folder;
