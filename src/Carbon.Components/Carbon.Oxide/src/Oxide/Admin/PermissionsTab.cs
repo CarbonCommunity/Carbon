@@ -54,11 +54,11 @@ public class PermissionsTab
 		tab.AddButton(column, "View Permissions", ap =>
 		{
 			var permission = Interface.Oxide.Permission;
+			ap.SetStorage(Singleton.FindTab("permissions"), "playerfilter", string.Empty);
 			Singleton.SetTab(ap.Player, "permissions");
 			if (Singleton.GetTab(ap.Player) is not { Id: "permissions" } perms) return;
 
 			ap.SetStorage(perms, "player", player.UserIDString);
-			GeneratePlayers(perms, permission, ap);
 			GenerateHookables(perms, ap, permission, permission.FindUser(player.UserIDString), null, HookableTypes.Plugin);
 		}, _ => Tab.OptionButton.Types.Important);
 	}
@@ -119,8 +119,6 @@ public class PermissionsTab
 			GeneratePlayers(tab, permission, ap);
 		}, type: (ap) => ap.GetStorage(tab, "option", 0) == 0 ? Tab.OptionButton.Types.Selected : Tab.OptionButton.Types.None);
 
-		GeneratePlayers(tab, permission, PlayerSession.Blank);
-
 		tab.AddButton(0, "Groups", ap =>
 		{
 			ap.SetStorage(tab, "toggleall", true);
@@ -145,9 +143,15 @@ public class PermissionsTab
 		return tab;
 	}
 
-	public static void GeneratePlayers(Tab tab, Permission perms, PlayerSession ap)
+	private const int SavedUsersPerBatch = 100;
+
+	public static void GeneratePlayers(Tab tab, Permission perms, PlayerSession ap) => GeneratePlayers(tab, perms, ap, SavedUsersPerBatch);
+
+	private static void GeneratePlayers(Tab tab, Permission perms, PlayerSession ap, int limit)
 	{
-		var filter = ap.GetStorage(tab, "playerfilter", string.Empty)?.Trim().ToLower();
+		var filter = ap.GetStorage(tab, "playerfilter", string.Empty)?.Trim();
+		var numeric = ulong.TryParse(filter, out var steamId);
+		var remaining = limit;
 
 		tab.ClearColumn(1);
 		tab.AddName(1, "Players", TextAnchor.MiddleLeft);
@@ -155,52 +159,125 @@ public class PermissionsTab
 			tab.AddInput(1, "Search", ap => ap.GetStorage(tab, "playerfilter", string.Empty), (ap, args) =>
 			{
 				ap.SetStorage(tab, "playerfilter", args.Select(x => x as string).ToString(" "));
+				ap.SetPage(1, 0);
 				GeneratePlayers(tab, perms, ap);
 			});
 			tab.AddButtonArray(1, new Tab.OptionButton("Add User", ap =>
 			{
 				Singleton.Modal.Open(ap.Player, "Create New User", new()
 				{
-					["steamid"] = ModalModule.Modal.Field.Make("Steam ID", ModalModule.Modal.Field.FieldTypes.String, true, customIsInvalid: field => !field.Get<string>().IsSteamId() ? "Not a valid Steam ID." : permission.UserExists(field.Get<string>()) ? "User with the same Steam ID already exists." : string.Empty),
+					["steamid"] = ModalModule.Modal.Field.Make("Steam ID", ModalModule.Modal.Field.FieldTypes.String, true, customIsInvalid: field => !field.Get<string>().IsSteamId() ? "Not a valid Steam ID." : SavedUser(perms, field.Get<string>()) != null ? "User with the same Steam ID already exists." : string.Empty),
 					["displayname"] = ModalModule.Modal.Field.Make("Display Name", ModalModule.Modal.Field.FieldTypes.String),
 					["language"] = ModalModule.Modal.Field.Make("Language", ModalModule.Modal.Field.FieldTypes.String)
 				}, (pl, mod) =>
 				{
-					var user = permission.GetUserData(mod.Get<string>("steamid"), addIfNotExisting: true);
-					user.LastSeenNickname = mod.Get<string>("displayname");
-					user.Language = mod.Get<string>("language");
-
-					GeneratePlayers(tab, perms, ap);
+					SaveUser(tab, perms, ap, mod.Get<string>("steamid"), mod);
 				});
 			}, ap => Tab.OptionButton.Types.None));
 
-			var players = BasePlayer.allPlayerList.Where(x =>
+			if (numeric && steamId.IsSteamId())
 			{
-				if (!x.userID.IsSteamId()) return false;
-
-				if (!string.IsNullOrEmpty(filter))
+				var player = BasePlayer.FindAwakeOrSleepingByID(steamId);
+				if (player != null)
 				{
-					return x.displayName.ToLower().Contains(filter) || x.UserIDString.Contains(filter);
+					AddPlayer(player.UserIDString, player.displayName);
 				}
-
-				return true;
-			});
-
-			foreach (var player in players)
-			{
-				tab.AddRow(1, new Tab.OptionButton($"{player.displayName} ({player.userID})", instance2 =>
+				else if (SavedUser(perms, filter) is { } user)
 				{
-					ap.SetStorage(tab, "player", player.UserIDString);
+					AddPlayer(filter, user.LastSeenNickname);
+				}
+				return;
+			}
 
-					ap.ClearStorage(tab, "plugin");
+			foreach (var player in BasePlayer.allPlayerList)
+			{
+				if (player.userID.IsSteamId() && (string.IsNullOrEmpty(filter) || Matches(player.UserIDString, player.displayName)))
+				{
+					AddPlayer(player.UserIDString, player.displayName);
+				}
+			}
 
-					tab.ClearColumn(3);
+			if (string.IsNullOrEmpty(filter))
+			{
+				return;
+			}
 
-					GenerateHookables(tab, ap, perms, permission.FindUser(player.UserIDString), null, HookableTypes.Plugin);
-				}, type: (_instance) => ap.GetStorage<string>(tab, "player", null) == player.UserIDString ? Tab.OptionButton.Types.Selected : Tab.OptionButton.Types.None));
+			if (perms is PermissionSql sql && !sql.UsersPreloaded)
+			{
+				foreach (var user in sql.db.SearchUserNames(filter))
+				{
+					if (Matches(user.id, user.name) && !AddSaved(user.id, user.name)) break;
+				}
+			}
+			else
+			{
+				foreach (var user in perms.userdata)
+				{
+					if (Matches(user.Key, user.Value.LastSeenNickname) && !AddSaved(user.Key, user.Value.LastSeenNickname))
+					{
+						break;
+					}
+				}
 			}
 		}
+
+		bool Matches(string id, string name) => numeric && id.Contains(filter) || name?.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+
+		bool AddSaved(string id, string name)
+		{
+			if (!ulong.TryParse(id, out var savedId) || !savedId.IsSteamId() || BasePlayer.FindAwakeOrSleepingByID(savedId) != null)
+			{
+				return true;
+			}
+			if (remaining-- == 0)
+			{
+				tab.AddButton(1, "Show More", session => GeneratePlayers(tab, perms, session, limit + SavedUsersPerBatch));
+				return false;
+			}
+			AddPlayer(id, name);
+			return true;
+		}
+
+		void AddPlayer(string id, string name)
+		{
+			tab.AddButton(1, $"{name} ({id})", session => SelectUser(tab, perms, session, id),
+				session => session.GetStorage<string>(tab, "player") == id ? Tab.OptionButton.Types.Selected : Tab.OptionButton.Types.None);
+		}
 	}
+
+	private static UserData SavedUser(Permission perms, string id)
+	{
+		if (!perms.userdata.TryGetValue(id, out var user) && perms is PermissionSql sql && sql.db.QueryUserById(id) is { } saved)
+		{
+			perms.userdata[id] = user = saved;
+		}
+		return user;
+	}
+
+	private static void SelectUser(Tab tab, Permission perms, PlayerSession ap, string id)
+	{
+		ap.SetStorage(tab, "player", id);
+		ap.ClearStorage(tab, "plugin");
+		ap.SetPage(2, 0);
+		tab.ClearColumn(3);
+		var user = SavedUser(perms, id) ?? perms.GetUserData(id, addIfNotExisting: true);
+		GenerateHookables(tab, ap, perms, new(id, user), null, HookableTypes.Plugin);
+	}
+
+	private static void SaveUser(Tab tab, Permission perms, PlayerSession ap, string id, ModalModule.Modal modal)
+	{
+		var user = perms.GetUserData(id, addIfNotExisting: true);
+		user.LastSeenNickname = modal.Get<string>("displayname") ?? user.LastSeenNickname;
+		user.Language = modal.Get<string>("language") ?? user.Language;
+		perms.CommitUser(id, user);
+
+		ap.SetStorage(tab, "playerfilter", id);
+		ap.SetPage(1, 0);
+		GeneratePlayers(tab, perms, ap);
+		SelectUser(tab, perms, ap, id);
+		Singleton.Draw(ap.Player);
+	}
+
 	public static void GenerateHookables(Tab tab, PlayerSession ap, Permission permission, KeyValuePair<string, UserData> player, string selectedGroup, HookableTypes hookableType)
 	{
 		var groupEdit = ap.GetStorage<bool>(tab, "groupedit");
@@ -213,49 +290,56 @@ public class PermissionsTab
 			tab.AddName(2, $"{player.Value.LastSeenNickname}", TextAnchor.LowerCenter);
 			tab.AddText(2, player.Key, 8, "1 1 1 0.6", align: TextAnchor.UpperCenter, isInput: true);
 
-			var existentPlayer = BasePlayer.FindAwakeOrSleeping(player.Key);
-			tab.AddButtonArray(2,
-				new Tab.OptionButton("Select Player", (ap2) =>
+			var switchView = new Tab.OptionButton(!groupEdit ? $"{(hookableType == HookableTypes.Plugin ? "▼ Modules" : "▼ Groups")}" : "▼ Plugins", (ap2) =>
+			{
+				if (groupEdit)
 				{
-					Singleton.SetTab(ap.Player, "players");
-					var tab = Singleton.GetTab(ap.Player);
-					ap.SetStorage(tab, "playerfilterpl", player);
-					PlayersTab.RefreshPlayers(tab, ap);
-					PlayersTab.ShowInfo(1, tab, ap, existentPlayer);
-				}, ap => Tab.OptionButton.Types.Warned),
-				new Tab.OptionButton(!groupEdit ? $"{(hookableType == HookableTypes.Plugin ? "▼ Modules" : "▼ Groups")}" : "▼ Plugins", (ap2) =>
+					ap.SetStorage(tab, "groupedit", !groupEdit);
+					GenerateHookables(tab, ap, permission, player, null, HookableTypes.Plugin);
+				}
+				else if (hookableType == HookableTypes.Plugin)
 				{
-					if (groupEdit)
-					{
-						ap.SetStorage(tab, "groupedit", !groupEdit);
-						GenerateHookables(tab, ap, permission, player, null, HookableTypes.Plugin);
-					}
-					else if (hookableType == HookableTypes.Plugin)
-					{
-						GenerateHookables(tab, ap, permission, player, null, HookableTypes.Module);
-					}
-					else
-					{
-						ap.SetStorage(tab, "groupedit", !groupEdit);
-						GenerateHookables(tab, ap, permission, player, null, hookableType);
-					}
-				}),
-				new Tab.OptionButton("Edit User", (ap2) =>
+					GenerateHookables(tab, ap, permission, player, null, HookableTypes.Module);
+				}
+				else
 				{
-					Singleton.Modal.Open(ap.Player, "Edit User", new()
+					ap.SetStorage(tab, "groupedit", !groupEdit);
+					GenerateHookables(tab, ap, permission, player, null, hookableType);
+				}
+			});
+			var edit = new Tab.OptionButton("Edit User", (ap2) =>
+			{
+				Singleton.Modal.Open(ap.Player, "Edit User", new()
+				{
+					["steamid"] = ModalModule.Modal.Field.Make("Steam ID", ModalModule.Modal.Field.FieldTypes.String, required: false, @default: player.Key, isReadOnly: true),
+					["displayname"] = ModalModule.Modal.Field.Make("Display Name", ModalModule.Modal.Field.FieldTypes.String, @default: player.Value.LastSeenNickname, required: true),
+					["language"] = ModalModule.Modal.Field.Make("Language", ModalModule.Modal.Field.FieldTypes.String, @default: player.Value.Language, required: true)
+				}, (pl, mod) =>
+				{
+					SaveUser(tab, permission, ap, player.Key, mod);
+				});
+			});
+			if (ulong.TryParse(player.Key, out var steamId) && BasePlayer.FindAwakeOrSleepingByID(steamId) != null)
+			{
+				tab.AddButtonArray(2, new Tab.OptionButton("Select Player", session =>
+				{
+					var target = BasePlayer.FindAwakeOrSleepingByID(steamId);
+					if (target == null || !Singleton.HasAccess(session.Player, "players.use"))
 					{
-						["steamid"] = ModalModule.Modal.Field.Make("Steam ID", ModalModule.Modal.Field.FieldTypes.String, required: false, @default: player.Key, isReadOnly: true),
-						["displayname"] = ModalModule.Modal.Field.Make("Display Name", ModalModule.Modal.Field.FieldTypes.String, @default: player.Value.LastSeenNickname, required: true),
-						["language"] = ModalModule.Modal.Field.Make("Language", ModalModule.Modal.Field.FieldTypes.String, @default: player.Value.Language, required: true)
-					}, (pl, mod) =>
+						return;
+					}
+					Singleton.SetTab(session.Player, "players");
+					if (Singleton.GetTab(session.Player) is { Id: "players" } players)
 					{
-						var user = permission.GetUserData(player.Key);
-						user.LastSeenNickname = mod.Get<string>("displayname");
-						user.Language = mod.Get<string>("language");
-
-						GeneratePlayers(tab, permission, ap);
-					});
-				}));
+						session.SetStorage(players, "playerfilterpl", target);
+						PlayersTab.ShowInfo(1, players, session, target);
+					}
+				}, _ => Tab.OptionButton.Types.Warned), switchView, edit);
+			}
+			else
+			{
+				tab.AddButtonArray(2, switchView, edit);
+			}
 		}
 		else
 		{
