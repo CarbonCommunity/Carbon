@@ -370,35 +370,7 @@ public partial class AdminModule
 									{
 										player.Kick(m.Get<string>("reason"));
 									});
-							}), new Tab.OptionButton("Ban", ap =>
-							{
-								Singleton.Modal.Open(ap.Player, $"Ban {player.displayName}",
-									new Dictionary<string, ModalModule.Modal.Field>
-									{
-										["reason"] =
-											ModalModule.Modal.Field.Make("Reason",
-												ModalModule.Modal.Field.FieldTypes.String,
-												@default: "Stop doing that."),
-										["until"] = ModalModule.Modal.ButtonField.MakeButton("Until", "Select Date",
-											m =>
-											{
-												Core.NextTick(() => Singleton.DatePicker.Draw(ap.Player,
-													date => ap.SetStorage(tab, "date", date)));
-											})
-									}, onConfirm: (p, m) =>
-									{
-										var date = ap.GetStorage(tab, "date", DateTime.UtcNow.AddYears(100));
-										var now = DateTime.UtcNow;
-										date = new DateTime(date.Year, date.Month, date.Day, now.Hour, now.Minute,
-											now.Second, DateTimeKind.Utc);
-
-										if (now <= date) date = DateTime.UtcNow.AddYears(100);
-
-										var then = now - date;
-
-										player.Ban(m.Get<string>("reason"), then);
-									});
-							}), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
+							}), BanButton(player), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
 							{
 								if (player.IsSleeping())
 								{
