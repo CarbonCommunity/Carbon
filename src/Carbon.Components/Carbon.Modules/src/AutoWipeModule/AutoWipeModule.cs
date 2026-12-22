@@ -441,14 +441,14 @@ public partial class AutoWipeModule : CarbonModule<AutoWipeConfig, AutoWipeData>
 			return;
 		}
 
-		var i = arg.GetInt(0);
-		if (i < 0 || i >= ConfigInstance.AvailableWipes.Count)
+		var i = arg.GetInt(0) - 1;
+		if (i < 0 || i >= ConfigInstance.Maps.Count)
 		{
 			arg.ReplyWith("Went above or below indexes available. Use numbers from 'autowipe.maps`'");
 			return;
 		}
 
-		ConfigInstance.AvailableWipes.RemoveAt(i);
+		ConfigInstance.Maps.RemoveAt(i);
 		Save();
 		arg.ReplyWith("Removed map URL");
 	}
