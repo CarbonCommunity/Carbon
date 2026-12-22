@@ -290,6 +290,20 @@ public abstract class CarbonModule<C, D> : BaseModule, IModule
 		{
 			ModuleConfiguration.Enabled = enable;
 			RefreshEnabledCache();
+
+			// The registry only does this for modules that are on at boot
+			if (enable && !HasInitialized)
+			{
+				try
+				{
+					InitEnd();
+				}
+				catch (Exception ex)
+				{
+					Logger.Error($"Failed InitEnd on '{Name} v{Version}'", ex);
+				}
+			}
+
 			OnEnableStatus();
 		}
 
