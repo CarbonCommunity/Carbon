@@ -60,6 +60,7 @@ public partial class OxideMod
 	public string LogDirectory { get; private set; }
 	public string TempDirectory { get; private set; }
 	public string ExtensionDirectory { get; private set; }
+	public string UserExtensionDirectory => ExtensionDirectory;
 
 	public bool IsShuttingDown { get; private set; }
 
