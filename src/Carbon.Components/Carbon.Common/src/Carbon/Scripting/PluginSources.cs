@@ -208,15 +208,19 @@ public class ScriptFileSource : PluginSource
 	public override bool WatcherEnabled => !Community.IsConfigReady || Community.Runtime.Config.Watchers.ScriptWatchers;
 	public override float Rate => Community.Runtime.Config.Processors.ScriptProcessingRate;
 
+	private readonly string _extensionsFolder = PathEx.NormalizePath(Defines.GetExtensionsFolder());
+
 	public ScriptFileSource()
 	{
 		Blacklist = ["backups", "debug", "cszip_dev"];
 		IncludeSubdirectories = Community.Runtime.Config.Watchers.ScriptWatcherOption == SearchOption.AllDirectories;
 	}
 
+	protected override bool IsRoot(string folder) => base.IsRoot(folder) || PathEx.Equals(folder, _extensionsFolder);
+
 	public override IEnumerable<string> Discover()
 	{
-		return OsEx.Folder.GetFilesWithExtension(Defines.GetExtensionsFolder(), "cs").Concat(base.Discover());
+		return OsEx.Folder.GetFilesWithExtension(_extensionsFolder, "cs").Concat(base.Discover());
 	}
 
 	protected override void Collect(Entry entry, ScriptLoader loader)

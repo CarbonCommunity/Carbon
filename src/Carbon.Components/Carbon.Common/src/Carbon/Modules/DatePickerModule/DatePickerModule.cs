@@ -3,7 +3,7 @@
 namespace Carbon.Modules;
 
 /// <summary>Date picker that plugins and the admin panel can open for a player.</summary>
-/// <remarks>Always on. All players share the date being picked, so two people using it at once change each other's date.</remarks>
+/// <remarks>Always on.</remarks>
 public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyModuleData>
 {
 	public AdminModule Admin { get; internal set; }
@@ -19,9 +19,6 @@ public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyMod
 	public const string PanelId = "carbonuidatepicker";
 	public const string PanelCursorLockId = "carbonuidatepickercurlock";
 
-	internal static int Year = DateTime.UtcNow.Year;
-	internal static int Month = DateTime.UtcNow.Month;
-	internal static int Day = DateTime.UtcNow.Day;
 	internal static float AnimationLength = 0.005f;
 	internal static float CurrentAnimation = 0f;
 
@@ -39,8 +36,6 @@ public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyMod
 
 	public void Open(BasePlayer player, Action<DateTime> onDatePicked)
 	{
-		var ap = Admin.GetPlayerSession(player);
-
 		if (!ModuleConfiguration.Enabled)
 		{
 			var empty = string.Empty;
@@ -53,17 +48,24 @@ public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyMod
 	}
 	public void Close(BasePlayer player)
 	{
+		if (player == null) return;
+
+		var ap = Admin.GetPlayerSession(player);
+		ap.ClearStorage(ap.SelectedTab, PanelId);
+		ap.ClearStorage(ap.SelectedTab, OnDatePicked);
 		Handler.Destroy(PanelId, player);
 		Handler.Destroy(PanelCursorLockId, player);
 	}
 
-	internal void Draw(BasePlayer player, Action<DateTime> onDatePicked)
+	internal void Draw(BasePlayer player, Action<DateTime> onDatePicked, DateTime? selection = null)
 	{
 		if (player == null) return;
 
 		var ap = Admin.GetPlayerSession(player);
 
+		var date = selection ?? DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Unspecified);
 		ap.SetStorage(ap.SelectedTab, OnDatePicked, onDatePicked);
+		ap.SetStorage(ap.SelectedTab, PanelId, date);
 
 		using var cui = new CUI(Handler);
 
@@ -100,7 +102,7 @@ public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyMod
 		var year = cui.CreatePanel(container, main,
 			color: "1 1 1 0.1",
 			xMin: 0.15f, xMax: 0.85f, yMin: 0.86f, yMax: 0.92f);
-		cui.CreateProtectedInputField(container, year, "1 1 1 0.7", $"{Year}", 10, 4, false, command: PanelId + $".action yearchange ");
+		cui.CreateProtectedInputField(container, year, "1 1 1 0.7", $"{date.Year}", 10, 4, false, command: PanelId + $".action yearchange ");
 		cui.CreateProtectedButton(container, year, "1 1 1 0.2", "1 1 1 0.7", "<", 8,
 			xMin: 0f, xMax: 0.1f, command: PanelId + $".action yearappend -1");
 		cui.CreateProtectedButton(container, year, "1 1 1 0.2", "1 1 1 0.7", ">", 8,
@@ -115,7 +117,7 @@ public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyMod
 		for (float i = 0; i < Months.Length; i++)
 		{
 			cui.CreateProtectedButton(container, months,
-				color: $"1 1 1 {(Month == i + 1 ? 0.2 : 0.1)}",
+				color: $"1 1 1 {(date.Month == i + 1 ? 0.2 : 0.1)}",
 				textColor: "1 1 1 0.7",
 				text: Months[(int)i], size: 8,
 				xMin: monthOffset, xMax: monthOffset + monthWidth,
@@ -132,14 +134,14 @@ public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyMod
 		var days = cui.CreatePanel(container, parent: main,
 			color: "0 0 0 0",
 			xMin: 0.15f, xMax: 0.85f, yMin: 0.15f, yMax: 0.7f);
-		var totalDaysInMonth = DateTime.DaysInMonth(Year, Month);
+		var totalDaysInMonth = DateTime.DaysInMonth(date.Year, date.Month);
 		var daysOffset = 0f;
 		var daysHeight = 1f / (31 / 6);
 		var dayWidth = 1f / 7f;
 		var daysHeightOffset = 1f;
 		for (float i = 0; i < totalDaysInMonth; i++)
 		{
-			cui.CreateProtectedButton(container, days, $"1 1 1 {(Day == i + 1 ? 0.2 : 0.05)}", "1 1 1 0.7", $"{i + 1}", 8,
+			cui.CreateProtectedButton(container, days, $"1 1 1 {(date.Day == i + 1 ? 0.2 : 0.05)}", "1 1 1 0.7", $"{i + 1}", 8,
 				xMin: daysOffset, xMax: daysOffset + dayWidth,
 				yMin: daysHeightOffset - daysHeight, yMax: daysHeightOffset, command: PanelId + $".action daychange {i + 1}");
 			daysOffset += dayWidth;
@@ -201,39 +203,44 @@ public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyMod
 	{
 		var player = args.Player();
 		var ap = Admin.GetPlayerSession(player);
+		if (ap.GetStorage<DateTime?>(ap.SelectedTab, PanelId) is not DateTime date) return;
+
 		var onDatePicked = ap.GetStorage<Action<DateTime>>(ap.SelectedTab, OnDatePicked);
+		var year = date.Year;
+		var month = date.Month;
+		var day = date.Day;
 
 		switch (args.GetString(0))
 		{
 			case "yearchange":
-				Year = args.GetInt(1, DateTime.UtcNow.Year).Clamp(1977, 2100);
+				year = args.GetInt(1, DateTime.UtcNow.Year);
 				break;
 
 			case "monthchange":
-				Month = args.GetInt(1, 1);
+				month = args.GetInt(1, 1).Clamp(1, 12);
 				break;
 
 			case "daychange":
-				Day = args.GetInt(1, 1);
+				day = args.GetInt(1, 1);
 				break;
 
 			case "yearappend":
-				Year += args.GetInt(1, 0);
+				year += args.GetInt(1, 0);
 				break;
 
 			case "reset":
-				Year = DateTime.UtcNow.Year;
-				Month = DateTime.UtcNow.Month;
-				Day = DateTime.UtcNow.Day;
-				break;
+				Draw(player, onDatePicked);
+				return;
 
 			case "confirm":
-				onDatePicked?.Invoke(new DateTime(Year, Month, Day));
 				Close(player);
+				onDatePicked?.Invoke(date);
 				return;
 		}
 
-		Draw(player, onDatePicked);
+		year = year.Clamp(1977, 2100);
+		day = day.Clamp(1, DateTime.DaysInMonth(year, month));
+		Draw(player, onDatePicked, new DateTime(year, month, day));
 	}
 
 	#endregion
