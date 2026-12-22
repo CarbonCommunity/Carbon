@@ -51,7 +51,7 @@ public partial class CorePlugin
 		using var table = new StringTable("id", "address", "account");
 		for(int i = 0; i < WebControlPanel.server.ConnectionsList.Count; i++)
 		{
-			var connection = WebControlPanel.server.Connections[i];
+			var connection = WebControlPanel.server.ConnectionsList[i];
 			table.AddRow($"{connection.Id}", $"{connection.Socket.ConnectionInfo.ClientIpAddress}:{connection.Socket.ConnectionInfo.ClientPort}", connection.Reference is not WebControlPanel.Account account ? "N/A" : account.Name);
 		}
 		arg.ReplyWith(table.ToStringMinimal());
