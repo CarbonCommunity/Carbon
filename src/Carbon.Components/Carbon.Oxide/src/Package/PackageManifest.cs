@@ -10,6 +10,7 @@
 [assembly: StartupTask(StartupAction.Delete, "{rust_managed}/Oxide.Unity.dll")]
 
 [assembly: StartupTask(StartupAction.MoveMatching, "{rust_managed}", Target = "{extensions}", Filter = "Oxide.Ext.")]
+[assembly: StartupTask(StartupAction.CopyMatching, "{rust}/oxide/extensions", Target = "{extensions}", Filter = "*.dll")]
 
 [assembly: StartupTask(StartupAction.CopyIfEmpty, "{rust}/oxide/config", Target = "{carbon}/configs")]
 [assembly: StartupTask(StartupAction.CopyIfEmpty, "{rust}/oxide/data", Target = "{carbon}/data")]

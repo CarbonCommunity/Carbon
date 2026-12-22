@@ -43,6 +43,7 @@ public sealed class Entrypoint
 
 	// Filled by package manifests (see PackageManifests)
 	private static readonly Dictionary<(string directory, string filter), string> WildcardMove = new();
+	private static readonly Dictionary<(string directory, string filter), string> WildcardCopy = new();
 	private static readonly Dictionary<string, string> CopyTargetEmpty = new();
 	private static readonly Dictionary<string, string> Move = new()
 	{
@@ -167,6 +168,9 @@ public sealed class Entrypoint
 				case StartupAction.CopyIfEmpty:
 					CopyTargetEmpty[task.Path] = task.Target;
 					break;
+				case StartupAction.CopyMatching:
+					WildcardCopy[(task.Path, task.Filter)] = task.Target;
+					break;
 			}
 		}
 
@@ -245,7 +249,13 @@ public sealed class Entrypoint
 			PerformWildcardMove();
 			PerformRename();
 			PerformCleanup();
-			PerformCopyTargetEmpty();
+
+			var fresh = !CopyTargetEmpty.Values.Any(x => Directory.Exists(x) && Directory.EnumerateFiles(x).Any());
+			if (fresh)
+			{
+				PerformCopyTargetEmpty();
+			}
+			PerformWildcardCopy(fresh);
 		}
 		catch (Exception ex)
 		{
@@ -317,7 +327,8 @@ public sealed class Entrypoint
 
 				var destination = Path.Combine(fileWildcard.Value, Path.GetFileName(file));
 
-				if (File.Exists(destination))
+				// Oxide prefers its extensions folder, so this copy would bring back an outdated duplicate
+				if (File.Exists(destination) || WildcardCopy.Keys.Any(x => File.Exists(Path.Combine(x.directory, Path.GetFileName(file)))))
 				{
 					continue;
 				}
@@ -329,11 +340,6 @@ public sealed class Entrypoint
 	}
 	public static void PerformCopyTargetEmpty()
 	{
-		if (CopyTargetEmpty.Any(x => Directory.Exists(x.Value) && new DirectoryInfo(x.Value).GetFiles().Any()))
-		{
-			return;
-		}
-
 		if (!CopyTargetEmpty.Keys.Any(Directory.Exists))
 		{
 			return;
@@ -368,6 +374,43 @@ public sealed class Entrypoint
 			catch (Exception e)
 			{
 				Logger.Debug($" Unable to copy '{folder.Key}' -> '{folder.Value}' ({e?.Message})");
+			}
+		}
+	}
+	public static void PerformWildcardCopy(bool fresh)
+	{
+		foreach (var fileWildcard in WildcardCopy)
+		{
+			if (!MayChange(fileWildcard.Value) || !Directory.Exists(fileWildcard.Key.directory))
+			{
+				continue;
+			}
+
+			foreach (var file in Directory.GetFiles(fileWildcard.Key.directory, fileWildcard.Key.filter))
+			{
+				var destination = Path.Combine(fileWildcard.Value, Path.GetFileName(file));
+
+				// Carbon shuts the server down when Oxide's own DLLs load beside it
+				if (File.Exists(destination) || Delete.Any(x => Path.GetFileName(x) == Path.GetFileName(file)))
+				{
+					continue;
+				}
+
+				if (!fresh)
+				{
+					Logger.Log($" Carbon does not load '{file}'. Copy it to '{fileWildcard.Value}' to use it.");
+					continue;
+				}
+
+				try
+				{
+					File.Copy(file, destination);
+					Logger.Log($" Copied {Path.GetFileName(file)} -> carbon/{Path.GetFileName(fileWildcard.Value)}");
+				}
+				catch (Exception ex)
+				{
+					Logger.Error($" Unable to copy '{file}' -> '{destination}'", ex);
+				}
 			}
 		}
 	}
