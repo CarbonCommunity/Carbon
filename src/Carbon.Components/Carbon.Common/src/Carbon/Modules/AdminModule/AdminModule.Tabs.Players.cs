@@ -35,7 +35,7 @@ public partial class AdminModule
 			}, onConfirm: (_, modal) =>
 			{
 				var duration = modal.Get<DateTime?>("until") - DateTime.UtcNow.Date;
-				player.Ban(modal.Get<string>("reason"), duration.GetValueOrDefault());
+				BanPlayer(ap.Player, player, modal.Get<string>("reason"), $"{duration.GetValueOrDefault().Days}d");
 			});
 		});
 	}
@@ -154,7 +154,7 @@ public partial class AdminModule
 						["reason"] = ModalModule.Modal.Field.Make("Reason", ModalModule.Modal.Field.FieldTypes.String, @default: "Stop doing that.")
 					}, onConfirm: (_, m) =>
 					{
-						player.Kick(m.Get<string>("reason"));
+						KickPlayer(aap.Player, player, m.Get<string>("reason"));
 					});
 				}), BanButton(player), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
 				{

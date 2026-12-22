@@ -2294,6 +2294,8 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		{
 			expiryUnixTime = new DateTimeOffset(DateTime.UtcNow.Add(expiry)).ToUnixTimeSeconds();
 		}
+
+		Logger.Log($"{player} banned {target} {(expiryUnixTime == -1L ? "permanently" : $"until {DateTimeOffset.FromUnixTimeSeconds(expiryUnixTime):yyyy-MM-dd HH:mm} UTC")}: {reason}");
 		ServerUsers.Set(target.userID, ServerUsers.UserGroup.Banned, target.displayName, reason, expiryUnixTime);
 		ServerUsers.Save();
 
@@ -2314,6 +2316,11 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 
 	public static void KickPlayer(BasePlayer player, BasePlayer target, string reason = "No reason given")
 	{
+		// Someone who died and rejoined while the dialog was open has a new entity
+		target = BasePlayer.FindByID(target.userID);
+		if (target == null || !target.IsConnected) return;
+
+		Logger.Log($"{player} kicked {target}: {reason}");
 		target.Kick(reason, false);
 
 		// OnCarbonKickPlayer
