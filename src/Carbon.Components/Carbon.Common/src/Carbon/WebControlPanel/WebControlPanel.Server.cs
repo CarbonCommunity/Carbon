@@ -119,7 +119,7 @@ public static partial class WebControlPanel
 
 	public class RelayConfig
 	{
-		internal const string DefaultAddress = "wss://carbon-relay.carbon-relay.workers.dev";
+		internal const string DefaultAddress = "wss://panel.carbon-relay.workers.dev";
 
 		/// <summary>Connects out to the relay, so the panel works without an open port. What goes through it is encrypted, the relay can't read it.</summary>
 		public bool Enabled;
