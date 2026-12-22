@@ -129,7 +129,7 @@ public static class PermissionsWebPanel
 	}
 
 	[WebCall]
-	[WebCall.Condition.Permission(PermissionTypes.PermissionsEdit)]
+	[WebCall.Condition.Permission(PermissionTypes.PermissionsView)]
 	private static void RPC_GetUserMetadata(BridgeRead read)
 	{
 		var steamId = read.String();
@@ -147,7 +147,7 @@ public static class PermissionsWebPanel
 	}
 
 	[WebCall]
-	[WebCall.Condition.Permission(PermissionTypes.PlayersView)]
+	[WebCall.Condition.Permission(PermissionTypes.PermissionsView)]
 	private static void RPC_SearchUsers(BridgeRead read)
 	{
 		var search = read.String();

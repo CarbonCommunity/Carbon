@@ -48,6 +48,14 @@ public static partial class ModLoader
 
 		return result;
 	}
+	/// <summary>Announces that the plugin in this file didn't compile or start. Its errors, if any, are in the payload.</summary>
+	internal static void OnPluginLoadFailed(string file)
+	{
+		var eventArg = Pool.Get<CarbonEventArgs>();
+		eventArg.Init(FailedCompilations.TryGetValue(file, out var result) ? result : CompilationResult.Create(file));
+		Community.Runtime.Events.Trigger(CarbonEvent.PluginLoadFailed, eventArg);
+		Pool.Free(ref eventArg);
+	}
 	public static void RegisterPackage(Package package)
 	{
 		if (!Packages.Contains(package))

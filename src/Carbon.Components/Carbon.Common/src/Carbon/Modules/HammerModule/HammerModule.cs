@@ -3,6 +3,8 @@ using Newtonsoft.Json;
 
 namespace Carbon.Modules;
 
+/// <summary>Lets admins inspect, move, repair and destroy what they look at with a hammer.</summary>
+/// <remarks>You need creative mode and a Hammer or Garry's Mod Tool Gun in hand. The panel shows to anyone in creative mode, whatever their auth level.</remarks>
 public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, HammerModule.HammerData>
 {
 	public const string cuiName = "hammereditor.cui";
@@ -1311,13 +1313,21 @@ public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, Hamm
 	public class HammerEditor
 	{
 		[JsonIgnore] public ulong playerId;
+		/// <summary>Horizontal position of the player's panel, 0 to 1.</summary>
 		public float x = ins.DefaultX;
+		/// <summary>Vertical position of the player's panel, 0 to 1.</summary>
 		public float y = ins.DefaultY;
+		/// <summary>Meters within which looking at something shows its panel.</summary>
 		public float uiDistance = ins.UIDefaultDistance;
+		/// <summary>Meters in front of the player a moved object floats when it touches nothing.</summary>
 		public float moveDistance = ins.DefaultMoveDistance;
+		/// <summary>Hammer works without creative mode. Turned off when the player joins with an auth level below the minimum.</summary>
 		public bool bypassCreativeMode;
+		/// <summary>Moved objects stop at the surface of the water.</summary>
 		public bool waterLayer = true;
+		/// <summary>Skips the confirmation before destroying something that can't be moved. Turned off when the player joins with an auth level below the minimum.</summary>
 		public bool bypassImmovableEntityDestroyConfirmations = false;
+		/// <summary>Hammer works without holding a hammer. Turned off when the player joins with an auth level below the minimum.</summary>
 		public bool bypassHammer = false;
 		[JsonIgnore] public bool showExtra;
 		[JsonIgnore] public bool destructionMode;
@@ -1356,22 +1366,35 @@ public partial class HammerModule : CarbonModule<HammerModule.HammerConfig, Hamm
 
 	public class HammerConfig
 	{
+		/// <summary>Lowest auth level that can move and repair things and use the hammer command, 0 to 4.</summary>
 		public int MinimumAuthLevel = 1;
+		/// <summary>Seconds between checks of what you are looking at. Lower reacts faster but costs more.</summary>
 		public float UIRefreshRate = .1f;
+		/// <summary>Meters within which looking at something shows its panel. Players keep the value from when they first used Hammer.</summary>
 		public float UIDefaultDistance = 10f;
+		/// <summary>Multiplies that distance while you fly.</summary>
 		public float UIDistanceFlyMultiplier = 2.5f;
+		/// <summary>Horizontal start position of the panel, 0 to 1.</summary>
 		public float UIDefaultX = .75f;
+		/// <summary>Vertical start position of the panel, 0 to 1.</summary>
 		public float UIDefaultY = .25f;
+		/// <summary>Meters in front of you a moved object floats when it touches nothing. Players keep the value from when they first used Hammer.</summary>
 		public float DefaultMoveDistance = 5f;
+		/// <summary>How fast a moved object follows your aim. Higher is faster, lower is smoother.</summary>
 		public float MoveLerp = 10f;
+		/// <summary>Allows moving more than the kinds of objects Hammer considers safe. Building blocks and wired or piped objects still can't be moved.</summary>
 		public bool MoveEverything = false;
+		/// <summary>Seconds to wait between batches when repairing or destroying a whole building.</summary>
 		public float BuildingBatchRefreshRate = .25f;
+		/// <summary>How many objects get repaired per batch.</summary>
 		public int BuildingRepairBatchCount = 50;
+		/// <summary>How many objects get destroyed per batch.</summary>
 		public int BuildingDestroyBatchCount = 15;
 	}
 
 	public class HammerData
 	{
+		/// <summary>Hammer settings of each player, by Steam ID.</summary>
 		public Dictionary<ulong, HammerEditor> Hammers = new();
 
 		public HammerEditor GetOrCreateEditor(ulong playerId)

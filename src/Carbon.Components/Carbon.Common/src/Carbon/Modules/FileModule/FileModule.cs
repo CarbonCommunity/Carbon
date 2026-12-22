@@ -7,6 +7,8 @@ using static ConsoleSystem;
 
 namespace Carbon.Modules;
 
+/// <summary>File browser that plugins and the admin panel can open for a player.</summary>
+/// <remarks>Always on. Whoever gets it can also delete the files it shows, so plugins should open it for trusted players only.</remarks>
 public partial class FileModule : CarbonModule<EmptyModuleConfig, EmptyModuleData>
 {
 	public static FileModule Instance { get; internal set; }

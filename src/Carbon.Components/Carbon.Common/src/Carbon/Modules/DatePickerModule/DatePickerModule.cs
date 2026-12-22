@@ -2,6 +2,8 @@
 
 namespace Carbon.Modules;
 
+/// <summary>Date picker that plugins and the admin panel can open for a player.</summary>
+/// <remarks>Always on. All players share the date being picked, so two people using it at once change each other's date.</remarks>
 public partial class DatePickerModule : CarbonModule<EmptyModuleConfig, EmptyModuleData>
 {
 	public AdminModule Admin { get; internal set; }

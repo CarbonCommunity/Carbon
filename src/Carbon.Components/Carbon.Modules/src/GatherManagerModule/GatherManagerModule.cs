@@ -15,6 +15,8 @@ using static BaseEntity;
 namespace Carbon.Modules;
 #pragma warning disable IDE0051
 
+/// <summary>Multiplies what players, quarries and excavators gather, for each item if you like.</summary>
+/// <remarks>The server is listed as modded while this is on. It has no effect in Carbon Vanilla, which doesn't have the hooks it needs.</remarks>
 public partial class GatherManagerModule : CarbonModule<GatherManagerConfig, EmptyModuleData>
 {
 	public static GatherManagerModule Singleton { get; internal set; }
@@ -167,14 +169,17 @@ public partial class GatherManagerModule : CarbonModule<GatherManagerConfig, Emp
 
 public class GatherManagerConfig
 {
+	/// <summary>Multiplies what quarries produce. By item short name, * is every item not listed. 2 is twice as much, rounded up.</summary>
 	public Dictionary<string, float> Quarry = new()
 	{
 		["*"] = 1f
 	};
+	/// <summary>Multiplies what the excavator produces. By item short name, * is every item not listed. 2 is twice as much, rounded up.</summary>
 	public Dictionary<string, float> Excavator = new()
 	{
 		["*"] = 1f
 	};
+	/// <summary>Multiplies what players pick up from the ground, like hemp, stones and mushrooms. Seeds are listed so that * leaves them alone. By item short name, * is every item not listed. 2 is twice as much, rounded up.</summary>
 	public Dictionary<string, float> Pickup = new()
 	{
 		["*"] = 1f,
@@ -189,6 +194,7 @@ public class GatherManagerConfig
 		["seed.white.berry"] = 1f,
 		["seed.yellow.berry"] = 1f
 	};
+	/// <summary>Multiplies trees, ore, animals, planted crops and fish. By item short name, * is every item not listed. 2 is twice as much, rounded up.</summary>
 	public Dictionary<string, float> Gather = new()
 	{
 		["*"] = 1f,
