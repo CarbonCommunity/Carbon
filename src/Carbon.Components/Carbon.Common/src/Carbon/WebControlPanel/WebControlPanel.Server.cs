@@ -125,7 +125,7 @@ public static partial class WebControlPanel
 		public bool Enabled;
 		/// <summary>Address of a relay you run yourself. Empty uses Carbon's.</summary>
 		public string Address = string.Empty;
-		/// <summary>Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.</summary>
+		/// <summary>Secret key the server's ID is made from, also without the relay. Carbon fills it in. Empty it to get a new ID, then everyone has to sign in with Steam again.</summary>
 		public string Key = string.Empty;
 
 		internal string GetAddress()
@@ -153,22 +153,23 @@ public static partial class WebControlPanel
 			return true;
 		}
 
+		/// <summary>Everyone may connect. Until they are signed in they can't do anything else, see WebControlPanel.Login.cs</summary>
+		public override bool UsesPassword => false;
+
 		public override bool OnSocketValidate(IWebSocketConnection socket)
 		{
-			return TryFindAccount(socket.ConnectionInfo.Path.TrimStart('/'), out _);
+			return true;
 		}
 
 		public override void OnBridgeConnection(BridgeConnection connection)
 		{
-			if (TryFindAccount(connection.Socket.ConnectionInfo.Path.TrimStart('/'), out var account))
-			{
-				Analytics.webcontrolpanel_clientconnect();
-				connection.Reference = account;
-			}
+			// Panels from before Steam have their password in the path.
+			connection.Reference = new PendingLogin { HasPassword = connection.Socket.ConnectionInfo.Path?.Trim('/').Length > 0 };
 		}
 
 		public override void OnBridgeDisconnection(BridgeConnection connection)
 		{
+			connectionDevices.Remove(connection.Id);
 		}
 	}
 

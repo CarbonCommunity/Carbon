@@ -144,7 +144,7 @@ public abstract class BridgeServer
 		}
 		if (serverInfo.relay != null)
 		{
-			Relay = new BridgeRelay(serverInfo.relayAddress, serverInfo.relay, AcceptSocket);
+			Relay = new BridgeRelay(serverInfo.relayAddress, serverInfo.relay, AcceptSocket, UsesPassword);
 			Relay.Start();
 			Logger.Log($"Started Carbon.Bridge through {serverInfo.relayAddress} ({_context})");
 		}
@@ -278,6 +278,8 @@ public abstract class BridgeServer
 	{
 		return password is not (null or "unset" or "password");
 	}
+	/// <summary>If panels send a password through the relay. Without one, whoever connects has to prove who they are afterwards.</summary>
+	public virtual bool UsesPassword => true;
 	public virtual bool OnSocketValidate(IWebSocketConnection socket)
 	{
 		return socket.ConnectionInfo.Path == $"/{_password}";
