@@ -134,6 +134,30 @@ public partial class AdminModule
 		{
 			OsEx.Folder.Create(Path.Combine(Defines.GetScriptsFolder(), "backups"));
 
+			CodeflingInstance = new Codefling();
+			if (CodeflingInstance is IVendorStored cfStored && !cfStored.Load())
+			{
+				CodeflingInstance.FetchList((vendor) =>
+				{
+					CodeflingInstance.Refresh();
+					LocalInstance?.Refresh();
+				});
+			}
+
+			InstallExternalVendor();
+
+			LocalInstance = new Installed();
+			LocalInstance.Refresh();
+
+			ServerOwner.Load();
+
+			TabInstance = Make();
+			TabInstance.CreateInstance = _ => Make();
+			return TabInstance;
+		}
+
+		private static Tab Make()
+		{
 			Tab tab = null;
 			tab = new Tab("plugins", "Plugins", Community.Runtime.Core, access: "plugins.use", onChange:
 				(session, tab1) =>
@@ -701,23 +725,9 @@ public partial class AdminModule
 					};
 				});
 
-			CodeflingInstance = new Codefling();
-			if (CodeflingInstance is IVendorStored cfStored && !cfStored.Load())
-			{
-				CodeflingInstance.FetchList((vendor) =>
-				{
-					CodeflingInstance.Refresh();
-					LocalInstance?.Refresh();
-				});
-			}
-
-			InstallExternalVendor();
-
-			LocalInstance = new Installed();
-			LocalInstance.Refresh();
-
-			ServerOwner.Load();
-			return TabInstance = tab;
+			// Config editors return here without calling OnChange, so a new copy would stay blank.
+			tab.OnChange(null, tab);
+			return tab;
 		}
 
 		public static void InstallExternalVendor()
@@ -2421,6 +2431,11 @@ public partial class AdminModule
 		var tabPlugin = ap.GetStorage<PluginsTab.Plugin>(tab, "plugin")
 			?? vendor.FetchedPlugins.FirstOrDefault(x => Path.GetFileNameWithoutExtension(x.File).Equals(pluginName))
 			?? vendor.FetchedPlugins.FirstOrDefault(x => x.PreferredVendorPlugin != null && Path.GetFileNameWithoutExtension(x.PreferredVendorPlugin.File).Equals(pluginName));
+		// The installed entry is shared, so another admin can switch its vendor while this card is open.
+		if (args.GetString(0) is "0" or "1" or "2" && ap.GetStorage<PluginsTab.Plugin>(tab, "selectedplugin") is { } selected && Path.GetFileNameWithoutExtension(selected.File).Equals(pluginName))
+		{
+			tabPlugin = selected;
+		}
 		var mainTabPlugin = tabPlugin;
 		if (tabPlugin.PreferredVendorPlugin != null)
 		{

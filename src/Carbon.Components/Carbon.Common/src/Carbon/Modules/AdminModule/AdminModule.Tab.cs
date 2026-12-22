@@ -15,6 +15,8 @@ public partial class AdminModule
 		public Action<PlayerSession, Tab> OnChange;
 		public TabDialog Dialog;
 		public bool IsFullscreen;
+		internal Func<PlayerSession, Tab> CreateInstance;
+		internal Tab Definition;
 
 		public Tab(string id, string name, Plugin plugin, Action<PlayerSession, Tab> onChange = null, string access = null)
 		{
@@ -23,6 +25,19 @@ public partial class AdminModule
 			Plugin = plugin;
 			OnChange = onChange;
 			Access = access;
+		}
+
+		/// <summary>The admin's own copy of this tab, or the tab itself when it is shared.</summary>
+		public Tab ForSession(PlayerSession session)
+		{
+			if (CreateInstance == null) return this;
+
+			if (!session.Tabs.TryGetValue(Id, out var tab) || tab.Definition != this)
+			{
+				session.Tabs[Id] = tab = CreateInstance(session);
+				tab.Definition = this;
+			}
+			return tab;
 		}
 
 		public void ClearColumn(int column, bool erase = false)

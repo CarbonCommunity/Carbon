@@ -17,6 +17,8 @@ namespace Carbon.Modules;
 
 #pragma warning disable IDE0051
 
+/// <summary>In-game admin panel for players, plugins, modules, permissions and server settings.</summary>
+/// <remarks>Open it with /cp in chat or cp in the F1 console. Only players inside the auth level range of the config can open it; inside the range they get every part of it. Not available in Carbon Minimal.</remarks>
 public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 {
 	public static readonly string Title = "<b>Admin Centre</b>";
@@ -180,6 +182,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 					ap.SelectedTab = null;
 				}
 
+				ap.SelectedTab = ap.SelectedTab?.ForSession(ap);
 				var tab = GetTab(player);
 
 				try
@@ -190,7 +193,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 				{
 					Logger.Error($"Failed OnChange callback for tab '{tab?.Name}[{tab?.Id}], falling back to default tab", ex);
 
-					ap.SelectedTab = Tabs.FirstOrDefault(x => HasAccess(player, x.Access));
+					ap.SelectedTab = Tabs.FirstOrDefault(x => HasAccess(player, x.Access))?.ForSession(ap);
 					ap.Clear();
 				}
 
@@ -352,12 +355,12 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 	{
 		UnregisterAllTabs();
 
-		RegisterTab(CarbonTab.Get());
-		RegisterTab(PlayersTab.Get());
-		RegisterTab(EntitiesTab.Get());
+		CarbonTab.Instance = RegisterTab(CarbonTab.Get);
+		RegisterTab(PlayersTab.Get);
+		RegisterTab(EntitiesTab.Get);
 		ExtraTabs?.Invoke(this);
-		RegisterTab(ModulesTab.Get());
-		RegisterTab(EnvironmentTab.Get());
+		RegisterTab(ModulesTab.Get);
+		RegisterTab(EnvironmentTab.Get);
 		RegisterTab(PluginsTab.Get());
 	}
 
@@ -1333,7 +1336,8 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 								continue;
 							}
 							var plugin = _tab.Plugin.IsCorePlugin ? string.Empty : $"<size=8>\nby {_tab.Plugin?.Name}</size>";
-							TabButton(cui, container, tabButtons, $"{(availableTabs.IndexOf(ap.SelectedTab) == i ? $"<b>{_tab.Name}</b>" : _tab.Name)}{plugin}", PanelId + $".changetab {_tab.Id}", tabWidth, tabIndex, availableTabs.IndexOf(ap.SelectedTab) == i, !HasAccess(player, _tab.Access));
+							var selected = _tab == (ap.SelectedTab?.Definition ?? ap.SelectedTab);
+							TabButton(cui, container, tabButtons, $"{(selected ? $"<b>{_tab.Name}</b>" : _tab.Name)}{plugin}", PanelId + $".changetab {_tab.Id}", tabWidth, tabIndex, selected, !HasAccess(player, _tab.Access));
 							tabIndex += tabWidth;
 						}
 					}
@@ -1701,6 +1705,14 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		}
 	}
 
+	/// <summary>Registers a tab that is created separately for each admin.</summary>
+	public Tab RegisterTab(Func<Tab> create, int? insert = null)
+	{
+		var tab = create();
+		tab.CreateInstance = _ => create();
+		RegisterTab(tab, insert);
+		return tab;
+	}
 	public void RegisterTab(Tab tab, int? insert = null)
 	{
 		var existentTab = Tabs.FirstOrDefault(x => x.Id == tab.Id);
@@ -1741,7 +1753,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		var ap = GetPlayerSession(player);
 		var previous = ap.SelectedTab;
 
-		var tab = Tabs.FirstOrDefault(x => !DataInstance.IsTabHidden(x.Id) && HasAccess(player, x.Access) && x.Id == id);
+		var tab = Tabs.FirstOrDefault(x => !DataInstance.IsTabHidden(x.Id) && HasAccess(player, x.Access) && x.Id == id)?.ForSession(ap);
 		if (tab != null)
 		{
 			ap.Tooltip = null;
@@ -1766,6 +1778,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		{
 			tab = null;
 		}
+		tab = tab?.ForSession(ap);
 		if (tab != null)
 		{
 			ap.Tooltip = null;
@@ -2394,39 +2407,65 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 
 public class AdminConfig
 {
+	/// <summary>Chat and console commands that open the panel.</summary>
 	[JsonProperty("OpenCommands")]
 	public string[] OpenCommands = ["cp", "cpanel"];
+	/// <summary>Lowest auth level that can open the panel, 0 to 3. Everyone in the range gets every panel permission.</summary>
 	public int MinimumAuthLevel = 2;
+	/// <summary>Highest auth level that can open the panel, 0 to 3. Anyone above it is refused.</summary>
 	public int MaximumAuthLevel = 2;
+	/// <summary>Meant to show an info overlay while you spectate. It has no effect in 3.0.</summary>
 	public bool SpectatingInfoOverlay = true;
+	/// <summary>Meant to teleport you back when you stop spectating. It has no effect in 3.0.</summary>
 	public bool SpectatingEndTeleportBack = false;
+	/// <summary>Your own buttons on the Carbon tab, each running a console command.</summary>
 	public List<ActionButton> QuickActions = new();
+	/// <summary>Hides the server console on the Carbon tab.</summary>
 	public bool HideConsole = false;
+	/// <summary>Plays a sound at a player who gets a private message from an admin.</summary>
 	public bool PlayPMSound = true;
+	/// <summary>Effect prefab used as the private message sound.</summary>
 	public string PMSound = "assets/prefabs/locks/keypad/effects/lock.code.unlock.prefab";
 
 	public class ActionButton
 	{
+		/// <summary>Text on the button.</summary>
 		public string Name;
+		/// <summary>Console command to run. Separate several with |.</summary>
 		public string Command;
+		/// <summary>Runs the command from the console of the player who clicks. Off runs it as the server.</summary>
 		public bool User;
+		/// <summary>Adds the Steam ID of the player who clicks to the end of the command.</summary>
 		public bool IncludeUserId;
+		/// <summary>Asks for confirmation before running the command.</summary>
 		public bool ConfirmDialog;
 	}
 }
 public class AdminData
 {
+	/// <summary>The welcome page has been shown.</summary>
 	public bool GreetDisplayed = false;
+	/// <summary>Hides the plugin images on the Plugins tab.</summary>
 	public bool HidePluginIcons = false;
+	/// <summary>Turns off the uMod plugin store on the Plugins tab.</summary>
 	public bool DisableExternalVendor = true;
+	/// <summary>Opens the panel at its larger size.</summary>
 	public bool Maximize = false;
+	/// <summary>Blurs the game behind the panel.</summary>
 	public bool BackgroundBlur = true;
+	/// <summary>How dark the game behind the panel gets, 0 to 1.</summary>
 	public float BackgroundOpacity = 0.75f;
+	/// <summary>How visible the background image is, 0 to 1.</summary>
 	public float BackgroundImageOpacity = 0.75f;
+	/// <summary>URL of the background image.</summary>
 	public string BackgroundImage = "https://cdn.carbonmod.gg/content/carbon-background.png";
+	/// <summary>Bottom (x) and top (y) edge of the background image in the panel, 0 to 1.</summary>
 	public Vector2 BackgroundImageYAnchor = new(0.15f, 1);
+	/// <summary>How dark the columns are, 0 to 1.</summary>
 	public float BackgroundColumnOpacity = 0.5f;
+	/// <summary>Colors of the panel, as red, green, blue and sometimes opacity from 0 to 1.</summary>
 	public DataColors Colors = new();
+	/// <summary>Which tabs are hidden, by tab ID.</summary>
 	public Dictionary<string, bool> TabsHiddenStatus = new();
 
 	public bool IsTabHidden(string id)
@@ -2441,16 +2480,27 @@ public class AdminData
 
 	public class DataColors
 	{
+		/// <summary>The tab you are on. Red, green and blue only.</summary>
 		public string SelectedTabColor = "0.4 0.7 0.2";
+		/// <summary>Marks text you can edit. Red, green and blue only.</summary>
 		public string EditableInputHighlight = "0.259 0.529 0.961";
+		/// <summary>Names of sections.</summary>
 		public string NameTextColor = "1 1 1 0.7";
+		/// <summary>Buttons that are switched on.</summary>
 		public string ButtonSelectedColor = "0.4 0.7 0.2 0.75";
+		/// <summary>Buttons that ask for care.</summary>
 		public string ButtonWarnedColor = "0.8 0.7 0.2 0.75";
+		/// <summary>Buttons that do something drastic.</summary>
 		public string ButtonImportantColor = "0.97 0.2 0.1 0.75";
+		/// <summary>Background of option values and normal buttons.</summary>
 		public string OptionColor = "0.2 0.2 0.2 0.75";
+		/// <summary>Background of a normal dropdown.</summary>
 		public string OptionColor2 = "0.2 0.2 0.2 0.1";
+		/// <summary>Names of options.</summary>
 		public string OptionNameColor = $"1 1 1 0.7";
+		/// <summary>How visible the line under section names is, 0 to 1.</summary>
 		public float TitleUnderlineOpacity = 0.9f;
+		/// <summary>Share of an option row taken by its name, 0 to 1. The value gets the rest.</summary>
 		public float OptionWidth = 0.475f;
 
 	}

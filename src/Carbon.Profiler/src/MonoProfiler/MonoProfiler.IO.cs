@@ -105,7 +105,7 @@ public partial class MonoProfiler
 				writer.Write(call.total_exceptions);
 				writer.Write(call.own_exceptions);
 				writer.Write(call.method_name);
-				mappedAssemblies.TryGetValue(call.assembly_name.name, out var id);
+				var id = mappedAssemblies.TryGetValue(call.assembly_name.name, out var index) ? index : -1;
 				writer.Write(id);
 				writer.Write(call.comparison.isCompared);
 				writer.Write((int)call.comparison.total_time);
@@ -126,7 +126,7 @@ public partial class MonoProfiler
 				writer.Write(memory.instance_size);
 				writer.Write(memory.class_token);
 				writer.Write(memory.class_name);
-				mappedAssemblies.TryGetValue(memory.assembly_name.name, out var id);
+				var id = mappedAssemblies.TryGetValue(memory.assembly_name.name, out var index) ? index : -1;
 				writer.Write(id);
 				writer.Write(memory.comparison.isCompared);
 				writer.Write((int)memory.comparison.allocations);

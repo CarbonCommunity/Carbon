@@ -7,6 +7,8 @@ public static partial class WebControlPanel
 {
 	public static readonly uint CHAT_LOG = Vault.Pool.Get("RPC_ChatLog");
 
+	private const int MaxChatInputLength = 2048;
+
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.ChatView)]
 	private static void RPC_ChatTail(BridgeRead read)
@@ -33,7 +35,7 @@ public static partial class WebControlPanel
 	private static void RPC_ChatInput(BridgeRead read)
 	{
 		var username = read.String().EscapeRichText();
-		var message = read.String();
+		var message = read.String(MaxChatInputLength);
 		var color = read.String();
 		var userId = read.String();
 		ConsoleNetwork.BroadcastToAllClients("chat.add", 2, userId, $"<color={color}>{username}</color>: {message}");

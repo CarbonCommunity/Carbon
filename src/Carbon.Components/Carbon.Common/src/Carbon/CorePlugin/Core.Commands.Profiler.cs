@@ -21,7 +21,7 @@ public partial class CorePlugin
 		set { }
 	}
 
-	[ConsoleCommand("profile", "Toggles recording status of the Carbon native Mono-profiling. Syntax: c.profile [duration] [-cm] [-am] [-t] [-c] [-gc]")]
+	[ConsoleCommand("profile", "Toggles recording status of the Carbon native Mono-profiling. Syntax: c.profile [duration] [-cm] [-am] [-t] [-c] [-gc] [-sw]")]
 	[AuthLevel(2)]
 	private void Profile(ConsoleSystem.Arg arg)
 	{

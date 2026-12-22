@@ -88,7 +88,7 @@ public class Defines
 	public static string GetCarbonConfigFolder()
 	{
 		_initializeCommandLine();
-		var folder = string.IsNullOrEmpty(_customCarbonConfigFolder) ? GetRootFolder() : _customRootFolder;
+		var folder = string.IsNullOrEmpty(_customCarbonConfigFolder) ? GetRootFolder() : Path.GetFullPath(_customCarbonConfigFolder);
 		Directory.CreateDirectory(folder);
 
 		return folder;
@@ -103,7 +103,7 @@ public class Defines
 	public static string GetLibFolder()
 	{
 		_initializeCommandLine();
-		var folder = Path.GetFullPath(string.IsNullOrEmpty(_customModuleFolder) ? Path.Combine(GetManagedFolder(), "lib") : _customModuleFolder);
+		var folder = Path.GetFullPath(Path.Combine(GetManagedFolder(), "lib"));
 		Directory.CreateDirectory(folder);
 
 		return folder;

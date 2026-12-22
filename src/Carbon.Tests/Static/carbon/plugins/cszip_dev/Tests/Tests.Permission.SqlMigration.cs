@@ -1,5 +1,7 @@
 ﻿#if !TESTS_NO_PERMISSION_SQL_MIGRATION
+using Carbon.Modules;
 using Carbon.Test;
+using Oxide.Compatibility;
 using Oxide.Core.Libraries;
 
 namespace Carbon.Plugins;
@@ -43,7 +45,17 @@ public partial class Tests
 			test.IsTrue(permission.UserHasPermission(UserId, UserPerm), "protobuf user has perm");
 			test.IsTrue(permission.GroupHasPermission(GroupId, GroupPerm), "protobuf group has perm");
 
-			ConsoleSystem.Run(ConsoleSystem.Option.Server.FromServerConsole(), "c.migrate_perms_sql");
+			var preload = PermissionsConfig.Current.SqlPermissionUserPreload;
+			try
+			{
+				PermissionsConfig.Current.SqlPermissionUserPreload = false;
+				ConsoleSystem.Run(ConsoleSystem.Option.Server.FromServerConsole(), "c.migrate_perms_sql");
+			}
+			finally
+			{
+				PermissionsConfig.Current.SqlPermissionUserPreload = preload;
+				PermissionsConfig.Save();
+			}
 
 			permission = singleton.permission;
 			test.IsTrue(permission.GetType().Name == "PermissionSql", "permission switched to sql");
@@ -109,6 +121,7 @@ public partial class Tests
 			test.IsTrue(permission.GroupHasPermission(GroupIdTwo, EdgePermTwo), "sql wildcard group perm restored after revoke tests");
 
 			permission.GetUserData(UserId, addIfNotExisting: true);
+			SearchUncachedUser(test);
 			permission.UpdateNickname(UserId, "SqlMigrationTestNick");
 			test.IsNotNull(permission.GetUserData("SqlMigrationTestNick"), "sql GetUserData(nickname) does not throw");
 			permission.userdata.Remove(UserId);
@@ -162,6 +175,26 @@ public partial class Tests
 			test.IsTrue(permission.GroupHasPermission(ParentGroupId, EdgePermOne), "protobuf retains parent group perm");
 			test.IsTrue(permission.UserHasPermission(UserId, EdgePermOne), "protobuf retains parent group permission");
 			test.IsTrue(permission.GroupHasPermission(GroupIdTwo, EdgePermTwo), "protobuf retains wildcard group perms");
+		}
+
+		private static void SearchUncachedUser(Integrations.Test.Assert test)
+		{
+			singleton.permission.UpdateNickname(UserId, "Zéro[EU] 100%_Real!");
+			singleton.permission.userdata.Remove(UserId);
+			using var tab = PermissionsTab.Get();
+			using var session = new AdminModule.PlayerSession(null) { SelectedTab = tab };
+			tab.OnChange(session, tab);
+			test.IsTrue(Matches("zÉRO[eu]"), "sql matches Unicode case and literal brackets");
+			test.IsFalse(Matches("zÉ?o"), "sql treats question marks literally");
+			test.IsTrue(Matches("%_real!"), "sql matches literal percent, underscore and exclamation mark");
+			test.IsFalse(Matches("1%_real!"), "sql does not expand wildcards");
+			test.IsFalse(singleton.permission.userdata.ContainsKey(UserId), "sql search leaves matching player uncached");
+
+			bool Matches(string filter)
+			{
+				SearchPlayers(session, filter);
+				return tab.Columns[1].Exists(row => row.Name.Contains(UserId));
+			}
 		}
 	}
 }

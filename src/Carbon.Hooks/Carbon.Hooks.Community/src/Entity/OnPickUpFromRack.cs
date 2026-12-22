@@ -18,9 +18,17 @@ public partial class Category_Entity
 		[MetadataAttribute.Parameter("tryHold", typeof(bool))]
 		[MetadataAttribute.Return(typeof(void), Discarded = true)]
 
-		public class OnPickupFromRack
+		public class OnPickupFromRack : Patch
 		{
-			// Implemented in CanPickupFromRack
+			public static void Postfix(BasePlayer player, int mountSlotIndex, int playerBeltIndex, bool tryHold, bool sendUpdate, WeaponRack __instance)
+			{
+				if (!CanPickupFromRack._hasPickedUp)
+				{
+					return;
+				}
+
+				HookCaller.CallStaticHook(3671231874, __instance, player, CanPickupFromRack._currentItem, mountSlotIndex, playerBeltIndex, tryHold);
+			}
 		}
 	}
 }

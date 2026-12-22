@@ -8,6 +8,8 @@ using Defines = Carbon.Core.Defines;
 
 namespace Carbon.Modules;
 
+/// <summary>Downloads and stores the images that plugins and the admin panel show in game.</summary>
+/// <remarks>Always on. The stored images are cleared when the server gets a new save, usually after a wipe.</remarks>
 public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, EmptyModuleData>
 {
 	public static ImageDatabaseModule Singleton;
@@ -699,7 +701,9 @@ public partial class ImageDatabaseModule : CarbonModule<ImageDatabaseConfig, Emp
 
 public class ImageDatabaseConfig
 {
+	/// <summary>Meant to be the seconds to wait for each image. It has no effect in 3.0.</summary>
 	public float TimeoutPerUrl = 2f;
+	/// <summary>Downloads the images of Carbon's own panels when the server starts, if they aren't stored yet.</summary>
 	public bool LoadDefaultImagesOnStartup = true;
 }
 

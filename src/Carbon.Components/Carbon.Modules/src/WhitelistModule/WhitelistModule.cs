@@ -7,6 +7,8 @@ using Net = Network.Net;
 
 namespace Carbon.Modules;
 
+/// <summary>Only lets players join who are on your list.</summary>
+/// <remarks>Players with auth level 2 can always join. In Carbon Vanilla there are no groups or permissions, so nobody else can.</remarks>
 public partial class WhitelistModule : CarbonModule<WhitelistConfig, EmptyModuleData>
 {
 	internal static WhitelistModule Singleton { get; set; }
@@ -89,6 +91,8 @@ public partial class WhitelistModule : CarbonModule<WhitelistConfig, EmptyModule
 
 public class WhitelistConfig
 {
+	/// <summary>Players with this permission can join.</summary>
 	public string BypassPermission = "whitelist.bypass";
+	/// <summary>Members of this group can join. The module creates the group.</summary>
 	public string BypassGroup = "whitelisted";
 }

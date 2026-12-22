@@ -51,16 +51,6 @@ public partial class Category_Entity
 				_hasPickedUp = true;
 				return true;
 			}
-
-			public static void Postfix(BasePlayer player, int mountSlotIndex, int playerBeltIndex, bool tryHold, bool sendUpdate, WeaponRack __instance)
-			{
-				if (!_hasPickedUp)
-				{
-					return;
-				}
-
-				HookCaller.CallStaticHook(3671231874, __instance, player, _currentItem, mountSlotIndex, playerBeltIndex, tryHold);
-			}
 		}
 	}
 }

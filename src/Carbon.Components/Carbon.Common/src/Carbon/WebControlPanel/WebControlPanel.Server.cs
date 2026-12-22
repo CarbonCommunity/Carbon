@@ -107,14 +107,36 @@ public static partial class WebControlPanel
 
 	public class ServerConfig
 	{
+		/// <summary>IP address to listen on. localhost listens on all of them, use 127.0.0.1 for this machine only. Can't be empty.</summary>
 		public string Ip = "localhost";
+		/// <summary>Port to listen on. The panel doesn't start while this is 0.</summary>
 		public int Port;
+		/// <summary>Most connections at once.</summary>
 		public int MaxConnections = 500;
+		/// <summary>Most connections at once from one IP address.</summary>
 		public int MaxConnectionsPerIp = 5;
+	}
+
+	public class RelayConfig
+	{
+		internal const string DefaultAddress = "wss://carbon-relay.carbon-relay.workers.dev";
+
+		/// <summary>Connects out to the relay, so the panel works without an open port. What goes through it is encrypted, the relay can't read it.</summary>
+		public bool Enabled;
+		/// <summary>Address of a relay you run yourself. Empty uses Carbon's.</summary>
+		public string Address = string.Empty;
+		/// <summary>Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.</summary>
+		public string Key = string.Empty;
+
+		internal string GetAddress()
+		{
+			return string.IsNullOrWhiteSpace(Address) ? DefaultAddress : Address.Trim();
+		}
 	}
 
 	public class PanelConfig
 	{
+		/// <summary>Resolution of the map image, 0.1 to 1. Lower is smaller and loads faster.</summary>
 		public float MapImageScale = 1f;
 	}
 

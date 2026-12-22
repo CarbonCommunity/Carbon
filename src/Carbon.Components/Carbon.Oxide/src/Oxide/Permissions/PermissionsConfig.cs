@@ -11,13 +11,21 @@ public class PermissionsConfig
 	private static Config _source;
 	private static PermissionsConfig _current;
 
+	/// <summary>Group for every player. Created if it doesn't exist.</summary>
 	public string PlayerDefaultGroup = "default";
+	/// <summary>Group for players with auth level 2 or 3. Created if it doesn't exist.</summary>
 	public string AdminDefaultGroup = "admin";
+	/// <summary>Group for players with auth level 1. Created if it doesn't exist.</summary>
 	public string ModeratorDefaultGroup = "moderator";
+	/// <summary>Adds every player to the player group when they join.</summary>
 	public bool AutoGrantPlayerGroup = true;
+	/// <summary>Adds players with auth level 2 to the admin group when they join, and removes others from it.</summary>
 	public bool AutoGrantAdminGroup = true;
+	/// <summary>Adds players with auth level 1 to the moderator group when they join, and removes others from it.</summary>
 	public bool AutoGrantModeratorGroup = true;
+	/// <summary>Where permissions are stored: 0 in data files, 1 in an SQL database, -1 nowhere. Switch with c.migrate_perms_sql and c.migrate_perms_proto to keep your permissions.</summary>
 	public Permission.SerializationMode PermissionSerialization = Permission.SerializationMode.Protobuf;
+	/// <summary>Loads all users from the SQL database when the server starts. Off loads each one when needed.</summary>
 	public bool SqlPermissionUserPreload = true;
 
 	/// <summary>The loaded section, read again whenever Carbon reloads its config.</summary>

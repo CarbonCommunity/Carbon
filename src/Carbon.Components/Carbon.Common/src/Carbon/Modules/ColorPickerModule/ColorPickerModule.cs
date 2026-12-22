@@ -4,6 +4,8 @@ using static ConsoleSystem;
 
 namespace Carbon.Modules;
 
+/// <summary>Color picker that plugins and the admin panel can open for a player.</summary>
+/// <remarks>Always on.</remarks>
 public partial class ColorPickerModule : CarbonModule<EmptyModuleConfig, EmptyModuleData>
 {
 	public AdminModule Admin { get; internal set; }

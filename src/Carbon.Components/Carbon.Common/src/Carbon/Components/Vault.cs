@@ -170,9 +170,9 @@ public class Vault
 		if (!hasItem)
 		{
 			factoryInstance.AddItem(item);
-			Save(true);
 		}
 
+		Save(true);
 		return true;
 	}
 
