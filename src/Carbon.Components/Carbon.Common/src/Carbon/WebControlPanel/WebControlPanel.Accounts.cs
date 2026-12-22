@@ -39,8 +39,11 @@ public static partial class WebControlPanel
 
 	public class Account
 	{
+		/// <summary>Name of the account. Not needed to connect.</summary>
 		public string Name;
+		/// <summary>Password to connect with. Use letters and digits only. The first account gets a random one.</summary>
 		public string Password;
+		/// <summary>What the account can see and do. Anything not listed is off.</summary>
 		public Permissions Permissions = new(false);
 
 		public static bool HasPermission(BridgeConnection connection, PermissionTypes permission)
@@ -79,26 +82,47 @@ public static partial class WebControlPanel
 
 	public class Permissions(bool enabled)
 	{
+		/// <summary>Read the server console.</summary>
 		public bool console_view = enabled;
+		/// <summary>Run any server console command.</summary>
 		public bool console_input = enabled;
+		/// <summary>Read the chat.</summary>
 		public bool chat_view = enabled;
+		/// <summary>Send chat messages.</summary>
 		public bool chat_input = enabled;
+		/// <summary>See the player list.</summary>
 		public bool players_view = enabled;
+		/// <summary>See the IP addresses of players.</summary>
 		public bool players_ip = enabled;
+		/// <summary>See and move the items of players.</summary>
 		public bool players_inventory = enabled;
+		/// <summary>Search entities and see their details.</summary>
 		public bool entities_view = enabled;
+		/// <summary>Change and destroy entities.</summary>
 		public bool entities_edit = enabled;
+		/// <summary>See groups, users and their permissions.</summary>
 		public bool permissions_view = enabled;
+		/// <summary>Change groups, users and their permissions.</summary>
 		public bool permissions_edit = enabled;
+		/// <summary>See the profiler's state and saved profiles.</summary>
 		public bool profiler_view = enabled;
+		/// <summary>Open saved profiles.</summary>
 		public bool profiler_load = enabled;
+		/// <summary>Start and stop the profiler and delete profiles.</summary>
 		public bool profiler_edit = enabled;
+		/// <summary>See plugins and their details.</summary>
 		public bool plugins_view = enabled;
+		/// <summary>Load and unload plugins.</summary>
 		public bool plugins_edit = enabled;
+		/// <summary>See the map.</summary>
 		public bool map_view = enabled;
+		/// <summary>See entities on the map. Players also need players_view.</summary>
 		public bool map_entities = enabled;
+		/// <summary>Load the terrain of the map.</summary>
 		public bool map_terrain = enabled;
+		/// <summary>Load the prefabs of the map.</summary>
 		public bool map_data = enabled;
+		/// <summary>Show and remove UI on the screens of players.</summary>
 		public bool draw_ui = enabled;
 
 		public void Serialize(BridgeWrite write)

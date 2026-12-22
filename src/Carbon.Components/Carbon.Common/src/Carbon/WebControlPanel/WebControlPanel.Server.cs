@@ -107,14 +107,19 @@ public static partial class WebControlPanel
 
 	public class ServerConfig
 	{
+		/// <summary>IP address to listen on. localhost listens on all of them, use 127.0.0.1 for this machine only. Can't be empty.</summary>
 		public string Ip = "localhost";
+		/// <summary>Port to listen on. The panel doesn't start while this is 0.</summary>
 		public int Port;
+		/// <summary>Most connections at once.</summary>
 		public int MaxConnections = 500;
+		/// <summary>Most connections at once from one IP address.</summary>
 		public int MaxConnectionsPerIp = 5;
 	}
 
 	public class PanelConfig
 	{
+		/// <summary>Resolution of the map image, 0.1 to 1. Lower is smaller and loads faster.</summary>
 		public float MapImageScale = 1f;
 	}
 

@@ -12,6 +12,8 @@ using Carbon.Plugins;
 
 namespace Carbon.Modules;
 
+/// <summary>Chat commands for admins to blind, mute, kick, ban and message players, and more.</summary>
+/// <remarks>Each command has its own permission. Not available in Carbon Minimal.</remarks>
 public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig, EmptyModuleData>
 {
 	public override string Name => "AdminExtensions";
@@ -404,11 +406,15 @@ public class AdminExtensionsConfig
 	 */
 	public class NameFilterSettings
 	{
+		/// <summary>What happens to a player whose name has other characters: 0 nothing, 1 kick, 2 rename.</summary>
 		[JsonProperty("Mode (0=None 1=Kick 2=Rename)")]
 		public FilterModes Mode;
 
+		/// <summary>Players with this permission can use any name.</summary>
 		public string BypassPermission = "adminextensions.namefilter.bypass";
+		/// <summary>Characters allowed besides letters and digits. Letters of every alphabet count as letters.</summary>
 		public string CharacterWhitelist = "._- ";
+		/// <summary>Message shown to a player who gets kicked for their name.</summary>
 		public string KickMessage = "Your name must only contain English alphanumeric characters.";
 
 		public enum FilterModes
@@ -446,31 +452,45 @@ public class AdminExtensionsConfig
 
 	public class CommandSettings
 	{
+		/// <summary>Chat command, without the slash.</summary>
 		public string Command;
+		/// <summary>Permission needed to use it.</summary>
 		public string Permission;
 	}
 
+	/// <summary>Rules for player names.</summary>
 	public NameFilterSettings NameFilter = new();
 
+	/// <summary>/blind blacks out a player's screen. Use it again to undo.</summary>
 	public CommandSettings Blind = new() { Command = "blind", Permission = "adminextensions.blind" };
 
+	/// <summary>/empower fills a player's health, food and water.</summary>
 	public CommandSettings Empower = new() { Command = "empower", Permission = "adminextensions.empower" };
 
+	/// <summary>/cpm sends a player a private message.</summary>
 	public CommandSettings PrivateMessage = new() { Command = "cpm", Permission = "adminextensions.pm" };
 
+	/// <summary>/lock locks or unlocks a player's main inventory, clothing or belt.</summary>
 	public CommandSettings Lock = new() { Command = "lock", Permission = "adminextensions.lock" };
 
+	/// <summary>/tpm turns teleporting to the map markers you place on or off.</summary>
 	public CommandSettings TeleportMarker = new() { Command = "tpm", Permission = "adminextensions.tpm" };
 
+	/// <summary>/mute mutes a player's chat. Use it again to undo.</summary>
 	public CommandSettings Mute = new() { Command = "mute", Permission = "adminextensions.mute" };
 
+	/// <summary>/mutelist lists the muted players who are online.</summary>
 	public CommandSettings MuteList = new() { Command = "mutelist", Permission = "adminextensions.mutelist" };
 
+	/// <summary>/ban bans a player.</summary>
 	public CommandSettings Ban = new() { Command = "ban", Permission = "adminextensions.ban" };
 
+	/// <summary>/unban unbans a player who is on the server, awake or asleep.</summary>
 	public CommandSettings Unban = new() { Command = "unban", Permission = "adminextensions.unban" };
 
+	/// <summary>/kick kicks a player.</summary>
 	public CommandSettings Kick = new() { Command = "kick", Permission = "adminextensions.kick" };
 
+	/// <summary>/cadmin turns the developer flag on or off for yourself.</summary>
 	public CommandSettings ToggleCadmin = new() { Command = "cadmin", Permission = "adminextensions.cadmin" };
 }

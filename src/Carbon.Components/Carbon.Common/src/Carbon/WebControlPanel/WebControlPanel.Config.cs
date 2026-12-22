@@ -51,9 +51,13 @@ public static partial class WebControlPanel
 
 	public class Config
 	{
+		/// <summary>Turns the web control panel on. It also needs a port.</summary>
 		public bool Enabled = false;
+		/// <summary>What the panel shows.</summary>
 		public PanelConfig Panel = new();
+		/// <summary>Where the panel listens and how many can connect.</summary>
 		public ServerConfig BridgeServer = new();
+		/// <summary>Who can connect. The password alone decides which account you get, so give each one its own.</summary>
 		public Account[] WebAccounts = [new()
 		{
 			Name = "owner",

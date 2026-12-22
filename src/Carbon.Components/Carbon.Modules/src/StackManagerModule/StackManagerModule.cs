@@ -15,6 +15,8 @@ using UnityEngine;
 namespace Carbon.Modules;
 #pragma warning disable IDE0051
 
+/// <summary>Changes how many of an item fit in one stack, for each category or item.</summary>
+/// <remarks>The server is listed as modded while this is on. Turning it off restores the original stack sizes.</remarks>
 public partial class StackManagerModule : CarbonModule<StackManagerConfig, StackManagerData>
 {
 	public override string Name => "StackManager";
@@ -143,12 +145,18 @@ public partial class StackManagerModule : CarbonModule<StackManagerConfig, Stack
 
 public class StackManagerConfig
 {
+	/// <summary>Multiplies the stack size of every category below. 2 is twice as many per stack.</summary>
 	public float GlobalMultiplier = 1f;
+	/// <summary>Multiplies the stack sizes set in Items.</summary>
 	public float GlobalItemsMultiplier = 1f;
+	/// <summary>Leaves items that hold other items at their original stack size.</summary>
 	public bool ProhibitItemContainerStacking = false;
+	/// <summary>Leaves items with contents you can drink or eat, like water bottles, at their original stack size.</summary>
 	public bool ProhibitItemConsumableContainerStacking = true;
+	/// <summary>Leaves fish at their original stack size.</summary>
 	public bool ProhibitItemFishableStacking = false;
 
+	/// <summary>Multiplier for each item category.</summary>
 	public Dictionary<ItemCategory, float> Categories = new()
 	{
 		{ ItemCategory.Ammunition, 1 },
@@ -167,10 +175,13 @@ public class StackManagerConfig
 		{ ItemCategory.Weapon, 1 }
 	};
 
+	/// <summary>Exact stack size of single items, by item short name. Used instead of the category multiplier.</summary>
 	public Dictionary<string, float> Items = new();
+	/// <summary>Item short names the category multipliers skip. An entry in Items still counts.</summary>
 	public HashSet<string> Blacklist = new();
 }
 public class StackManagerData
 {
+	/// <summary>Rust's original stack sizes, used to restore them.</summary>
 	public Dictionary<string, int> Items = new();
 }

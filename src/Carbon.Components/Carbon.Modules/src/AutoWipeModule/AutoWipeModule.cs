@@ -16,6 +16,8 @@ using Carbon.Plugins;
 
 namespace Carbon.Modules;
 
+/// <summary>Wipes the server on a schedule and sets the map, size and seed of the next wipe.</summary>
+/// <remarks>It doesn't restart the server. Put a restart command in the Commands of each wipe: the new map and the file deletes are applied on the next start.</remarks>
 public partial class AutoWipeModule : CarbonModule<AutoWipeConfig, AutoWipeData>
 {
 	public static AutoWipeModule Singleton;
@@ -497,15 +499,24 @@ public partial class AutoWipeModule : CarbonModule<AutoWipeConfig, AutoWipeData>
 
 	public class Wipe
 	{
+		/// <summary>Name of this wipe.</summary>
 		public string WipeName;
+		/// <summary>Console commands to run when the time comes. Include one that restarts the server: the wipe happens on the next start.</summary>
 		public string[] Commands;
+		/// <summary>Map name shown in the server browser. Empty for the normal one.</summary>
 		public string MapBrowserName;
+		/// <summary>URL of a custom map, POOL for a random one from Maps, or empty for a generated map.</summary>
 		public string MapUrl;
+		/// <summary>World size. 0 keeps the size the server is set to.</summary>
 		public int MapSize;
+		/// <summary>World seed. 0 picks a random one.</summary>
 		public int ServerSeed;
+		/// <summary>When to wipe, as a cron expression in UTC. 0 18 * * 4 is every Thursday at 18:00.</summary>
 		public string Cron;
+		/// <summary>Meant to remove this wipe from the schedule after it ran. In 3.0 a wipe with Commands can stay in it, so check.</summary>
 		public bool Temp;
 
+		/// <summary>0 for a full wipe, 1 for a map wipe. It decides whether FullWipe or MapWipe is used.</summary>
 		[JsonProperty("Type (0=fullwipe 1=mapwipe)")]
 		public WipeTypes Type;
 
@@ -596,13 +607,17 @@ public partial class AutoWipeModule : CarbonModule<AutoWipeConfig, AutoWipeData>
 
 	public struct WipeConfig
 	{
+		/// <summary>Console commands to run on the first start after the wipe.</summary>
 		public string[] PostWipeCommands;
+		/// <summary>Files and folders to delete on the first start after the wipe. * works in the file name.</summary>
 		public string[] PostWipeDeletes;
 	}
 
 	public struct WipeMap
 	{
+		/// <summary>URL of the map file.</summary>
 		public string Url;
+		/// <summary>Removes this map from the list once it was picked.</summary>
 		public bool Temp;
 	}
 
@@ -615,10 +630,15 @@ public partial class AutoWipeModule : CarbonModule<AutoWipeConfig, AutoWipeData>
 
 public class AutoWipeConfig
 {
+	/// <summary>Chat command that tells players when the next wipe is, without the slash. Empty for none.</summary>
 	public string WipeChatCommand;
+	/// <summary>What to run and delete after a full wipe.</summary>
 	public AutoWipeModule.WipeConfig FullWipe;
+	/// <summary>What to run and delete after a map wipe.</summary>
 	public AutoWipeModule.WipeConfig MapWipe;
+	/// <summary>Custom maps to pick from when a wipe has POOL as its map URL.</summary>
 	public List<AutoWipeModule.WipeMap> Maps = new();
+	/// <summary>The wipe schedule.</summary>
 	public List<AutoWipeModule.Wipe> AvailableWipes = new();
 
 	public AutoWipeModule.WipeConfig GetWipeConfig(AutoWipeModule.Wipe wipe)
@@ -634,7 +654,10 @@ public class AutoWipeConfig
 
 public class AutoWipeData
 {
+	/// <summary>When the last wipe happened, in .NET ticks and UTC.</summary>
 	public long LastWipeTime;
+	/// <summary>The wipe the server is on.</summary>
 	public AutoWipeModule.Wipe Wipe;
+	/// <summary>The wipe that will be applied on the next start.</summary>
 	public AutoWipeModule.Wipe NextWipe;
 }

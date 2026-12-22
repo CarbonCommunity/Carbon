@@ -18,6 +18,8 @@ using Carbon.Plugins;
 
 namespace Carbon.Modules;
 
+/// <summary>Lets players you choose join without Easy Anti-Cheat.</summary>
+/// <remarks>Easy Anti-Cheat doesn't check these players at all, so only add people you trust.</remarks>
 public partial class SelectiveEACModule : CarbonModule<SelectiveEACConfig, EmptyModuleData>
 {
 	internal static SelectiveEACModule Singleton { get; set; }
@@ -144,6 +146,8 @@ public partial class SelectiveEACModule : CarbonModule<SelectiveEACConfig, Empty
 
 public class SelectiveEACConfig
 {
+	/// <summary>Players with this permission can join without Easy Anti-Cheat.</summary>
 	public string UsePermission = "selectiveeac.use";
+	/// <summary>Members of this group can join without Easy Anti-Cheat. The module creates the group.</summary>
 	public string UseGroup = "selectiveeac";
 }
