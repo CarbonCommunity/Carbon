@@ -335,7 +335,7 @@ public partial class AdminModule
 				foreach (var craft in queue)
 				{
 					tab.AddInputButton(column,
-						$"{craft.blueprint.targetItem.displayName.english} (x{craft.amount}, {TimeEx.Format(craft.endTime - Engine.Time.realtimeSinceStartup)})",
+						$"{craft.blueprint.targetItem.displayName.english} (x{craft.amount}, {(craft.endTime > 0f ? TimeEx.Format(craft.endTime - Engine.Time.realtimeSinceStartup) : "queued")})",
 						0.1f,
 						new Tab.OptionInput(null,
 							_ =>
