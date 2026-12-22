@@ -11,7 +11,7 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.ConsoleView)]
 	private static void RPC_ConsoleTail(BridgeRead read)
 	{
-		var count = Math.Min(0, Output.HistoryOutput.Count - read.Int32());
+		var count = Math.Max(0, Output.HistoryOutput.Count - read.Int32());
 		using var logs = Pool.Get<PooledList<Output.Entry>>();
 		logs.AddRange(Output.HistoryOutput.Skip(count));
 		var write = StartRpcResponse();
