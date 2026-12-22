@@ -22,10 +22,14 @@ public partial class Category_Fixes
 				{
 					return true;
 				}
-				if (oven.lastCookUpdate > BaseOven.UpdateRate * speedMultiplier)
+				var interval = BaseOven.UpdateRate * Mathf.Max(speedMultiplier, 0.001f);
+				if (oven.lastCookUpdate > interval)
 				{
-					var num = Mathf.Floor(oven.lastCookUpdate / BaseOven.UpdateRate);
-					oven.lastCookUpdate -= num * (BaseOven.UpdateRate * speedMultiplier);
+					// Slower ovens cook in batches, which costs them less wood
+					var num = Mathf.Floor(oven.lastCookUpdate / Mathf.Min(interval, BaseOven.UpdateRate));
+					oven.lastCookUpdate -= num * interval;
+					// The game clears used up items once a second, so burned wood would give charcoal again
+					ItemManager.DoRemoves();
 					oven.Cook(BaseOven.UpdateRate * num);
 				}
 				if (oven.visualFood && oven.lastCookVisualsUpdate > BaseOven.VisualUpdateRate)
