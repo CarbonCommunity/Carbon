@@ -54,6 +54,18 @@ public sealed class BridgeRelayKey
 		return Convert.ToBase64String(BigIntegers.AsUnsignedByteArray(32, CreatePrivate().D));
 	}
 
+	/// <summary>Makes a random password with 16 letters and digits.</summary>
+	public static string CreatePassword()
+	{
+		const string characters = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+		var password = new StringBuilder(16);
+		for (int i = 0; i < 16; i++)
+		{
+			password.Append(characters[_random.Next(characters.Length)]);
+		}
+		return password.ToString();
+	}
+
 	internal static ECPrivateKeyParameters CreatePrivate()
 	{
 		var generator = new ECKeyPairGenerator();
@@ -123,20 +135,26 @@ public sealed class BridgeRelay : IDisposable
 	private const byte FrameOpen = 1;
 	private const byte FrameData = 2;
 	private const byte FrameClose = 3;
-	private const byte FramePing = 4;
+	private const byte FrameReady = 4;
+	/// <summary>Only in the queue here, it isn't sent as a frame.</summary>
+	private const byte FramePing = 255;
 	private const int FrameHeader = 5;
 
 	private const int CloseWrongPassword = 4003;
 	private const int CloseTooManyTries = 4030;
+	private const int CloseTooSlow = 4031;
 	private const int CloseBroken = 4000;
 	private const int CloseReplaced = 4009;
 
 	private const int MaxPart = 256 * 1024;
 	private const int MaxIncoming = 8 * 1024 * 1024;
 	private const int MaxFrame = 300 * 1024 + FrameHeader;
-	private const long MaxQueued = 64 * 1024 * 1024;
+	/// <summary>The terrain of a big map alone is 33 MB.</summary>
+	private const long MaxQueuedPerPanel = 128 * 1024 * 1024;
+	private const long MaxQueued = 512 * 1024 * 1024;
 	private const int MaxWrongPasswords = 10;
-	private const int MaxWaiting = 16;
+	/// <summary>More than the relay lets through.</summary>
+	private const int MaxWaiting = 64;
 
 	private static readonly TimeSpan _pingEvery = TimeSpan.FromSeconds(45);
 	private static readonly TimeSpan _deadAfter = TimeSpan.FromSeconds(110);
@@ -235,13 +253,17 @@ public sealed class BridgeRelay : IDisposable
 		return false;
 	}
 
-	private void CountWrongPassword(string address)
+	private void CountWrongPassword(string address, IPAddress ip)
 	{
 		if (_wrongPasswords.Count > 10_000)
 		{
 			_wrongPasswords.Clear();
 		}
 		_wrongPasswords.TryGetValue(address, out var tries);
+		if (tries.count + 1 == MaxWrongPasswords)
+		{
+			Logger.Warn($"{MaxWrongPasswords} wrong passwords for the Control Panel came through the relay from {ip}. It has to wait 10 minutes");
+		}
 		_wrongPasswords[address] = (tries.count + 1, DateTime.UtcNow + _wrongPasswordsLast);
 	}
 
@@ -284,10 +306,11 @@ public sealed class BridgeRelay : IDisposable
 		public async Task Run(CancellationToken stop)
 		{
 			using var ours = CancellationTokenSource.CreateLinkedTokenSource(stop);
+			Task[] running = [];
 			try
 			{
 				ours.CancelAfter(TimeSpan.FromSeconds(30));
-				await _socket.ConnectAsync(new Uri(relay._url), ours.Token);
+				await Connect(ours.Token);
 				var buffer = new byte[MaxFrame];
 
 				var nonce = await Receive(buffer, ours.Token);
@@ -307,15 +330,39 @@ public sealed class BridgeRelay : IDisposable
 				Logger.Log($"Connected to the relay. ID for the Control Panel: {relay.Id}");
 
 				var receiving = ReceiveAll(buffer, ours.Token);
-				var first = await Task.WhenAny(receiving, SendAll(ours.Token), Watch(ours.Token));
-				await first;
+				running = [receiving, SendAll(ours.Token), Watch(ours.Token)];
+				await await Task.WhenAny(running);
 			}
 			finally
 			{
 				_isDone = true;
 				ours.Cancel();
 				_socket.Abort();
+				foreach (var task in running)
+				{
+					Forget(task);
+				}
+				// The receiving one has to be done before the panels are taken down.
+				await Task.WhenAny(Task.WhenAll(running), Task.Delay(TimeSpan.FromSeconds(5)));
 			}
+		}
+
+		/// <summary>Cancelling doesn't reach a TLS handshake that got stuck, so this stops waiting for it instead.</summary>
+		private async Task Connect(CancellationToken stop)
+		{
+			var connecting = _socket.ConnectAsync(new Uri(relay._url), stop);
+			if (await Task.WhenAny(connecting, Task.Delay(TimeSpan.FromSeconds(30), stop)) != connecting)
+			{
+				Forget(connecting);
+				throw new TimeoutException("it didn't answer within 30 seconds");
+			}
+			await connecting;
+		}
+
+		/// <summary>The errors that come from giving up are no news, and would end up in the console when nobody looks at them.</summary>
+		private static void Forget(Task task)
+		{
+			task.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);
 		}
 
 		/// <summary>Null when the relay closed the connection. An empty array for text, which is only the answer to a ping.</summary>
@@ -421,6 +468,11 @@ public sealed class BridgeRelay : IDisposable
 			{
 				return;
 			}
+			if (type == FrameData && Interlocked.Add(ref panel.Queued, body.Length) > MaxQueuedPerPanel)
+			{
+				panel.Close(CloseTooSlow);
+				return;
+			}
 			if (Interlocked.Add(ref _queued, body.Length) > MaxQueued)
 			{
 				_isDone = true;
@@ -446,14 +498,19 @@ public sealed class BridgeRelay : IDisposable
 				{
 					await _socket.SendAsync(new ArraySegment<byte>(item.body), WebSocketMessageType.Text, true, stop);
 				}
-				else if (item.type == FrameClose || !item.panel.IsEncrypted)
+				else if (item.type != FrameData)
+				{
+					await SendFrame(item.type, item.number, item.body, stop);
+				}
+				else if (!item.panel.IsEncrypted)
 				{
 					await SendFrame(item.type, item.number, item.body, stop);
 					item.panel.StartEncrypting();
 				}
 				else
 				{
-					for (int at = 0; at == 0 || at < item.body.Length; at += MaxPart)
+					Interlocked.Add(ref item.panel.Queued, -item.body.Length);
+					for (int at = 0; (at == 0 || at < item.body.Length) && !item.panel.IsEnded; at += MaxPart)
 					{
 						await SendFrame(item.type, item.number, item.panel.Encrypt(item.body, at, Math.Min(MaxPart, item.body.Length - at)), stop);
 					}
@@ -514,7 +571,11 @@ public sealed class BridgeRelay : IDisposable
 		private volatile bool _isOpen;
 		private volatile bool _isEnded;
 
+		/// <summary>Bytes that wait to be sent to it.</summary>
+		public long Queued;
+
 		public uint Number => number;
+		public bool IsEnded => _isEnded;
 		public DateTime Since { get; } = DateTime.UtcNow;
 		/// <summary>Only for the loop that sends: the answer with this side's key goes out readable, everything after it doesn't.</summary>
 		public bool IsEncrypted { get; private set; }
@@ -603,10 +664,11 @@ public sealed class BridgeRelay : IDisposable
 			if (!session.Relay._accept(this))
 			{
 				_isOpen = false;
-				session.Relay.CountWrongPassword(group);
+				session.Relay.CountWrongPassword(group, address);
 				Close(CloseWrongPassword);
 				return;
 			}
+			session.Enqueue(FrameReady, this, []);
 			OnOpen?.Invoke();
 		}
 

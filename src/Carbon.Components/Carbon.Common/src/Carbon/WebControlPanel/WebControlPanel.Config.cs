@@ -39,6 +39,10 @@ public static partial class WebControlPanel
 			serverInfo.maxConnectionsPerIp = config.BridgeServer.MaxConnectionsPerIp;
 			serverInfo.relay = GetRelayKey();
 			serverInfo.relayAddress = config.Relay.Address;
+			if (serverInfo.relay != null && config.WebAccounts.Any(x => x.Password is not { Length: >= 12 }))
+			{
+				Logger.Warn("An account of the Control Panel has a password with less than 12 characters. With the relay on, anyone who knows the server's ID can try to guess it, so make it longer in config.webpanel.json");
+			}
 			(server ??= new Server()).Start(serverInfo);
 			if (Community.IsServerInitialized && !MAPINFO_CACHE.IsValid())
 			{
@@ -95,7 +99,7 @@ public static partial class WebControlPanel
 		public Account[] WebAccounts = [new()
 		{
 			Name = "owner",
-			Password = RandomEx.GetRandomString(7),
+			Password = BridgeRelayKey.CreatePassword(),
 			Permissions = new Permissions(true)
 		}];
 

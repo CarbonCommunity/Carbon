@@ -138,9 +138,9 @@ public abstract class BridgeServer
 		SetMessages(serverInfo.messages);
 
 		_password = Vault.ApplyReplacement(serverInfo.password) ?? serverInfo.password;
-		if (serverInfo.port != 0 && !StartListener(serverInfo))
+		if (serverInfo.port != 0 || serverInfo.relay == null)
 		{
-			return;
+			StartListener(serverInfo);
 		}
 		if (serverInfo.relay != null)
 		{
@@ -150,12 +150,13 @@ public abstract class BridgeServer
 		}
 		if (Listener == null && Relay == null)
 		{
+			Shutdown();
 			return;
 		}
 		_isConnected = true;
 		OnServerConnected();
 	}
-	private bool StartListener(BridgeServerInfo serverInfo)
+	private void StartListener(BridgeServerInfo serverInfo)
 	{
 		var listener = Listener = new Listener();
 		if (!string.IsNullOrEmpty(serverInfo.ip))
@@ -176,13 +177,12 @@ public abstract class BridgeServer
 				}
 			};
 			Logger.Log($"Started Carbon.Bridge on port {serverInfo.port} ({_context})");
-			return true;
 		}
 		catch(Exception ex)
 		{
 			Logger.Error($"Failed to start Carbon.Bridge on port {serverInfo.port} ({_context})", ex);
-			Shutdown();
-			return false;
+			listener.Shutdown();
+			Listener = null;
 		}
 	}
 	/// <summary>
