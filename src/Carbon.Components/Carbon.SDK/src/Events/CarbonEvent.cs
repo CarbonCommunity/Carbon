@@ -36,6 +36,7 @@ public enum CarbonEvent
 	// Library related (Permission, DataFileSystem are ready)
 	LibrariesInstalled,
 
-	// Plugin related. At the end so the values above stay the same for extensions that are already compiled
+	// Plugin related
+	/// <summary>A plugin didn't compile or didn't start. Last in the list, so the other values stay the same.</summary>
 	PluginLoadFailed
 }
