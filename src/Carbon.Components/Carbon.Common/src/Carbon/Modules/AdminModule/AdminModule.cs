@@ -180,6 +180,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 					ap.SelectedTab = null;
 				}
 
+				ap.SelectedTab = ap.SelectedTab?.ForSession(ap);
 				var tab = GetTab(player);
 
 				try
@@ -190,7 +191,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 				{
 					Logger.Error($"Failed OnChange callback for tab '{tab?.Name}[{tab?.Id}], falling back to default tab", ex);
 
-					ap.SelectedTab = Tabs.FirstOrDefault(x => HasAccess(player, x.Access));
+					ap.SelectedTab = Tabs.FirstOrDefault(x => HasAccess(player, x.Access))?.ForSession(ap);
 					ap.Clear();
 				}
 
@@ -352,12 +353,12 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 	{
 		UnregisterAllTabs();
 
-		RegisterTab(CarbonTab.Get());
-		RegisterTab(PlayersTab.Get());
-		RegisterTab(EntitiesTab.Get());
+		CarbonTab.Instance = RegisterTab(CarbonTab.Get);
+		RegisterTab(PlayersTab.Get);
+		RegisterTab(EntitiesTab.Get);
 		ExtraTabs?.Invoke(this);
-		RegisterTab(ModulesTab.Get());
-		RegisterTab(EnvironmentTab.Get());
+		RegisterTab(ModulesTab.Get);
+		RegisterTab(EnvironmentTab.Get);
 		RegisterTab(PluginsTab.Get());
 	}
 
@@ -1333,7 +1334,8 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 								continue;
 							}
 							var plugin = _tab.Plugin.IsCorePlugin ? string.Empty : $"<size=8>\nby {_tab.Plugin?.Name}</size>";
-							TabButton(cui, container, tabButtons, $"{(availableTabs.IndexOf(ap.SelectedTab) == i ? $"<b>{_tab.Name}</b>" : _tab.Name)}{plugin}", PanelId + $".changetab {_tab.Id}", tabWidth, tabIndex, availableTabs.IndexOf(ap.SelectedTab) == i, !HasAccess(player, _tab.Access));
+							var selected = _tab == (ap.SelectedTab?.Definition ?? ap.SelectedTab);
+							TabButton(cui, container, tabButtons, $"{(selected ? $"<b>{_tab.Name}</b>" : _tab.Name)}{plugin}", PanelId + $".changetab {_tab.Id}", tabWidth, tabIndex, selected, !HasAccess(player, _tab.Access));
 							tabIndex += tabWidth;
 						}
 					}
@@ -1701,6 +1703,14 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		}
 	}
 
+	/// <summary>Registers a tab that is created separately for each admin.</summary>
+	public Tab RegisterTab(Func<Tab> create, int? insert = null)
+	{
+		var tab = create();
+		tab.CreateInstance = _ => create();
+		RegisterTab(tab, insert);
+		return tab;
+	}
 	public void RegisterTab(Tab tab, int? insert = null)
 	{
 		var existentTab = Tabs.FirstOrDefault(x => x.Id == tab.Id);
@@ -1741,7 +1751,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		var ap = GetPlayerSession(player);
 		var previous = ap.SelectedTab;
 
-		var tab = Tabs.FirstOrDefault(x => !DataInstance.IsTabHidden(x.Id) && HasAccess(player, x.Access) && x.Id == id);
+		var tab = Tabs.FirstOrDefault(x => !DataInstance.IsTabHidden(x.Id) && HasAccess(player, x.Access) && x.Id == id)?.ForSession(ap);
 		if (tab != null)
 		{
 			ap.Tooltip = null;
@@ -1766,6 +1776,7 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		{
 			tab = null;
 		}
+		tab = tab?.ForSession(ap);
 		if (tab != null)
 		{
 			ap.Tooltip = null;

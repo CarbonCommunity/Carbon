@@ -9,7 +9,7 @@ namespace Oxide.Compatibility;
 /// <summary>Admin panel tab managing the permissions of players and groups.</summary>
 public class PermissionsTab
 {
-	internal static Permission permission;
+	internal static Permission permission => Interface.Oxide.Permission;
 
 	public enum HookableTypes
 	{
@@ -39,7 +39,7 @@ public class PermissionsTab
 		}, admin);
 
 		AccessControl.Current.Register("adminmodule.permissions.use", admin);
-		admin.RegisterTab(Get());
+		admin.RegisterTab(Get);
 	}
 
 	/// <summary>Adds the permissions shortcut to a player's options.</summary>
@@ -53,11 +53,11 @@ public class PermissionsTab
 		tab.AddName(column, "Permissions", TextAnchor.MiddleLeft);
 		tab.AddButton(column, "View Permissions", ap =>
 		{
-			var perms = Singleton.FindTab("permissions");
 			var permission = Interface.Oxide.Permission;
 			Singleton.SetTab(ap.Player, "permissions");
+			if (Singleton.GetTab(ap.Player) is not { Id: "permissions" } perms) return;
 
-			ap.SetStorage(tab, "player", player.UserIDString);
+			ap.SetStorage(perms, "player", player.UserIDString);
 			GeneratePlayers(perms, permission, ap);
 			GenerateHookables(perms, ap, permission, permission.FindUser(player.UserIDString), null, HookableTypes.Plugin);
 		}, _ => Tab.OptionButton.Types.Important);
@@ -85,8 +85,6 @@ public class PermissionsTab
 
 	public static Tab Get()
 	{
-		permission = Interface.Oxide.Permission;
-
 		var tab = new Tab("permissions", "Permissions", Community.Runtime.Core, (ap, tab) =>
 		{
 			ap.SetStorage(tab, "toggleall", true);

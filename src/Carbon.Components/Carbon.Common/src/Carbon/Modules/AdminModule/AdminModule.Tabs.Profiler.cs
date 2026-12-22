@@ -85,7 +85,15 @@ public partial class AdminModule
 			ColorUtility.TryParseHtmlString("#60a848", out niceColor);
 		}
 
-		public static ProfilerTab GetOrCache(PlayerSession session) => _instance ??= Make(session);
+		public static ProfilerTab GetOrCache(PlayerSession session)
+		{
+			if (_instance == null)
+			{
+				_instance = Make(session);
+				_instance.CreateInstance = Make;
+			}
+			return _instance;
+		}
 		public static ProfilerTab Make(PlayerSession session)
 		{
 			if (sample.Assemblies == null)
