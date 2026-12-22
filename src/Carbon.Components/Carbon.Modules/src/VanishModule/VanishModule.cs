@@ -21,6 +21,8 @@ using Carbon.Plugins;
 
 namespace Carbon.Modules;
 
+/// <summary>Lets admins turn invisible with /vanish.</summary>
+/// <remarks>You need the vanish.allow permission, even as a server owner.</remarks>
 public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 {
 	private static VanishModule Singleton;
@@ -606,43 +608,71 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 
 public class VanishConfig
 {
+	/// <summary>The numbers InvisibleTextAnchor can have. Changing this text does nothing.</summary>
 	[JsonProperty("[Anchor] Legend")]
 	public string AnchorLegend => "(0=UpperLeft, 1=UpperCenter, 2=UpperRight, 3=MiddleLeft, 4=MiddleCenter, 5=MiddleRight, 6=LowerLeft, 7=LowerCenter, 8=LowerRight)";
 
+	/// <summary>Permission to use vanish.</summary>
 	public string VanishPermission = "vanish.allow";
+	/// <summary>Permission to open locked doors and boxes while vanished.</summary>
 	public string VanishUnlockWhileVanishedPermission = "vanish.unlock";
+	/// <summary>Players with this permission vanish when they wake up and can't turn it off.</summary>
 	public string PermanentVanishPermission = "vanish.permanent";
+	/// <summary>Chat and console command that turns vanish on or off.</summary>
 	public string VanishCommand = "vanish";
+	/// <summary>Turns noclip on when you vanish, if you are an admin or moderator.</summary>
 	public bool ToggleNoclipOnVanish = true;
+	/// <summary>Turns noclip off when you reappear, if you are an admin or moderator.</summary>
 	public bool ToggleNoclipOnUnvanish = false;
 
+	/// <summary>Text on your screen while vanished. Empty hides it.</summary>
 	public string InvisibleText = "You are currently invisible.";
+	/// <summary>Font size of the text.</summary>
 	public int InvisibleTextSize = 10;
+	/// <summary>Color of the text, as hex.</summary>
 	public string InvisibleTextColor = "#8bba49";
+	/// <summary>Where the text sits in its area, 0 (upper left) to 8 (lower right).</summary>
 	[JsonProperty("InvisibleTextAnchor [Anchor]")]
 	public TextAnchor InvisibleTextAnchor = TextAnchor.LowerCenter;
+	/// <summary>Left and right edge of the text area, as a share of the screen from 0 to 1.</summary>
 	public float[] InvisibleTextAnchorX = [0, 1];
+	/// <summary>Bottom and top edge of the text area, as a share of the screen from 0 to 1.</summary>
 	public float[] InvisibleTextAnchorY = [0, 0.025f];
 
+	/// <summary>URL of an icon on your screen while vanished. Empty for none.</summary>
 	public string InvisibleIconUrl = "";
+	/// <summary>Color of the icon: red, green, blue and opacity from 0 to 1.</summary>
 	public string InvisibleIconColor = "1 1 1 0.3";
+	/// <summary>Point on the screen the icon's lower left corner is measured from, 0 to 1.</summary>
 	public float[] InvisibleIconMinAnchor = [0.5f, 0];
+	/// <summary>Point on the screen the icon's upper right corner is measured from, 0 to 1.</summary>
 	public float[] InvisibleIconMaxAnchor = [0.5f, 0];
+	/// <summary>Distance of the icon's lower left corner from that point, in pixels.</summary>
 	public float[] InvisibleIconMinOffset = [-350f, 15f];
+	/// <summary>Distance of the icon's upper right corner from that point, in pixels.</summary>
 	public float[] InvisibleIconMaxOffset = [-250f, 125];
 
+	/// <summary>Effects played when you vanish and reappear.</summary>
 	public EffectConfig Effect = new();
 
+	/// <summary>Players nearby hear the effects too. Off plays them for you only.</summary>
 	public bool BroadcastVanishSounds = false;
+	/// <summary>Plays an effect when you vanish.</summary>
 	public bool WhooshSoundOnVanish = true;
+	/// <summary>Plays an effect when you reappear.</summary>
 	public bool GutshotScreamOnUnvanish = true;
+	/// <summary>Writes to the server console who vanished or reappeared, and where.</summary>
 	public bool EnableLogs = true;
+	/// <summary>Sends you back to where you vanished when you reappear.</summary>
 	public bool TeleportBackOnUnvanish = false;
+	/// <summary>Vanished players can do damage. Off, they can only damage what they own.</summary>
 	public bool CanDamageWhenVanished = true;
 
 	public class EffectConfig
 	{
+		/// <summary>Effect prefab played when you vanish.</summary>
 		public string Vanishing = "assets/prefabs/npc/patrol helicopter/effects/rocket_fire.prefab";
+		/// <summary>Effect prefab played when you reappear.</summary>
 		public string Unvanishing = "assets/bundled/prefabs/fx/player/gutshot_scream.prefab";
 	}
 }

@@ -104,11 +104,15 @@ public class Command : IDisposable
 
 	public class Prefix
 	{
+		/// <summary>The prefix, like / or !.</summary>
 		public string Value;
 
+		/// <summary>Shows players the command they typed in their own chat.</summary>
 		public bool PrintToChat;
+		/// <summary>Prints commands players type to the server console.</summary>
 		public bool PrintToConsole;
 
+		/// <summary>Lowest auth level that gets a suggestion for a mistyped command. 0 is everyone.</summary>
 		public int SuggestionAuthLevel = 2;
 	}
 

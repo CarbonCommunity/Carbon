@@ -36,7 +36,10 @@ public enum StartupAction
 	MoveMatching,
 
 	/// <summary>Copies the path folder into the target folder, only on a fresh install (every copy target empty).</summary>
-	CopyIfEmpty
+	CopyIfEmpty,
+
+	/// <summary>Copies files matching the filter pattern into the target folder on a fresh install, and only reports missing ones after that.</summary>
+	CopyMatching
 }
 
 /// <summary>

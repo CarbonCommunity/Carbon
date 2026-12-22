@@ -64,6 +64,10 @@ public partial class AdminModule
 
 		Tab.OptionChart.Cache?.ClearPlayerViewer(player.userID);
 		PlayersTab.BlindedPlayers?.Remove(player);
+		if (PlayerSessions.TryGetValue(player, out var session))
+		{
+			session.ReleaseTabs();
+		}
 	}
 
 	[Conditional("!MINIMAL")]

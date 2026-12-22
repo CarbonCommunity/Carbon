@@ -1,8 +1,21 @@
 name: Rust (Release) Build
-concurrency: build-release
+concurrency:
+  group: build-release
+  cancel-in-progress: true
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - rust_beta/release
+
+    paths-ignore:
+      - ".github/**/*"
+      - "**/*.md"
+      - "src/Carbon.Tests/**/*"
+      - "src/Carbon.Profiler.Tests/**/*"
+      - "src/Carbon.Profiler.Tests.Harness/**/*"
+      - ".gitignore"
 
 jobs:
   call-common:
@@ -15,12 +28,11 @@ jobs:
       GIT_BRANCH: rust_beta/release
       # noinspection UndefinedParamsPresent
       RELEASE_BODY: |
-        This is a manually triggered development build of Carbon based on the `rust_beta/release` branch.
+        This is a development build of Carbon based on the `rust_beta/release` branch.
         This build might and probably will be very unstable and its sole purpose is for testing and/or exploring Rust's future update features in a modded environment.
 
         This build is targeted at developers or testers.
         The general public is advised to use one of the [stable] builds.
-        Since it's manually triggered, we're confident you should use this build to test out the latest Carbon changes.
 
         ### How to install
         1. Download the `Carbon.[Windows|Linux].[Debug|Release]` archive from the attachments below.
@@ -30,3 +42,10 @@ jobs:
         [stable]: https://github.com/CarbonCommunity/Carbon.Core/releases/latest
     secrets:
       VERSIONS_TOKEN: ${{ secrets.VERSIONS_TOKEN }}
+
+  call-tests:
+    uses: ./.github/workflows/common-test.yml
+    needs: call-common
+    name: Tests
+    with:
+      build_identifier: 'rust_beta/release'

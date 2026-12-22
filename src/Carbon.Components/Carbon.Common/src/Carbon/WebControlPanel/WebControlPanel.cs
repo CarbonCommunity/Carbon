@@ -32,6 +32,7 @@ public static partial class WebControlPanel
 			RegisterRpcs(type);
 		}
 		Output.OnPostMessage += OnLog;
+		Community.Runtime.Events.Subscribe(CarbonEvent.PluginLoadFailed, _ => SendPluginsToAllConnections());
 
 		var webObject = new GameObject(nameof(WebControlPanel)).AddComponent<WebBehaviour>();
 		Object.DontDestroyOnLoad(webObject.gameObject);

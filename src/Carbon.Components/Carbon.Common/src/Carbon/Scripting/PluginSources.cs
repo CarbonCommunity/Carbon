@@ -121,7 +121,7 @@ public class PluginSources : FacepunchBehaviour
 
 		foreach (var source in All)
 		{
-			source.Clear();
+			source.Clear(exceptList);
 
 			foreach (var file in source.Discover())
 			{

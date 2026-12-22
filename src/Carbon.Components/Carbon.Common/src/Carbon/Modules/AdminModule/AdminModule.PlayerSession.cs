@@ -25,6 +25,7 @@ public partial class AdminModule
 		public Dictionary<string, object> LocalStorage = new();
 
 		public Tab SelectedTab;
+		internal readonly Dictionary<string, Tab> Tabs = new();
 		public int TabSkip;
 		public int LastPressedColumn;
 		public int LastPressedRow;
@@ -39,6 +40,20 @@ public partial class AdminModule
 		public PlayerSession(BasePlayer player)
 		{
 			Player = player;
+		}
+
+		internal void ReleaseTabs()
+		{
+			foreach (var tab in Tabs.Values)
+			{
+				tab.ClearAfter(0);
+			}
+			Tabs.Clear();
+
+			SelectedTab = SelectedTab?.Definition ?? SelectedTab;
+			Tooltip = Input = PreviousInput = null;
+			IsInMenu = false;
+			Clear();
 		}
 
 		public void SetPage(int column, int page)
