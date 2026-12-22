@@ -21,7 +21,7 @@ public partial class CorePlugin
 		set { }
 	}
 
-	[ConsoleCommand("profile", "Toggles recording status of the Carbon native Mono-profiling. Syntax: c.profile [duration] [-cm] [-am] [-t] [-c] [-gc]")]
+	[ConsoleCommand("profile", "Toggles recording status of the Carbon native Mono-profiling. Syntax: c.profile [duration] [-cm] [-am] [-t] [-c] [-gc] [-sw]")]
 	[AuthLevel(2)]
 	private void Profile(ConsoleSystem.Arg arg)
 	{
@@ -78,7 +78,7 @@ public partial class CorePlugin
 		EndPluginProfile();
 	}
 
-	[ConsoleCommand("profile.plugin", "Profiles one plugin: recompiles it with profiler hooks, records for the duration, then recompiles it without them. Syntax: c.profile.plugin <name> <duration> [-cm] [-am] [-t] [-c] [-gc] [-sw]")]
+	[ConsoleCommand("profile.plugin", "Profiles one plugin: recompiles it with profiler hooks, records for the duration, then recompiles it without them. Syntax: c.profile.plugin <name> <duration> [-cm] [-am] [-t] [-c] [-gc] [-sw] [-sw]")]
 	[AuthLevel(2)]
 	private void ProfilePlugin(ConsoleSystem.Arg arg)
 	{
@@ -87,7 +87,7 @@ public partial class CorePlugin
 
 		if (string.IsNullOrEmpty(name) || duration < 1f)
 		{
-			arg.ReplyWith("Syntax: c.profile.plugin <name> <duration> [-cm] [-am] [-t] [-c] [-gc] [-sw]");
+			arg.ReplyWith("Syntax: c.profile.plugin <name> <duration> [-cm] [-am] [-t] [-c] [-gc] [-sw] [-sw]");
 			return;
 		}
 
