@@ -16,6 +16,26 @@ public partial class CorePlugin
 		WebControlPanel.SaveConfig();
 	}
 
+	[ConsoleCommand("webpanel.setowner", "Makes a Steam ID the owner of the WebControlPanel, who can do everything there and adds the other accounts. Prints the owner without one")]
+	[AuthLevel(2)]
+	private void SetWebControlPanelOwner(ConsoleSystem.Arg arg)
+	{
+		if (!arg.HasArgs(1))
+		{
+			arg.ReplyWith(string.IsNullOrEmpty(WebControlPanel.config.Owner) ? "The WebControlPanel has no owner" : $"Owner of the WebControlPanel: {WebControlPanel.config.Owner}");
+			return;
+		}
+
+		var steamId = arg.GetString(0).Trim();
+		if (!SteamSignIn.IsSteamId(steamId))
+		{
+			arg.ReplyWith("That isn't a Steam ID. It has 17 digits and starts with 7656119");
+			return;
+		}
+		WebControlPanel.SetOwner(steamId);
+		arg.ReplyWith($"{steamId} is the owner of the WebControlPanel now");
+	}
+
 	[ConsoleCommand("webpanel.setport", "Update the WebControlPanel server port")]
 	[AuthLevel(2)]
 	private void SetWebControlPanelPort(ConsoleSystem.Arg arg)
@@ -72,11 +92,11 @@ public partial class CorePlugin
 			return;
 		}
 
-		using var table = new StringTable("id", "address", "account");
+		using var table = new StringTable("id", "address", "account", "steamid");
 		for(int i = 0; i < WebControlPanel.server.ConnectionsList.Count; i++)
 		{
 			var connection = WebControlPanel.server.ConnectionsList[i];
-			table.AddRow($"{connection.Id}", $"{connection.Socket.ConnectionInfo.ClientIpAddress}:{connection.Socket.ConnectionInfo.ClientPort}", connection.Reference is not WebControlPanel.Account account ? "N/A" : account.Name);
+			table.AddRow($"{connection.Id}", $"{connection.Socket.ConnectionInfo.ClientIpAddress}:{connection.Socket.ConnectionInfo.ClientPort}", (connection.Reference as WebControlPanel.Account)?.Name ?? "Signing in", (connection.Reference as WebControlPanel.Account)?.SteamId ?? string.Empty);
 		}
 		arg.ReplyWith(table.ToStringMinimal());
 	}

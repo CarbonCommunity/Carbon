@@ -54,16 +54,52 @@ public sealed class BridgeRelayKey
 		return Convert.ToBase64String(BigIntegers.AsUnsignedByteArray(32, CreatePrivate().D));
 	}
 
-	/// <summary>Makes a random password with 16 letters and digits.</summary>
-	public static string CreatePassword()
+	/// <summary>32 random bytes as text, for the other side to sign.</summary>
+	internal static string CreateNonce()
 	{
-		const string characters = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-		var password = new StringBuilder(16);
-		for (int i = 0; i < 16; i++)
+		var bytes = new byte[32];
+		_random.NextBytes(bytes);
+		return ToText(bytes);
+	}
+
+	/// <summary>Base64 as it can be part of an address.</summary>
+	internal static string ToText(byte[] data)
+	{
+		return Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+	}
+
+	private static byte[] FromText(string text)
+	{
+		return Convert.FromBase64String(text.Replace('-', '+').Replace('_', '/').PadRight((text.Length + 3) / 4 * 4, '='));
+	}
+
+	internal string PublicKeyText => ToText(PublicKey);
+
+	internal string SignText(string text)
+	{
+		return ToText(Sign(Encoding.ASCII.GetBytes(text)));
+	}
+
+	/// <summary>If the owner of a public key signed this text. False for anything that isn't a key or a signature.</summary>
+	internal static bool VerifyText(string publicKey, string text, string signature)
+	{
+		try
 		{
-			password.Append(characters[_random.Next(characters.Length)]);
+			var key = FromText(publicKey);
+			var parts = FromText(signature);
+			// The same key can be written in more than one way, and it's looked up by its text.
+			if (key.Length != PublicKeySize || parts.Length != SignatureSize || ToText(key) != publicKey)
+			{
+				return false;
+			}
+			var verifier = new ECDsaSigner();
+			verifier.Init(false, new ECPublicKeyParameters(_domain.Curve.DecodePoint(key), _domain));
+			return verifier.VerifySignature(Hash(Encoding.ASCII.GetBytes(text)), new BigInteger(1, parts, 0, 32), new BigInteger(1, parts, 32, 32));
 		}
-		return password.ToString();
+		catch (Exception)
+		{
+			return false;
+		}
 	}
 
 	internal static ECPrivateKeyParameters CreatePrivate()
@@ -145,6 +181,7 @@ public sealed class BridgeRelay : IDisposable
 	private const int CloseTooSlow = 4031;
 	private const int CloseBroken = 4000;
 	private const int CloseReplaced = 4009;
+	private const int CloseNeedsSteam = WebControlPanel.CloseNeedsSteam;
 
 	private const int MaxPart = 256 * 1024;
 	private const int MaxIncoming = 8 * 1024 * 1024;
@@ -159,11 +196,14 @@ public sealed class BridgeRelay : IDisposable
 	private static readonly TimeSpan _pingEvery = TimeSpan.FromSeconds(45);
 	private static readonly TimeSpan _deadAfter = TimeSpan.FromSeconds(110);
 	private static readonly TimeSpan _passwordWithin = TimeSpan.FromSeconds(10);
+	/// <summary>The server asks Steam in that time.</summary>
+	private static readonly TimeSpan _signInWithin = TimeSpan.FromSeconds(35);
 	private static readonly TimeSpan _wrongPasswordsLast = TimeSpan.FromMinutes(10);
 
 	private readonly string _url;
 	private readonly BridgeRelayKey _key;
 	private readonly Func<IWebSocketConnection, bool> _accept;
+	private readonly bool _usesPassword;
 	private readonly CancellationTokenSource _stop = new();
 	/// <summary>Wrong passwords by address. Only touched by the loop that receives.</summary>
 	private readonly Dictionary<string, (int count, DateTime until)> _wrongPasswords = [];
@@ -175,8 +215,10 @@ public sealed class BridgeRelay : IDisposable
 	public bool IsConnected => _session?.IsReady ?? false;
 
 	/// <param name="accept">Gets a socket for every panel, with the password as its path. False refuses it.</param>
-	public BridgeRelay(string address, BridgeRelayKey key, Func<IWebSocketConnection, bool> accept)
+	/// <param name="usesPassword">False when panels connect without one and sign in afterwards.</param>
+	public BridgeRelay(string address, BridgeRelayKey key, Func<IWebSocketConnection, bool> accept, bool usesPassword = true)
 	{
+		_usesPassword = usesPassword;
 		_key = key;
 		_accept = accept;
 		_url = $"{address.TrimEnd('/')}/server/{key.Id}";
@@ -268,7 +310,7 @@ public sealed class BridgeRelay : IDisposable
 	}
 
 	/// <summary>People get a whole /64 of IPv6 addresses, so those count as one.</summary>
-	private static string GroupOf(IPAddress address)
+	internal static string GroupOf(IPAddress address)
 	{
 		var bytes = address.GetAddressBytes();
 		return bytes.Length == 16 ? BitConverter.ToString(bytes, 0, 8) : address.ToString();
@@ -287,7 +329,7 @@ public sealed class BridgeRelay : IDisposable
 	}
 
 	/// <summary>One connection to the relay, until it breaks.</summary>
-	private sealed class Session(BridgeRelay relay)
+	internal sealed class Session(BridgeRelay relay)
 	{
 		private readonly ClientWebSocket _socket = new();
 		private readonly ConcurrentDictionary<uint, Panel> _panels = new();
@@ -436,7 +478,7 @@ public sealed class BridgeRelay : IDisposable
 				Enqueue(FrameClose, panel, BitConverter.GetBytes((ushort)CloseTooManyTries));
 				return;
 			}
-			if (_panels.Values.Count(x => !x.IsAvailable) >= MaxWaiting)
+			if (_panels.Values.Count(x => !x.IsReady) >= MaxWaiting)
 			{
 				Enqueue(FrameClose, panel, BitConverter.GetBytes((ushort)CloseBroken));
 				return;
@@ -523,7 +565,7 @@ public sealed class BridgeRelay : IDisposable
 			return _socket.SendAsync(new ArraySegment<byte>(Join([type], BitConverter.GetBytes(number), body)), WebSocketMessageType.Binary, true, stop);
 		}
 
-		/// <summary>Notices a connection that died without saying so, and panels that never send a password.</summary>
+		/// <summary>Notices a connection that died without saying so, and panels that never sign in.</summary>
 		private async Task Watch(CancellationToken stop)
 		{
 			var ping = Encoding.ASCII.GetBytes("ping");
@@ -543,7 +585,7 @@ public sealed class BridgeRelay : IDisposable
 				}
 				foreach (var panel in _panels.Values)
 				{
-					if (!panel.IsAvailable && now - panel.Since > _passwordWithin)
+					if (!panel.IsReady && now - panel.Since > (relay._usesPassword ? _passwordWithin : _signInWithin))
 					{
 						panel.Close(CloseBroken);
 					}
@@ -557,11 +599,12 @@ public sealed class BridgeRelay : IDisposable
 	/// 1. The panel sends the version and a key made for this connection.
 	/// 2. This sends the server's public key, its own key for this connection and a signature over both.
 	/// 3. Both make the same two encryption keys from that, and everything after is AES-GCM with a counter as nonce.
-	/// 4. The panel sends its password. From then on it is a normal connection.
+	/// 4. Version 1 sends its password. Version 2 has none and signs in over the connection. From then on it is a normal connection.
 	/// </summary>
-	private sealed class Panel(Session session, uint number, IPAddress address) : IWebSocketConnection, IWebSocketConnectionInfo
+	internal sealed class Panel(Session session, uint number, IPAddress address) : IWebSocketConnection, IWebSocketConnectionInfo
 	{
-		private const byte Version = 1;
+		private const byte PasswordVersion = 1;
+		private const byte Version = 2;
 
 		private byte[] _incomingKey;
 		private byte[] _outgoingKey;
@@ -576,6 +619,8 @@ public sealed class BridgeRelay : IDisposable
 
 		public uint Number => number;
 		public bool IsEnded => _isEnded;
+		/// <summary>If it's past the password or signed in.</summary>
+		public bool IsReady { get; private set; }
 		public DateTime Since { get; } = DateTime.UtcNow;
 		/// <summary>Only for the loop that sends: the answer with this side's key goes out readable, everything after it doesn't.</summary>
 		public bool IsEncrypted { get; private set; }
@@ -630,9 +675,15 @@ public sealed class BridgeRelay : IDisposable
 
 		private void Greet(byte[] data)
 		{
-			if (data.Length != 1 + BridgeRelayKey.PublicKeySize || data[0] != Version)
+			if (data.Length != 1 + BridgeRelayKey.PublicKeySize || data[0] is not (PasswordVersion or Version))
 			{
 				throw new InvalidDataException();
+			}
+			var usesPassword = data[0] == PasswordVersion;
+			if (usesPassword != session.Relay._usesPassword)
+			{
+				Close(usesPassword ? CloseNeedsSteam : CloseBroken);
+				return;
 			}
 			var identity = session.Relay._key;
 			var theirs = data.AsSpan(1).ToArray();
@@ -648,6 +699,20 @@ public sealed class BridgeRelay : IDisposable
 			_incomingKey = keys.AsSpan(0, 32).ToArray();
 
 			session.Enqueue(FrameData, this, Join(identity.PublicKey, minePublic, identity.Sign(transcript)));
+			if (!usesPassword)
+			{
+				Path = "/";
+				_isOpen = true;
+				if (session.Relay._accept(this))
+				{
+					OnOpen?.Invoke();
+				}
+				else
+				{
+					_isOpen = false;
+					Close(CloseBroken);
+				}
+			}
 		}
 
 		private void LogIn(string password)
@@ -668,8 +733,15 @@ public sealed class BridgeRelay : IDisposable
 				Close(CloseWrongPassword);
 				return;
 			}
-			session.Enqueue(FrameReady, this, []);
+			SignedIn();
 			OnOpen?.Invoke();
+		}
+
+		/// <summary>The relay ends connections that wait for this when it needs their place.</summary>
+		public void SignedIn()
+		{
+			IsReady = true;
+			session.Enqueue(FrameReady, this, []);
 		}
 
 		/// <summary>Only for the loop that sends, which keeps the counter in the order things arrive.</summary>
