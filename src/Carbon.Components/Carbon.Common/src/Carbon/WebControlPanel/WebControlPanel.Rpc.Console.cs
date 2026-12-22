@@ -7,6 +7,8 @@ public static partial class WebControlPanel
 {
 	public static readonly uint CONSOLE_LOG = Vault.Pool.Get("RPC_ConsoleLog");
 
+	private const int MaxConsoleInputLength = 8192;
+
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.ConsoleView)]
 	private static void RPC_ConsoleTail(BridgeRead read)
@@ -29,7 +31,7 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.ConsoleInput)]
 	private static void RPC_ConsoleInput(BridgeRead read)
 	{
-		var message = read.String();
+		var message = read.String(MaxConsoleInputLength);
 		var connection = read.Connection;
 		string result = ConsoleSystem.Run(ConsoleSystem.Option.Server.Quiet(), message);
 		if (!string.IsNullOrEmpty(result))
