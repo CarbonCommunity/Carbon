@@ -85,6 +85,85 @@ public static partial class WebControlPanel
 		SendRpcResponse(read.Connection, write);
 	}
 
+	private const int MaxEntityPlaces = 10000;
+
+	/// <summary>Every prefab that is in the world, and how many there are of it.</summary>
+	[WebCall]
+	[WebCall.Condition.Permission(PermissionTypes.EntitiesView)]
+	private static void RPC_EntityKinds(BridgeRead read)
+	{
+		var filter = EntityFilter.Read(read);
+		var kinds = new Dictionary<uint, (BaseEntity example, int count)>();
+		var values = BaseNetworkable.serverEntities.entityList.Values;
+		for (int i = 0; i < values.Count; i++)
+		{
+			if (values[i] is not BaseEntity entity || !filter.Matches(entity))
+			{
+				continue;
+			}
+			kinds[entity.prefabID] = kinds.TryGetValue(entity.prefabID, out var kind) ? (kind.example, kind.count + 1) : (entity, 1);
+		}
+
+		var write = StartRpcResponse();
+		write.WriteObject(kinds.Count);
+		foreach (var kind in kinds)
+		{
+			write.WriteObject(kind.Key);
+			write.WriteObject(kind.Value.example.PrefabName);
+			write.WriteObject(kind.Value.example.ShortPrefabName);
+			write.WriteObject(kind.Value.example.GetType().Name);
+			write.WriteObject(kind.Value.count);
+		}
+		SendRpcResponse(read.Connection, write);
+	}
+
+	/// <summary>Where the entities of some prefabs are, in the world also for those attached to another.</summary>
+	[WebCall]
+	[WebCall.Condition.Permission(PermissionTypes.EntitiesView)]
+	private static void RPC_EntityPlaces(BridgeRead read)
+	{
+		var filter = EntityFilter.Read(read);
+		var maxCount = read.Int32().Clamp(1, MaxEntityPlaces);
+		var prefabCount = read.Int32();
+		using var prefabs = Pool.Get<PooledHashSet<uint>>();
+		for (int i = 0; i < prefabCount; i++)
+		{
+			prefabs.Add(read.UInt32());
+		}
+
+		using var entities = Pool.Get<PooledList<BaseEntity>>();
+		var total = 0;
+		var values = BaseNetworkable.serverEntities.entityList.Values;
+		for (int i = 0; i < values.Count; i++)
+		{
+			if (values[i] is not BaseEntity entity || !prefabs.Contains(entity.prefabID) || !filter.Matches(entity))
+			{
+				continue;
+			}
+			total++;
+			if (entities.Count < maxCount)
+			{
+				entities.Add(entity);
+			}
+		}
+
+		var write = StartRpcResponse();
+		write.WriteObject(total);
+		write.WriteObject(entities.Count);
+		for (int i = 0; i < entities.Count; i++)
+		{
+			var entity = entities[i];
+			var position = entity.transform.position;
+			write.WriteObject(entity.net.ID.Value);
+			write.WriteObject(entity.prefabID);
+			write.WriteObject(position.x);
+			write.WriteObject(position.y);
+			write.WriteObject(position.z);
+			write.WriteObject(entity.OwnerID);
+		}
+		SendRpcResponse(read.Connection, write);
+	}
+
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.EntitiesView)]
 	private static void RPC_EntityDetails(BridgeRead read)
@@ -256,6 +335,42 @@ public static partial class WebControlPanel
 				write.WriteObject((float)Math.Round(playerEntity.metabolism.bleeding.value, 2));
 				write.WriteObject((float)Math.Round(playerEntity.metabolism.bleeding.max, 2));
 			}
+		}
+	}
+
+	/// <summary>Which entities to look at: those of one owner, those around a place, or both.</summary>
+	private struct EntityFilter
+	{
+		/// <summary>0 for anyone.</summary>
+		private ulong owner;
+		private float x;
+		private float z;
+		/// <summary>0 for the whole world.</summary>
+		private float radius;
+
+		public static EntityFilter Read(BridgeRead read)
+		{
+			EntityFilter filter = default;
+			filter.owner = read.UInt64();
+			filter.x = read.Float();
+			filter.z = read.Float();
+			filter.radius = read.Float();
+			return filter;
+		}
+
+		public readonly bool Matches(BaseEntity entity)
+		{
+			if (!entity.IsValid() || entity.IsDestroyed || (owner != 0 && entity.OwnerID != owner))
+			{
+				return false;
+			}
+			if (radius <= 0)
+			{
+				return true;
+			}
+			var position = entity.transform.position;
+			var (offsetX, offsetZ) = (position.x - x, position.z - z);
+			return (offsetX * offsetX) + (offsetZ * offsetZ) <= radius * radius;
 		}
 	}
 
