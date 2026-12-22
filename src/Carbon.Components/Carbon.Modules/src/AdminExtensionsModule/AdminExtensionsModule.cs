@@ -229,7 +229,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 					shouldToggle ? !targetPlayer.inventory.containerMain.IsLocked() : wants);
 				break;
 			default:
-				player.ChatMessage($"Container '{args[0]}' not found.");
+				player.ChatMessage($"Container '{args[1]}' not found.");
 				return;
 		}
 	}
