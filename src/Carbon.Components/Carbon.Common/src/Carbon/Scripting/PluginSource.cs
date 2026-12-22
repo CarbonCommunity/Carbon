@@ -23,7 +23,7 @@ public abstract class PluginSource : IDisposable
 	public virtual float Rate => 0.2f;
 	public virtual bool BypassFileNameChecks => false;
 
-	/// <summary>Path fragments that are never picked up.</summary>
+	/// <summary>Path fragments below <see cref="Folder"/> that are never picked up.</summary>
 	public string[] Blacklist { get; set; } = ["backups", "debug"];
 
 	public Dictionary<string, Entry> Entries { get; } = new();
@@ -57,6 +57,9 @@ public abstract class PluginSource : IDisposable
 	protected virtual string ResolvePath(string eventPath) => eventPath;
 
 	protected virtual bool Exists(string path) => OsEx.File.Exists(path);
+
+	/// <summary>Whether <see cref="Blacklist"/> only applies below this folder.</summary>
+	protected virtual bool IsRoot(string folder) => PathEx.Equals(folder, _normalizedFolder);
 
 	/// <summary>Every unit currently present on disk, used for full (re)loads.</summary>
 	public virtual IEnumerable<string> Discover()
@@ -338,9 +341,13 @@ public abstract class PluginSource : IDisposable
 
 		if (Blacklist == null) return false;
 
+		var root = Path.GetDirectoryName(path);
+		while (!string.IsNullOrEmpty(root) && !IsRoot(root)) root = Path.GetDirectoryName(root);
+		var start = root?.Length ?? 0;
+
 		foreach (var pattern in Blacklist)
 		{
-			if (path.Contains(pattern)) return true;
+			if (path.IndexOf(pattern, start, StringComparison.Ordinal) >= 0) return true;
 		}
 
 		return false;

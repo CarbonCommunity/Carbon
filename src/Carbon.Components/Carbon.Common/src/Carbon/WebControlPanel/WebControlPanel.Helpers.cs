@@ -15,6 +15,7 @@ public static partial class WebControlPanel
 			0 => player.inventory.containerMain,
 			1 => player.inventory.containerBelt,
 			2 => player.inventory.containerWear,
+			3 => player.inventory.GetContainer(PlayerInventory.Type.BackpackContents),
 			_ => null,
 		};
 	}
