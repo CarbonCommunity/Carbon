@@ -16,6 +16,9 @@ public static class SelfUpdater
 	private const string Repository = "CarbonCommunity/Carbon";
 	private const string CarbonVersionsEndpoint = "https://api.carbonmod.gg/releases";
 
+	// Installed builds look this up by name in the update, so renaming it would turn off their check
+	internal const int RustProtocol = Rust.Protocol.network;
+
 	private const int ConnectTimeout = 10;
 	private const int VersionsMaxTime = 20;
 	private const int GithubVersionMaxTime = 10;
@@ -29,8 +32,6 @@ public static class SelfUpdater
 	private static string Flavor;
 	private static bool IsMinimal;
 	private static string BuildTag;
-	private static Version LocalCarbonProtocol;
-	private static Version LocalRustProtocol;
 	/// <summary>Ferrite builds are published in their own releases, next to the Unity ones.</summary>
 	private const string TagSuffix =
 #if FERRITE
@@ -72,7 +73,6 @@ public static class SelfUpdater
 		OsType.Linux => $"Carbon.Linux.{Target}{Flavor}.tar.gz",
 		_ => throw new ArgumentOutOfRangeException()
 	};
-	private static string LocalProtocolFile => Path.Combine(Defines.GetRootFolder(), ".protocol");
 
 	private enum OsType { Windows, Linux }
 	private enum ReleaseType { Edge, Experimental, RustRelease, RustStaging, RustAux01, RustAux02, RustAux03, RustAux04, Production }
@@ -136,19 +136,6 @@ public static class SelfUpdater
 		BuildTag = typeof(SelfUpdater).Assembly.GetCustomAttributes(typeof(AssemblyMetadataAttribute), false)
 			.Cast<AssemblyMetadataAttribute>()
 			.FirstOrDefault(x => x.Key == "CarbonTag" && !string.IsNullOrEmpty(x.Value))?.Value;
-
-		if (System.IO.File.Exists(LocalProtocolFile))
-		{
-			var lines = System.IO.File.ReadAllLines(LocalProtocolFile);
-			if (lines.Length >= 1 && Version.TryParse(lines[0], out var rustProtocol))
-			{
-				LocalRustProtocol = rustProtocol;
-			}
-			if (lines.Length >= 2 && Version.TryParse(lines[1], out var carbonProtocol))
-			{
-				LocalCarbonProtocol = carbonProtocol;
-			}
-		}
 	}
 
 	internal static void Execute()
@@ -169,15 +156,6 @@ public static class SelfUpdater
 			return;
 		}
 
-#if PROD
-		var currentRustProtocol = string.Empty;
-		if (!hasVersionOverride && !HasValidLocalProtocol(version, out currentRustProtocol))
-		{
-			Logger.Log($" Skipped self-updating since the pending Carbon update has changed its protocol. Update the Rust server to self-update!");
-			return;
-		}
-#endif
-
 		var url = versionOverride ?? GithubReleaseUrl(File);
 
 		if (hasVersionOverride)
@@ -195,23 +173,40 @@ public static class SelfUpdater
 			return;
 		}
 
-#if PROD
-		if (!hasVersionOverride)
-		{
-			WriteLocalProtocol(currentRustProtocol, version.Protocol);
-		}
-#endif
-
 		var count = 0;
 
 		try
 		{
 			var patchPath = Path.Combine(Defines.GetTempFolder(), "patch.zip");
 
+#if UNIX
+			var archive = new TarGzReader(patchPath);
+#else
+			using var archive = ZipFile.OpenRead(patchPath);
+#endif
+#if PROD
+			if (!hasVersionOverride)
+			{
+				const string preloader = "carbon/managed/Carbon.Preloader.dll";
+#if UNIX
+				using var update = archive.Entries.First(x => x.Name == preloader).Open();
+#else
+				using var update = archive.Entries.First(x => x.FullName == preloader).Open();
+#endif
+				using var rust = System.IO.File.OpenRead(Path.Combine(Defines.GetRustManagedFolder(), "Rust.Global.dll"));
+				var required = ReadConstant(update, typeof(SelfUpdater).FullName, nameof(RustProtocol));
+				var current = ReadConstant(rust, "Rust.Protocol", "network");
+
+				if (current < required)
+				{
+					Logger.Log($" Skipped self-updating since the pending Carbon update needs Rust protocol {required} and the server is on {current}. Update the Rust server to self-update!");
+					return;
+				}
+			}
+#endif
 			Console.Write(" Updating Carbon... ");
 
 #if UNIX
-			var archive = new TarGzReader(patchPath);
 			foreach (var entry in archive.Entries)
 			{
 				if (string.IsNullOrEmpty(entry.Name) || !Files.Any(x => entry.Name.Contains(x)))
@@ -225,7 +220,6 @@ public static class SelfUpdater
 				}
 			}
 #else
-			using var archive = ZipFile.OpenRead(patchPath);
 			foreach (var entry in archive.Entries)
 			{
 				if (string.IsNullOrEmpty(entry.Name) || !Files.Any(x => entry.FullName.Contains(x)))
@@ -245,6 +239,7 @@ public static class SelfUpdater
 		catch (Exception e)
 		{
 			Logger.Error($"Error while updating 'Carbon [{Platform}]'", e);
+			return;
 		}
 
 		if (hasVersionOverride)
@@ -353,69 +348,13 @@ public static class SelfUpdater
 		}
 	}
 
-	internal static bool HasValidLocalProtocol(Versions.VersionValue version, out string currentRustProtocol)
+	private static int? ReadConstant(Stream source, string type, string field)
 	{
-		using var rustGlobal = new MemoryStream(System.IO.File.ReadAllBytes(Path.Combine(Defines.GetRustManagedFolder(), "Rust.Global.dll")));
-		var rustGlobalAssembly = AssemblyDefinition.ReadAssembly(rustGlobal);
-		var protocol = rustGlobalAssembly.MainModule.GetType("Rust.Protocol");
-		var networkProtocol = protocol.Fields.FirstOrDefault(x => x.Name == "network").Constant;
-		var saveProtocol = protocol.Fields.FirstOrDefault(x => x.Name == "save").Constant;
-		var reportProtocol = protocol.Fields.FirstOrDefault(x => x.Name == "report").Constant;
-		currentRustProtocol = $"{networkProtocol}.{saveProtocol}.{reportProtocol}";
-		var rustProtocol = Version.Parse(currentRustProtocol);
-		rustGlobalAssembly.Dispose();
-		rustGlobalAssembly = null;
-
-		// Installs that never self-updated have no .protocol, they start from this build's protocol on the current Rust
-		if ((LocalCarbonProtocol == null || LocalRustProtocol == null) && GetBuildProtocol() is { } buildProtocol)
-		{
-			LocalRustProtocol = rustProtocol;
-			LocalCarbonProtocol = buildProtocol;
-			WriteLocalProtocol(currentRustProtocol, buildProtocol.ToString());
-		}
-		if (LocalCarbonProtocol == null || LocalRustProtocol == null)
-		{
-			return true;
-		}
-		if (!Version.TryParse(version.Protocol, out var carbonUpdateProtocol))
-		{
-			return true;
-		}
-		// If the Carbon update has a higher revision, assume it's a mandatory Carbon update regardless of protocol
-		if (LocalCarbonProtocol.Revision < carbonUpdateProtocol.Revision)
-		{
-			return true;
-		}
-
-		// Rust protocol changed - meaning Rust has updated its protocol since the last boot time
-		if (LocalRustProtocol != rustProtocol)
-		{
-			return true;
-		}
-
-		// Carbon protocol is the same, allow the update to go through
-		if (LocalCarbonProtocol == carbonUpdateProtocol)
-		{
-			return true;
-		}
-
-		// Don't update Carbon if the pending Carbon update protocol changed and the Rust server hasn't updated yet
-		return false;
-	}
-
-	/// <summary>Carbon protocol this build was made for, stored as its file version.</summary>
-	internal static Version GetBuildProtocol()
-	{
-		var fileVersion = typeof(SelfUpdater).Assembly.GetCustomAttributes(typeof(AssemblyFileVersionAttribute), false)
-			.Cast<AssemblyFileVersionAttribute>()
-			.FirstOrDefault()?.Version;
-
-		return Version.TryParse(fileVersion, out var protocol) ? protocol : null;
-	}
-
-	internal static void WriteLocalProtocol(string rustProtocol, string carbonProtocol)
-	{
-		System.IO.File.WriteAllText(LocalProtocolFile, $"{rustProtocol}\n{carbonProtocol}");
+		using var buffer = new MemoryStream();
+		source.CopyTo(buffer);
+		buffer.Position = 0;
+		using var assembly = AssemblyDefinition.ReadAssembly(buffer);
+		return assembly.MainModule.GetType(type).Fields.FirstOrDefault(x => x.Name == field)?.Constant as int?;
 	}
 
 	internal static bool GetCarbonVersions()
