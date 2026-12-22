@@ -346,6 +346,8 @@ public class ScriptLoader : IDisposable
 					}
 				}
 
+				ModLoader.OnPluginLoadFailed(InitialSource.ContextFilePath);
+
 #if DEBUG
 				if (Community.Runtime.Config.Compiler.GenerateInternalCallHookSourceOnFailure)
 				{
@@ -390,6 +392,7 @@ public class ScriptLoader : IDisposable
 
 		var assembly = AsyncLoader.Assembly;
 		var firstPlugin = true;
+		var hasFailed = false;
 
 		yield return null;
 
@@ -478,9 +481,14 @@ public class ScriptLoader : IDisposable
 					// OnPluginLoaded
 					HookCaller.CallStaticHook(3051933177, rustPlugin);
 				}
+				else
+				{
+					hasFailed = true;
+				}
 			}
 			catch (Exception exception)
 			{
+				hasFailed = true;
 				HasFinished = true;
 				if (InitialSource != null)
 				{
@@ -496,6 +504,12 @@ public class ScriptLoader : IDisposable
 		if (firstPlugin)
 		{
 			Logger.Error($"Invalid plugin format in '{AsyncLoader.InitialSource.ContextFileName}'. Namespace must be one of [{string.Join(", ", ModLoader.PluginNamespaces)}] and the class must inherit from one of [{string.Join(", ", ModLoader.PluginBaseTypes.Select(x => x.Name))}].");
+			hasFailed = true;
+		}
+
+		if (hasFailed && !string.IsNullOrEmpty(InitialSource?.ContextFilePath))
+		{
+			ModLoader.OnPluginLoadFailed(InitialSource.ContextFilePath);
 		}
 
 		AsyncLoader?.Dispose();

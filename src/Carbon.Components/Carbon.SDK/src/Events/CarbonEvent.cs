@@ -34,5 +34,8 @@ public enum CarbonEvent
 	OnServerInitialized, OnServerSave,
 
 	// Library related (Permission, DataFileSystem are ready)
-	LibrariesInstalled
+	LibrariesInstalled,
+
+	// Plugin related. At the end so the values above stay the same for extensions that are already compiled
+	PluginLoadFailed
 }
