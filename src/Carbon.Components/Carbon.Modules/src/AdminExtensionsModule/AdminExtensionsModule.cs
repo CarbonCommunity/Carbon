@@ -103,7 +103,7 @@ public partial class AdminExtensionsModule : CarbonModule<AdminExtensionsConfig,
 
 		return (ConfigInstance.NameFilter.Mode, !ConfigInstance.NameFilter.IsValid(username)) switch
 		{
-			(AdminExtensionsConfig.NameFilterSettings.FilterModes.Kick, _) => ConfigInstance.NameFilter.KickMessage,
+			(AdminExtensionsConfig.NameFilterSettings.FilterModes.Kick, true) => ConfigInstance.NameFilter.KickMessage,
 			_ => null
 		};
 	}
