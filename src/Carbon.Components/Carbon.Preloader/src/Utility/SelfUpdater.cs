@@ -204,6 +204,18 @@ public static class SelfUpdater
 				}
 			}
 #endif
+#if FERRITE
+#if UNIX
+			var isFerrite = archive.Entries.Any(x => x.Name.Contains(PreloadFile));
+#else
+			var isFerrite = archive.Entries.Any(x => x.FullName.Contains(PreloadFile));
+#endif
+			if (!isFerrite)
+			{
+				Logger.Error($" Skipped self-updating since '{url}' isn't a Carbon for Ferrite build. Change or clear SelfUpdating.RedirectUri in carbon/config.json.");
+				return;
+			}
+#endif
 			Console.Write(" Updating Carbon... ");
 
 #if UNIX

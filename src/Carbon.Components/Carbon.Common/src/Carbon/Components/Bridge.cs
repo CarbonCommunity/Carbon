@@ -101,6 +101,8 @@ public struct BridgeServerInfo
 	/// <summary>Connects out to a relay with this key, next to the port or instead of it when the port is 0.</summary>
 	public BridgeRelayKey relay;
 	public string relayAddress;
+	/// <summary>Whoever connects to the port has to encrypt, with this key as the server's. Null leaves it plain.</summary>
+	public BridgeRelayKey encryption;
 }
 
 /// <summary>
@@ -144,7 +146,7 @@ public abstract class BridgeServer
 		}
 		if (serverInfo.relay != null)
 		{
-			Relay = new BridgeRelay(serverInfo.relayAddress, serverInfo.relay, AcceptSocket);
+			Relay = new BridgeRelay(serverInfo.relayAddress, serverInfo.relay, AcceptSocket, UsesPassword, SignsInLater);
 			Relay.Start();
 			Logger.Log($"Started Carbon.Bridge through {serverInfo.relayAddress} ({_context})");
 		}
@@ -171,12 +173,21 @@ public abstract class BridgeServer
 			listener.Start(serverInfo.maxConnections, serverInfo.maxConnectionsPerIp);
 			listener.server._config = socket =>
 			{
+				if (serverInfo.encryption != null && !MayBePlain(socket))
+				{
+					_ = new BridgeEncryptedSocket(socket, serverInfo.encryption, AcceptSocket);
+					return;
+				}
 				if (!AcceptSocket(socket))
 				{
 					socket.Close();
 				}
 			};
 			Logger.Log($"Started Carbon.Bridge on port {serverInfo.port} ({_context})");
+			if (serverInfo.encryption != null)
+			{
+				Logger.Log($"ID of this server: {serverInfo.encryption.Id}");
+			}
 		}
 		catch(Exception ex)
 		{
@@ -277,6 +288,15 @@ public abstract class BridgeServer
 	public virtual bool OnPasswordValidate(string password)
 	{
 		return password is not (null or "unset" or "password");
+	}
+	/// <summary>If panels can send a password through the relay.</summary>
+	public virtual bool UsesPassword => true;
+	/// <summary>If panels can come through the relay without a password. Whoever does has to prove who they are afterwards.</summary>
+	public virtual bool SignsInLater => false;
+	/// <summary>Sockets that get in without encryption on a server that has it.</summary>
+	protected virtual bool MayBePlain(IWebSocketConnection socket)
+	{
+		return false;
 	}
 	public virtual bool OnSocketValidate(IWebSocketConnection socket)
 	{

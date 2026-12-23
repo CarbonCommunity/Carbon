@@ -116,7 +116,7 @@ public static partial class WebControlPanel
 		for (int i = 0; i < server.ConnectionsList.Count; i++)
 		{
 			var connection = server.ConnectionsList[i];
-			if (connection.Reference is not Account account || !account.Permissions.console_view)
+			if (connection.Reference is not Account account || !account.Rights.console_view)
 			{
 				continue;
 			}

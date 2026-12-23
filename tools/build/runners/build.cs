@@ -118,6 +118,7 @@ if (ferrite)
 	if (isUnix)
 	{
 		Files.Copy(Path(Home, "tools", "helpers", "carbon.ferrite.sh"), Path(Home, "release", ".tmp", output, "carbon.sh"));
+		Files.Copy(Path(Home, "tools", "helpers", "environment.ferrite.sh"), Path(Home, "release", ".tmp", output, "carbon", "tools", "environment.sh"));
 	}
 
 	var archive = Path(Home, "release", $"Carbon.{tos}.{finalTarget}{flavor}.{(isUnix ? "tar.gz" : "zip")}");
