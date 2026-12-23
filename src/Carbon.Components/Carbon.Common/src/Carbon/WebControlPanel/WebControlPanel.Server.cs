@@ -125,7 +125,7 @@ public static partial class WebControlPanel
 		public bool Enabled;
 		/// <summary>Address of a relay you run yourself. Empty uses Carbon's.</summary>
 		public string Address = string.Empty;
-		/// <summary>Secret key the server's ID is made from. Carbon fills it in. Empty it to get a new ID.</summary>
+		/// <summary>Secret key the server's ID is made from, also without the relay. Carbon fills it in. Empty it to get a new ID, then everyone has to sign in with Steam again.</summary>
 		public string Key = string.Empty;
 
 		internal string GetAddress()
@@ -153,22 +153,44 @@ public static partial class WebControlPanel
 			return true;
 		}
 
+		public override bool UsesPassword => HasPasswords;
+
+		/// <summary>Everyone may connect. Until they are signed in they can't do anything else, see WebControlPanel.Login.cs</summary>
+		public override bool SignsInLater => true;
+
+		private static string GetPassword(IWebSocketConnection socket)
+		{
+			return socket.ConnectionInfo.Path?.TrimStart('/') ?? string.Empty;
+		}
+
 		public override bool OnSocketValidate(IWebSocketConnection socket)
 		{
-			return TryFindAccount(socket.ConnectionInfo.Path.TrimStart('/'), out _);
+			var password = GetPassword(socket);
+			// When nobody has a password anymore, the one that sent it gets told.
+			return password.Length == 0 || !HasPasswords || FindPasswordAccount(password) != null;
+		}
+
+		/// <summary>Passwords come in the path. They are from before connections to the port were encrypted, and so are the panels that send them.</summary>
+		protected override bool MayBePlain(IWebSocketConnection socket)
+		{
+			return GetPassword(socket).Length > 0;
 		}
 
 		public override void OnBridgeConnection(BridgeConnection connection)
 		{
-			if (TryFindAccount(connection.Socket.ConnectionInfo.Path.TrimStart('/'), out var account))
+			var password = GetPassword(connection.Socket);
+			if (FindPasswordAccount(password) is { } account)
 			{
 				Analytics.webcontrolpanel_clientconnect();
 				connection.Reference = account;
+				return;
 			}
+			connection.Reference = new PendingLogin { HasPassword = password.Length > 0 };
 		}
 
 		public override void OnBridgeDisconnection(BridgeConnection connection)
 		{
+			connectionDevices.Remove(connection.Id);
 		}
 	}
 

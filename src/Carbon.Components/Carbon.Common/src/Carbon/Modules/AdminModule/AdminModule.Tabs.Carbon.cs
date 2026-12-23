@@ -22,6 +22,7 @@ public partial class AdminModule
 		};
 		internal static readonly string[] LogVerbosity = new string[]
 		{
+			"Disabled",
 			"Normal",
 			"Level 1",
 			"Level 2",
@@ -297,7 +298,7 @@ public partial class AdminModule
 				tab.AddName(1, Singleton.GetPhrase("logging", ap.Player.UserIDString), TextAnchor.MiddleLeft);
 				{
 					tab.AddDropdown(1, Singleton.GetPhrase("logfilemode", ap.Player.UserIDString), ap => Config.Logging.LogFileMode, (ap, index) => { Config.Logging.LogFileMode = index; Community.Runtime.SaveConfig(); }, LogFileModes);
-					tab.AddDropdown(1, Singleton.GetPhrase("logverbosity", ap.Player.UserIDString), ap => Config.Logging.LogVerbosity, (ap, index) => { Config.Logging.LogVerbosity = index; Community.Runtime.SaveConfig(); }, LogVerbosity);
+					tab.AddDropdown(1, Singleton.GetPhrase("logverbosity", ap.Player.UserIDString), ap => Mathf.Clamp(Config.Logging.LogVerbosity, -1, LogVerbosity.Length - 2) + 1, (ap, index) => { Config.Logging.LogVerbosity = index - 1; Community.Runtime.SaveConfig(); }, LogVerbosity);
 					tab.AddDropdown(1, Singleton.GetPhrase("logseverity", ap.Player.UserIDString), ap => (int)Config.Logging.LogSeverity, (ap, index) => { Config.Logging.LogSeverity = (Carbon.Logging.Severity)index; Community.Runtime.SaveConfig(); }, Enum.GetNames(typeof(Carbon.Logging.Severity)));
 				}
 				tab.AddName(1, Singleton.GetPhrase("misc", ap.Player.UserIDString), TextAnchor.MiddleLeft);

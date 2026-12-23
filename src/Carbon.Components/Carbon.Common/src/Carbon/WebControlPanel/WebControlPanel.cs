@@ -98,6 +98,16 @@ public static partial class WebControlPanel
 		{
 			return;
 		}
+		if (read.Connection.Reference is PendingLogin { HasPassword: true })
+		{
+			// Not with a close code: Fleck drops the socket right after sending one, and then it sometimes never arrives.
+			AnswerLogin(read.Connection, LoginResult.NeedsSteam);
+			return;
+		}
+		if (rpc.BeforeLogin ? read.Connection.Reference is not PendingLogin : read.Connection.Reference is not Account)
+		{
+			return;
+		}
 		if (rpc.Conditions != null)
 		{
 			for (int i = 0; i < rpc.Conditions.Length; i++)
@@ -131,6 +141,8 @@ public static partial class WebControlPanel
 		public MethodInfo Method;
 		public uint MethodId;
 		public Condition[] Conditions;
+		/// <summary>Only for signing in. Everything else needs an account.</summary>
+		public bool BeforeLogin;
 
 		public void Setup(MethodInfo method)
 		{
@@ -144,6 +156,15 @@ public static partial class WebControlPanel
 			public virtual bool Test(BridgeConnection connection)
 			{
 				return true;
+			}
+
+			[AttributeUsage(AttributeTargets.Method)]
+			public class Owner : Condition
+			{
+				public override bool Test(BridgeConnection connection)
+				{
+					return connection.Reference is Account { IsOwner: true };
+				}
 			}
 
 			[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
@@ -168,6 +189,7 @@ public static partial class WebControlPanel
 				return;
 			}
 			Frame();
+			RunLogins();
 		}
 	}
 }

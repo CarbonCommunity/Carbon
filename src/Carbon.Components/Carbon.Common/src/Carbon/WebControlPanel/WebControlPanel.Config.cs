@@ -11,9 +11,24 @@ public static partial class WebControlPanel
 		if (!File.Exists(configFile))
 		{
 			SaveConfig();
+			RefreshOwner();
 			return;
 		}
-		config = JsonConvert.DeserializeObject<Config>(File.ReadAllText(configFile));
+		config = JsonConvert.DeserializeObject<Config>(File.ReadAllText(configFile)) ?? new();
+		config.Accounts = [.. (config.Accounts ?? []).Where(x => x != null)];
+		foreach (var account in config.Accounts)
+		{
+			account.SteamId = account.SteamId?.Trim() ?? string.Empty;
+			account.Permissions ??= new(false);
+			if (!SteamSignIn.IsSteamId(account.SteamId))
+			{
+				Logger.Warn($"The account {account.Name} of the Control Panel can't sign in: its SteamId in config.webpanel.json has to be 17 digits that start with 7656119");
+			}
+		}
+		config.Owner = config.Owner?.Trim() ?? string.Empty;
+		LoadPasswords();
+		RefreshOwner();
+		LoadDevices();
 
 		// Save the config in case we change the config structure
 		SaveConfig();
@@ -39,10 +54,17 @@ public static partial class WebControlPanel
 			serverInfo.maxConnectionsPerIp = config.BridgeServer.MaxConnectionsPerIp;
 			serverInfo.relay = GetRelayKey();
 			serverInfo.relayAddress = config.Relay.GetAddress();
-			if (serverInfo.relay != null && config.WebAccounts.Any(x => x.Password is not { Length: >= 12 }))
+			serverInfo.encryption = GetServerKey();
+			if (serverInfo.encryption == null)
 			{
-				Logger.Warn("An account of the Control Panel has a password with less than 12 characters. With the relay on, anyone who knows the server's ID can try to guess it, so make it longer in config.webpanel.json");
+				Logger.Warn("WebControlPanel couldn't start: Relay.Key in the config is damaged. Empty it to get a new one, which also changes the server's ID");
+				return;
 			}
+			if (ownerAccount == null)
+			{
+				Logger.Warn("The Control Panel has no owner, who signs in with Steam and manages the accounts. Run c.webpanel.setowner with your Steam ID");
+			}
+			WarnAboutPasswords();
 			(server ??= new Server()).Start(serverInfo);
 			if (Community.IsServerInitialized && !MAPINFO_CACHE.IsValid())
 			{
@@ -69,39 +91,54 @@ public static partial class WebControlPanel
 			Logger.Warn("WebControlPanel can't use the relay: its address in the config has to look like wss://relay.example.com, or be empty for Carbon's own");
 			return null;
 		}
+		return GetServerKey();
+	}
+
+	private static BridgeRelayKey serverKey;
+	private static string serverKeyText;
+
+	/// <summary>
+	/// The key this server proves itself with, through the relay and without it. Made the first time it's needed. Null when the one in the config is damaged.
+	/// </summary>
+	internal static BridgeRelayKey GetServerKey()
+	{
 		if (string.IsNullOrEmpty(config.Relay.Key))
 		{
 			config.Relay.Key = BridgeRelayKey.Create();
 			SaveConfig();
 		}
+		if (serverKeyText == config.Relay.Key)
+		{
+			return serverKey;
+		}
 		try
 		{
-			return new BridgeRelayKey(config.Relay.Key);
+			serverKey = new BridgeRelayKey(config.Relay.Key);
 		}
 		catch (Exception)
 		{
-			Logger.Warn("WebControlPanel can't use the relay: its key in the config is damaged. Empty it to get a new one, which also changes the server's ID");
-			return null;
+			serverKey = null;
 		}
+		serverKeyText = config.Relay.Key;
+		return serverKey;
 	}
 
-	public class Config
+	public partial class Config
 	{
 		/// <summary>Turns the web control panel on. It also needs a port or the relay.</summary>
 		public bool Enabled = false;
+		/// <summary>Steam ID of the owner, who can do everything and manages the accounts in the panel. Set it with c.webpanel.setowner.</summary>
+		public string Owner = string.Empty;
 		/// <summary>What the panel shows.</summary>
 		public PanelConfig Panel = new();
 		/// <summary>Where the panel listens and how many can connect.</summary>
 		public ServerConfig BridgeServer = new();
 		/// <summary>Reaching the panel through a relay instead of a port.</summary>
 		public RelayConfig Relay = new();
-		/// <summary>Who can connect. The password alone decides which account you get, so give each one its own.</summary>
-		public Account[] WebAccounts = [new()
-		{
-			Name = "owner",
-			Password = BridgeRelayKey.CreatePassword(),
-			Permissions = new Permissions(true)
-		}];
+		/// <summary>Who can sign in besides the owner. Easier to change in the panel, under Accounts.</summary>
+		public Account[] Accounts = [];
+		/// <summary>Sites the panel can be on when someone signs in with Steam. One on your own computer always works.</summary>
+		public string[] Pages = ["https://carbonmod.gg"];
 
 		public bool ShouldStartServer(out string reason)
 		{

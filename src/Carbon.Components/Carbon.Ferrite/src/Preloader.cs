@@ -32,6 +32,7 @@ public sealed class Preloader : IPreloader
 			return;
 		}
 
+		UnityInstall.Clean(root, context.Log, context.LogError);
 		FrameworkResolver.Install(managed);
 		AppDomain.CurrentDomain.SetData(ContextKey, context);
 
