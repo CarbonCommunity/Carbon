@@ -36,6 +36,19 @@ public partial class CorePlugin
 		arg.ReplyWith($"{steamId} is the owner of the WebControlPanel now");
 	}
 
+	[ConsoleCommand("webpanel.setpasswords", "Should accounts from before signing in with Steam still get into the WebControlPanel with their password")]
+	[AuthLevel(2)]
+	private void SetWebControlPanelPasswords(ConsoleSystem.Arg arg)
+	{
+		if (arg.HasArgs(1))
+		{
+			WebControlPanel.config.AllowPasswords = arg.GetBool(0, WebControlPanel.config.AllowPasswords);
+			WebControlPanel.SaveConfig();
+			WebControlPanel.RestartServer();
+		}
+		arg.ReplyWith(WebControlPanel.config.AllowPasswords ? $"Passwords work for {WebControlPanel.config.WebAccounts.Length} accounts" : "Passwords are off, everyone signs in with Steam");
+	}
+
 	[ConsoleCommand("webpanel.setport", "Update the WebControlPanel server port")]
 	[AuthLevel(2)]
 	private void SetWebControlPanelPort(ConsoleSystem.Arg arg)

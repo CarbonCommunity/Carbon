@@ -1,6 +1,5 @@
 ﻿using Facepunch;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace Carbon;
 
@@ -15,43 +14,25 @@ public static partial class WebControlPanel
 			RefreshOwner();
 			return;
 		}
-		var text = File.ReadAllText(configFile);
-		config = JsonConvert.DeserializeObject<Config>(text) ?? new();
+		config = JsonConvert.DeserializeObject<Config>(File.ReadAllText(configFile)) ?? new();
 		config.Accounts = [.. (config.Accounts ?? []).Where(x => x != null)];
 		foreach (var account in config.Accounts)
 		{
 			account.SteamId = account.SteamId?.Trim() ?? string.Empty;
 			account.Permissions ??= new(false);
+			if (!SteamSignIn.IsSteamId(account.SteamId))
+			{
+				Logger.Warn($"The account {account.Name} of the Control Panel can't sign in: its SteamId in config.webpanel.json has to be 17 digits that start with 7656119");
+			}
 		}
 		config.Owner = config.Owner?.Trim() ?? string.Empty;
-		TakeOldAccounts(text);
+		LoadPasswords();
 		RefreshOwner();
 		LoadDevices();
 
 		// Save the config in case we change the config structure
 		SaveConfig();
 		RestartServer();
-	}
-
-	/// <summary>
-	/// Accounts used to have a password, which goes away when the config gets saved. The names and rights stay, without anyone being able
-	/// to use them until they have a Steam ID.
-	/// </summary>
-	private static void TakeOldAccounts(string text)
-	{
-		if (JObject.Parse(text)["WebAccounts"] is not JArray old)
-		{
-			return;
-		}
-		// The one Carbon made was the owner's, who gets everything anyway.
-		var accounts = old.OfType<JObject>().Where(x => (string)x["Name"] != "owner").Select(x => new Account
-		{
-			Name = (string)x["Name"] ?? string.Empty,
-			Permissions = x["Permissions"]?.ToObject<Permissions>() ?? new(false)
-		}).ToArray();
-		config.Accounts = [.. config.Accounts, .. accounts];
-		Logger.Warn("The Control Panel has no passwords anymore, everyone signs in with Steam. The old ones were removed from config.webpanel.json"
-			+ (accounts.Length > 0 ? $". Accounts that need a Steam ID before they work again: {string.Join(", ", accounts.Select(x => x.Name))}. The owner can add it in the panel under Accounts" : string.Empty));
 	}
 
 	public static void SaveConfig()
@@ -73,15 +54,17 @@ public static partial class WebControlPanel
 			serverInfo.maxConnectionsPerIp = config.BridgeServer.MaxConnectionsPerIp;
 			serverInfo.relay = GetRelayKey();
 			serverInfo.relayAddress = config.Relay.GetAddress();
-			if (GetServerKey() == null)
+			serverInfo.encryption = GetServerKey();
+			if (serverInfo.encryption == null)
 			{
 				Logger.Warn("WebControlPanel couldn't start: Relay.Key in the config is damaged. Empty it to get a new one, which also changes the server's ID");
 				return;
 			}
 			if (ownerAccount == null)
 			{
-				Logger.Warn("The Control Panel has no owner, so nobody can sign in. Run c.webpanel.setowner with your Steam ID");
+				Logger.Warn("The Control Panel has no owner, who signs in with Steam and manages the accounts. Run c.webpanel.setowner with your Steam ID");
 			}
+			WarnAboutPasswords();
 			(server ??= new Server()).Start(serverInfo);
 			if (Community.IsServerInitialized && !MAPINFO_CACHE.IsValid())
 			{
@@ -140,11 +123,11 @@ public static partial class WebControlPanel
 		return serverKey;
 	}
 
-	public class Config
+	public partial class Config
 	{
 		/// <summary>Turns the web control panel on. It also needs a port or the relay.</summary>
 		public bool Enabled = false;
-		/// <summary>Steam ID of the owner, who can do everything and manages the accounts in the panel. Nobody can sign in while it's empty.</summary>
+		/// <summary>Steam ID of the owner, who can do everything and manages the accounts in the panel. Set it with c.webpanel.setowner.</summary>
 		public string Owner = string.Empty;
 		/// <summary>What the panel shows.</summary>
 		public PanelConfig Panel = new();

@@ -60,7 +60,7 @@ public static partial class WebControlPanel
 		public string PanelNonce;
 		public string ServerNonce;
 		public bool IsUsed;
-		/// <summary>It came with a password, from before Steam. All it gets to hear is that it needs Steam.</summary>
+		/// <summary>It came with a password, but there are none here anymore. All it gets to hear is that it needs Steam.</summary>
 		public bool HasPassword;
 	}
 
