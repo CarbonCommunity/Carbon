@@ -58,7 +58,7 @@ public partial class CorePlugin
 	{
 		public static bool Prefix(BaseCombatEntity __instance)
 		{
-			return WorldExtras.Invincible.Count == 0 || !WorldExtras.Invincible.Contains(__instance);
+			return !WorldExtras.Has(WorldExtras.Invincible, __instance);
 		}
 	}
 
@@ -67,10 +67,45 @@ public partial class CorePlugin
 	{
 		public static void Postfix(IOEntity __instance, ref bool __result)
 		{
-			if (__result && WorldExtras.Locked.Count != 0 && WorldExtras.Locked.Contains(__instance))
+			if (__result && WorldExtras.Has(WorldExtras.Locked, __instance))
 			{
 				__result = false;
 			}
+		}
+	}
+
+	/// <summary>Deployables of a map stand on props, which Rust doesn't take for something to stand on.</summary>
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(DestroyOnGroundMissing), "OnGroundMissing")]
+	public class DestroyOnGroundMissing_OnGroundMissing
+	{
+		public static bool Prefix(DestroyOnGroundMissing __instance)
+		{
+			return !WorldExtras.IsHeldUp(__instance.gameObject.ToBaseEntity());
+		}
+	}
+
+	/// <summary>Also what players of the same team get a place near each other from.</summary>
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(SpawnHandler), nameof(SpawnHandler.GetSpawnPoint))]
+	public class SpawnHandler_GetSpawnPoint
+	{
+		public static bool Prefix(ref BasePlayer.SpawnPoint __result)
+		{
+			if (WorldExtras.GetSpawnPoint() is not { } spawnPoint)
+			{
+				return true;
+			}
+
+			__result = spawnPoint;
+			return false;
+		}
+	}
+
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(LootContainer), nameof(LootContainer.PopulateLoot))]
+	public class LootContainer_PopulateLoot
+	{
+		public static bool Prefix(LootContainer __instance)
+		{
+			return !WorldExtras.FillLoot(__instance);
 		}
 	}
 }
