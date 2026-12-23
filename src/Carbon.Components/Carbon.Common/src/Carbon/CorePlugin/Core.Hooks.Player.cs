@@ -82,8 +82,12 @@ public partial class CorePlugin
 				break;
 		}
 	}
-	private void OnPlayerChat(BasePlayer player, string message, ConVar.Chat.ChatChannel channel)
+
+	/// <summary>Fired when the game or a plugin puts a message in the game's chat history.</summary>
+	public static event Action<ConVar.Chat.ChatEntry> ChatRecorded;
+
+	internal static void IOnChatRecorded(ConVar.Chat.ChatEntry entry)
 	{
-		WebControlPanel.OnPlayerChat(player, message, channel);
+		ChatRecorded?.Invoke(entry);
 	}
 }

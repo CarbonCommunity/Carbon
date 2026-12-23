@@ -25,3 +25,4 @@ using static Carbon.Components.MonoProfiler;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Carbon.Hooks.Base")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Carbon")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Carbon.WebPanel")]

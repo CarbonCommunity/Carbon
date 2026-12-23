@@ -24,8 +24,6 @@ public static partial class WebControlPanel
 	private const int SecondsInDay = 24 * 60 * 60;
 	private const int DeviceDays = 30;
 
-	/// <summary>Through the relay, tells a panel that still sends a password that this server has none.</summary>
-	internal const ushort CloseNeedsSteam = 4010;
 	private const ushort CloseTookTooLong = 4000;
 	private const ushort CloseSignedOut = 4011;
 
