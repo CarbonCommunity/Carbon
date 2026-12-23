@@ -42,4 +42,35 @@ public partial class CorePlugin
 			__instance.networkEntityScale = true;
 		}
 	}
+
+	/// <summary>Rust lets go of the map's file once the world is up, so what it holds for Carbon is read right before.</summary>
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(WorldSerialization), nameof(WorldSerialization.ClearMaps))]
+	public class WorldSerialization_ClearMaps
+	{
+		public static void Prefix(WorldSerialization __instance)
+		{
+			WorldExtras.Read(__instance);
+		}
+	}
+
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(BaseCombatEntity), nameof(BaseCombatEntity.Hurt), typeof(HitInfo))]
+	public class BaseCombatEntity_Hurt
+	{
+		public static bool Prefix(BaseCombatEntity __instance)
+		{
+			return WorldExtras.Invincible.Count == 0 || !WorldExtras.Invincible.Contains(__instance);
+		}
+	}
+
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(IOEntity), nameof(IOEntity.AllowWireConnections))]
+	public class IOEntity_AllowWireConnections
+	{
+		public static void Postfix(IOEntity __instance, ref bool __result)
+		{
+			if (__result && WorldExtras.Locked.Count != 0 && WorldExtras.Locked.Contains(__instance))
+			{
+				__result = false;
+			}
+		}
+	}
 }
