@@ -28,6 +28,31 @@ public class OxideILSwitch : BaseOxidePatch
     private static FieldInfo rustPluginTimer = AccessTools.Field(typeof(RustPlugin), "timer");
     private static MethodInfo pluginTimersLibrary = AccessTools.PropertyGetter(typeof(PluginTimers), nameof(PluginTimers.Library));
 
+    private static readonly Dictionary<string, string> redirects = new()
+    {
+        ["System.Void Oxide.Core.Libraries.Permission::GrantUserPermission(System.String, System.String, Oxide.Core.Plugins.Plugin)"] = nameof(OxideCompat.GrantUserPermission),
+        ["System.Void Oxide.Core.Libraries.Permission::GrantGroupPermission(System.String, System.String, Oxide.Core.Plugins.Plugin)"] = nameof(OxideCompat.GrantGroupPermission),
+        ["System.Void Oxide.Core.Libraries.Permission::RevokeUserPermission(System.String, System.String)"] = nameof(OxideCompat.RevokeUserPermission),
+        ["System.Void Oxide.Core.Libraries.Permission::RevokeGroupPermission(System.String, System.String)"] = nameof(OxideCompat.RevokeGroupPermission),
+        ["System.Void Oxide.Core.Libraries.Permission::AddUserGroup(System.String, System.String)"] = nameof(OxideCompat.AddUserGroup),
+        ["Oxide.Core.Libraries.UserData Oxide.Core.Libraries.Permission::GetUserData(System.String)"] = nameof(OxideCompat.GetUserData),
+        ["System.String Oxide.Core.Libraries.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)"] = nameof(OxideCompat.GetMessage1),
+        ["System.Void Oxide.Game.Rust.Libraries.Command::AddChatCommand(System.String, Oxide.Core.Plugins.Plugin, System.String)"] = nameof(OxideCompat.AddChatCommand2),
+        ["System.Void Oxide.Game.Rust.Libraries.Command::AddConsoleCommand(System.String, Oxide.Core.Plugins.Plugin, System.String)"] = nameof(OxideCompat.AddConsoleCommand2),
+        ["System.Void Oxide.Game.Rust.Libraries.Command::RemoveChatCommand(System.String, Oxide.Core.Plugins.Plugin)"] = nameof(OxideCompat.RemoveChatCommand),
+        ["System.Void Oxide.Core.Libraries.WebRequests::Enqueue(System.String, System.String, System.Action`2<System.Int32, System.String>, Oxide.Core.Plugins.Plugin, Oxide.Core.Libraries.RequestMethod, System.Collections.Generic.Dictionary`2<System.String, System.String>, System.Single, System.Net.DecompressionMethods)"] = nameof(OxideCompat.EnqueueWebRequest),
+        ["System.Void Oxide.Core.Libraries.WebRequests+WebRequest::Start()"] = nameof(OxideCompat.StartWebRequest),
+        ["System.Boolean Oxide.Core.Libraries.Timer+TimerInstance::DestroyToPool()"] = nameof(OxideCompat.DestroyTimer),
+        ["System.Boolean Oxide.Core.Plugins.Plugin::op_Implicit(Oxide.Core.Plugins.Plugin)"] = nameof(OxideCompat.IsPluginValid),
+        ["System.Boolean Oxide.Core.Plugins.Plugin::op_LogicalNot(Oxide.Core.Plugins.Plugin)"] = nameof(OxideCompat.IsPluginNull),
+        ["System.Double Oxide.Core.Plugins.Plugin::get_TotalHookTime()"] = nameof(OxideCompat.GetTotalHookTime),
+        ["Oxide.Core.Libraries.Plugins Oxide.Plugins.CSharpPlugin::plugins"] = nameof(OxideCompat.GetPlugins),
+        ["Oxide.Core.Libraries.Covalence.Covalence Oxide.Plugins.CSharpPlugin::covalence"] = nameof(OxideCompat.GetCovalence),
+        ["Oxide.Game.Rust.Libraries.Player Oxide.Plugins.RustPlugin::Player"] = nameof(OxideCompat.GetPlayer),
+        ["Oxide.Game.Rust.Libraries.Server Oxide.Plugins.RustPlugin::Server"] = nameof(OxideCompat.GetServer),
+        ["System.Void Oxide.Core.Plugins.Plugin::RaiseError(System.String)"] = nameof(OxideCompat.RaiseError),
+    };
+
     private static bool IsCarbon(ITypeDescriptor type)
     {
         return OxideHelpers.IsCarbon(type);
@@ -59,6 +84,20 @@ public class OxideILSwitch : BaseOxidePatch
                 for (int index = 0; index < body.Instructions.Count; index++)
                 {
                     CilInstruction CIL = body.Instructions[index];
+
+                    if (CIL.Operand is MemberReference rref &&
+                        rref.Parent is TypeReference rtw &&
+                        IsCarbon(rtw) &&
+                        (rref.Signature is not FieldSignature || CIL.OpCode == CilOpCodes.Ldfld) &&
+                        redirects.TryGetValue(rref.FullName, out string redirect))
+                    {
+                        if (CIL.OpCode == CilOpCodes.Callvirt || CIL.OpCode == CilOpCodes.Ldfld)
+                        {
+                            CIL.OpCode = CilOpCodes.Call;
+                        }
+                        CIL.Operand = importer.ImportMethod(AccessTools.Method(typeof(OxideCompat), redirect));
+                        continue;
+                    }
 
                     if (CIL.OpCode == CilOpCodes.Callvirt &&
                         CIL.Operand is MemberReference aref &&
