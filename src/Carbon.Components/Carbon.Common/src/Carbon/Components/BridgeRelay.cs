@@ -180,7 +180,8 @@ public sealed class BridgeRelay : IDisposable
 	private const int CloseTooSlow = 4031;
 	private const int CloseBroken = 4000;
 	private const int CloseReplaced = 4009;
-	private const int CloseNeedsSteam = WebControlPanel.CloseNeedsSteam;
+	/// <summary>Tells a panel that still sends a password that this server has none.</summary>
+	private const int CloseNeedsSteam = 4010;
 
 	private const int MaxFrame = 300 * 1024 + FrameHeader;
 	/// <summary>The terrain of a big map alone is 33 MB.</summary>

@@ -125,8 +125,6 @@ public partial class CorePlugin : VanillaPlugin
 			CommandLine.ExecuteCommands("+carbon.onserverinit", "cfg/server.cfg", lines);
 			Array.Clear(lines, 0, lines.Length);
 		}
-
-		WebControlPanel.ServerInit();
 	}
 
 	private void OnServerSave()

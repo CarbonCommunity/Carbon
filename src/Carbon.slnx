@@ -55,6 +55,10 @@
 			<Platform Project="x64" />
 			<Platform Solution="*|Ferrite" Project="Ferrite" />
 		</Project>
+		<Project Path="Carbon.Components/Carbon.WebPanel/Carbon.WebPanel.csproj">
+			<Platform Project="x64" />
+			<Platform Solution="*|Ferrite" Project="Ferrite" />
+		</Project>
 	</Folder>
 	<Folder Name="/Hooks/">
 		<Project Path="Carbon.Hooks/Carbon.Hooks.Base/Carbon.Hooks.Base.csproj">
