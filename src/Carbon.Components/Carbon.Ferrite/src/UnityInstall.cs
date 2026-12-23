@@ -66,7 +66,7 @@ public static class UnityInstall
 	public static void Clean(string root, Action<string> log, Action<string> logError)
 	{
 		var windows = Mentions(Path.Combine(root, WindowsMarker), "Carbon.Preloader.dll");
-		var linux = File.Exists(Path.Combine(root, LinuxMarker)) && Mentions(Path.Combine(root, "carbon", "tools", "environment.sh"), LinuxMarker);
+		var linux = File.Exists(Path.Combine(root, LinuxMarker));
 
 		if (!windows && !linux)
 		{

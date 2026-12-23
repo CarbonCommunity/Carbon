@@ -46,7 +46,7 @@ version, and their notes link to each other. The Ferrite branch follows the Rust
 
 The archive holds `carbon/` and `preload/Carbon.Ferrite.dll`. Extract it into the server's root and start the server with
 `RustDedicated` as usual. Linux archives also have a `carbon.sh`, for the panels and containers that start Carbon with it: it only
-runs `RustDedicated` with the same arguments. Carbon never writes to the server's own files (it only removes Carbon for Unity's, see below): only to `carbon/` and its `preload/Carbon.Ferrite.dll`, and Ferrite keeps what it patches in
+runs `RustDedicated` with the same arguments. `carbon/tools/environment.sh` is there for the ones that source it (LinuxGSM) and does nothing. Carbon never writes to the server's own files (it only removes Carbon for Unity's, see below): only to `carbon/` and its `preload/Carbon.Ferrite.dll`, and Ferrite keeps what it patches in
 `local/`.
 
 Ferrite calls each [preloader](https://github.com/Facepunch/Ferrite/blob/master/docs/mods/preload.md) in `preload/` first
