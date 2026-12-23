@@ -3,10 +3,10 @@
 namespace Carbon.Components;
 
 /// <summary>
-/// What a map holds besides what Rust reads: the cargo ship's route, Bradley patrols, connections between IO entities and
-/// options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
+/// What a map holds besides what Rust reads: the cargo ship's route, Bradley patrols, connections between IO entities, loot,
+/// shops, what comes back after it's gone, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
 /// </summary>
-public static class WorldExtras
+public static partial class WorldExtras
 {
 	public const string MapName = "carbon";
 	public const int Version = 1;
@@ -17,11 +17,16 @@ public static class WorldExtras
 	/// <summary>What the loaded map holds, null when it holds nothing for Carbon.</summary>
 	public static MapData Data { get; private set; }
 
-	/// <summary>The entities nothing can damage.</summary>
-	public static HashSet<BaseNetworkable> Invincible { get; } = [];
+	/// <summary>Network IDs of the entities nothing can damage. Rust reuses entity objects, so those don't say which one it is.</summary>
+	public static HashSet<ulong> Invincible { get; } = [];
 
-	/// <summary>The entities players can't pick up or wire.</summary>
-	public static HashSet<BaseNetworkable> Locked { get; } = [];
+	/// <summary>Network IDs of the entities players can't pick up or wire.</summary>
+	public static HashSet<ulong> Locked { get; } = [];
+
+	public static bool Has(HashSet<ulong> ids, BaseNetworkable entity)
+	{
+		return ids.Count != 0 && entity != null && entity.net != null && ids.Contains(entity.net.ID.Value);
+	}
 
 	private static bool _isSubscribed;
 
@@ -56,11 +61,13 @@ public static class WorldExtras
 		}
 
 		ApplyCargoPath();
+		ReadPlaced(serialization);
 
 		if (!_isSubscribed)
 		{
 			_isSubscribed = true;
 			Community.Runtime.Events.Subscribe(CarbonEvent.OnServerInitialized, _ => Apply());
+			Community.Runtime.Events.Subscribe(CarbonEvent.OnServerSave, _ => SaveState());
 		}
 	}
 
@@ -76,14 +83,19 @@ public static class WorldExtras
 
 		data.IsApplied = true;
 
+		LoadState();
+
 		var entities = FindEntities(data);
+		var isNew = !World.LoadedFromSave;
+
+		ApplyPlaced(entities);
 		var optionCount = 0;
 		var connectionCount = 0;
 
 		// Options first: a power source has to be on before what it feeds gets connected.
 		foreach (var options in data.Entities ?? [])
 		{
-			if (Find(entities, options.Entity) is { } entity && Try(() => ApplyOptions(entity, options), options.Entity))
+			if (Find(entities, options.Entity) is { } entity && Try(() => ApplyOptions(entity, options, isNew), options.Entity))
 			{
 				optionCount++;
 			}
@@ -106,8 +118,10 @@ public static class WorldExtras
 			}
 		}
 
+		StartRespawns();
+
 		Logger.Log($"Map extras: {data.Cargo?.Length ?? 0:n0} cargo ship points, {data.Bradley?.Length ?? 0:n0} Bradley patrols, " +
-			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities");
+			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points");
 	}
 
 	private static bool Try(Action action, EntityRef entity)
@@ -171,7 +185,10 @@ public static class WorldExtras
 	/// <summary>The entities the map's extras are about. They go by prefab and place, which also finds them after a restart.</summary>
 	private static Dictionary<int, BaseEntity> FindEntities(MapData data)
 	{
-		var wanted = new Dictionary<uint, List<EntityRef>>();
+		// By prefab and place: a map can have thousands of the same thing.
+		var wanted = new Dictionary<(uint, int, int), List<EntityRef>>();
+
+		static int Cell(float value) => Mathf.FloorToInt(value / 4f);
 
 		void Want(EntityRef entity)
 		{
@@ -180,9 +197,11 @@ public static class WorldExtras
 				return;
 			}
 
-			if (!wanted.TryGetValue(entity.Prefab, out var list))
+			var key = (entity.Prefab, Cell(entity.Position[0]), Cell(entity.Position[2]));
+
+			if (!wanted.TryGetValue(key, out var list))
 			{
-				wanted[entity.Prefab] = list = [];
+				wanted[key] = list = [];
 			}
 
 			list.Add(entity);
@@ -199,6 +218,11 @@ public static class WorldExtras
 			Want(options.Entity);
 		}
 
+		foreach (var placed in _placed)
+		{
+			Want(placed.Entity);
+		}
+
 		var found = new Dictionary<int, BaseEntity>();
 
 		if (wanted.Count == 0)
@@ -210,22 +234,43 @@ public static class WorldExtras
 
 		foreach (var networkable in BaseNetworkable.serverEntities)
 		{
-			if (networkable is not BaseEntity entity || !wanted.TryGetValue(entity.prefabID, out var list))
+			if (networkable is not BaseEntity entity)
 			{
 				continue;
 			}
 
 			var position = entity.transform.position;
 
-			foreach (var reference in list)
+			for (var x = Cell(position.x - EntityDistance); x <= Cell(position.x + EntityDistance); x++)
 			{
-				var distance = Vector3.Distance(position, reference.Position.ToVector3());
-
-				if (distance <= EntityDistance && (!distances.TryGetValue(reference.Index, out var best) || distance < best))
+				for (var z = Cell(position.z - EntityDistance); z <= Cell(position.z + EntityDistance); z++)
 				{
-					distances[reference.Index] = distance;
-					found[reference.Index] = entity;
+					if (!wanted.TryGetValue((entity.prefabID, x, z), out var list))
+					{
+						continue;
+					}
+
+					foreach (var reference in list)
+					{
+						var distance = Vector3.Distance(position, reference.Position.ToVector3());
+
+						if (distance <= EntityDistance && (!distances.TryGetValue(reference.Index, out var best) || distance < best))
+						{
+							distances[reference.Index] = distance;
+							found[reference.Index] = entity;
+						}
+					}
 				}
+			}
+		}
+
+		// What was saved knows better: a car isn't where the map has it anymore.
+		foreach (var (index, id) in _state.Ids)
+		{
+			if (BaseNetworkable.serverEntities.Find(new NetworkableId(id)) is BaseEntity entity && _placedByIndex.TryGetValue(index, out var placed) &&
+				placed.Entity.Prefab == entity.prefabID)
+			{
+				found[index] = entity;
 			}
 		}
 
@@ -292,8 +337,20 @@ public static class WorldExtras
 		from.ConnectTo(to, connection.Output, connection.Input, points, points.Select(_ => 0f).ToList(), [], color);
 	}
 
+	/// <summary>Keeps an entity from being damaged, decaying, falling apart and being picked up.</summary>
+	public static void Protect(BaseEntity entity)
+	{
+		Invincible.Add(entity.net.ID.Value);
+
+		if (entity is BaseCombatEntity combatEntity)
+		{
+			combatEntity.pickup.enabled = false;
+		}
+	}
+
 	/// <summary>Makes an entity behave as the map wants it to.</summary>
-	public static void ApplyOptions(BaseEntity entity, EntityData options)
+	/// <param name="isNew">Whether it just came into being. Otherwise the save knows better about what players can change.</param>
+	public static void ApplyOptions(BaseEntity entity, EntityData options, bool isNew)
 	{
 		// A door without a frame, or a wall without a floor, falls apart otherwise.
 		if (entity is StabilityEntity stabilityEntity)
@@ -301,14 +358,21 @@ public static class WorldExtras
 			stabilityEntity.grounded = true;
 		}
 
-		if (options.Invincible)
+		if (options.Invincible is { } isInvincible)
 		{
-			Invincible.Add(entity);
+			if (isInvincible)
+			{
+				Invincible.Add(entity.net.ID.Value);
+			}
+			else
+			{
+				Invincible.Remove(entity.net.ID.Value);
+			}
 		}
 
 		if (options.Locked)
 		{
-			Locked.Add(entity);
+			Locked.Add(entity.net.ID.Value);
 
 			if (entity is BaseCombatEntity combatEntity)
 			{
@@ -327,8 +391,11 @@ public static class WorldExtras
 			}
 		}
 
+		ApplyLoot(entity, options, isNew);
+		ApplyShop(entity, options);
+
 		// The save knows better from here on: players may have opened the door or changed its code since.
-		if (World.LoadedFromSave)
+		if (!isNew)
 		{
 			return;
 		}
@@ -385,9 +452,9 @@ public static class WorldExtras
 		codeLock.SetFlagLocal(BaseEntity.Flags.Locked, true);
 		codeLock.SendNetworkUpdate();
 
-		if (Invincible.Contains(entity))
+		if (Has(Invincible, entity))
 		{
-			Invincible.Add(codeLock);
+			Invincible.Add(codeLock.net.ID.Value);
 		}
 	}
 
@@ -494,6 +561,9 @@ public static class WorldExtras
 		[JsonProperty("bradley")] public BradleyData[] Bradley { get; set; }
 		[JsonProperty("connections")] public ConnectionData[] Connections { get; set; }
 		[JsonProperty("entities")] public EntityData[] Entities { get; set; }
+		[JsonProperty("rules")] public RulesData Rules { get; set; }
+		[JsonProperty("loot")] public LootData[] Loot { get; set; }
+		[JsonProperty("shops")] public ShopData[] Shops { get; set; }
 		[JsonIgnore] internal bool IsApplied { get; set; }
 	}
 
@@ -518,12 +588,21 @@ public static class WorldExtras
 	public class EntityData
 	{
 		[JsonProperty("entity")] public EntityRef Entity { get; set; }
-		[JsonProperty("invincible")] public bool Invincible { get; set; }
+		[JsonProperty("invincible")] public bool? Invincible { get; set; }
 		[JsonProperty("locked")] public bool Locked { get; set; }
 		[JsonProperty("on")] public bool? On { get; set; }
 		[JsonProperty("powered")] public bool Powered { get; set; }
 		[JsonProperty("code")] public string Code { get; set; }
 		[JsonProperty("skin")] public string Skin { get; set; }
+
+		/// <summary>The minutes until it's back after it's gone. 0 is never, null leaves it to the rules of the map.</summary>
+		[JsonProperty("respawnMinutes")] public float? RespawnMinutes { get; set; }
+
+		/// <summary>The name of the loot that goes into it.</summary>
+		[JsonProperty("loot")] public string Loot { get; set; }
+
+		/// <summary>The name of the shop it is.</summary>
+		[JsonProperty("shop")] public string Shop { get; set; }
 	}
 
 	/// <summary>Points at an entity of the map.</summary>
