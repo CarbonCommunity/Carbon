@@ -23,19 +23,19 @@ public static partial class WebControlPanel
 	private static void RPC_Accounts(BridgeRead read)
 	{
 		var write = StartRpcResponse();
-		write.WriteObject(config.Accounts.Length + 1);
-		WriteAccount(write, ownerAccount);
-		for (int i = 0; i < config.Accounts.Length; i++)
+		Account[] all = [ownerAccount, .. config.Accounts.Where(x => SteamSignIn.IsSteamId(x.SteamId)), .. config.WebAccounts];
+		write.WriteObject(all.Length);
+		for (int i = 0; i < all.Length; i++)
 		{
-			WriteAccount(write, config.Accounts[i]);
+			WriteAccount(write, all[i]);
 		}
 		SendRpcResponse(read.Connection, write);
 	}
 
 	private static void WriteAccount(BridgeWrite write, Account account)
 	{
-		var known = devices.TryGetValue(account.SteamId, out var signedIn) ? signedIn.Where(x => !IsExpired(x)).ToArray() : [];
-		write.WriteObject(account.SteamId);
+		var known = devices.TryGetValue(account.SteamId ?? string.Empty, out var signedIn) ? signedIn.Where(x => !IsExpired(x)).ToArray() : [];
+		write.WriteObject(account.SteamId ?? string.Empty);
 		write.WriteObject(account.Name ?? string.Empty);
 		write.WriteObject(account.IsOwner);
 		write.WriteObject(IsAccountConnected(account));
@@ -57,6 +57,9 @@ public static partial class WebControlPanel
 		var steamId = read.String().Trim();
 		var name = read.String(60).Trim();
 		var permissions = Permissions.Deserialize(read);
+		// An account with a password that this one takes the place of.
+		var isReplacing = read.Bool();
+		var oldName = read.String(60);
 		if (!SteamSignIn.IsSteamId(steamId))
 		{
 			RpcResponse(read, "That isn't a Steam ID. It has 17 digits and starts with 7656119.");
@@ -72,8 +75,7 @@ public static partial class WebControlPanel
 			name = steamId;
 		}
 
-		// One that comes from the time of passwords gets its Steam ID this way.
-		var account = FindAccount(steamId) ?? Array.Find(config.Accounts, x => string.IsNullOrEmpty(x.SteamId) && x.Name == name);
+		var account = FindAccount(steamId);
 		if (account == null)
 		{
 			account = new();
@@ -86,6 +88,11 @@ public static partial class WebControlPanel
 		Logger.Log($"{ownerAccount.Name} saved the Control Panel account of {name} [{steamId}]");
 
 		SendPermissions(account);
+		if (isReplacing && FindPasswordAccountByName(oldName) is { } old)
+		{
+			RemovePasswordAccount(old);
+			Logger.Log($"The password of {oldName} doesn't work anymore, {name} [{steamId}] signs in with Steam");
+		}
 		RpcResponse(read, string.Empty);
 	}
 
@@ -94,8 +101,15 @@ public static partial class WebControlPanel
 	private static void RPC_RemoveAccount(BridgeRead read)
 	{
 		var steamId = read.String().Trim();
-		var name = read.String(60).Trim();
-		var account = Array.Find(config.Accounts, x => (x.SteamId ?? string.Empty) == steamId && (steamId.Length > 0 || x.Name == name));
+		var name = read.String(60);
+		if (steamId.Length == 0 && FindPasswordAccountByName(name) is { } old)
+		{
+			RemovePasswordAccount(old);
+			Logger.Log($"{ownerAccount.Name} removed the Control Panel account of {name}, which had a password");
+			RpcResponse(read, string.Empty);
+			return;
+		}
+		var account = Array.Find(config.Accounts, x => x.SteamId == steamId);
 		if (account == null)
 		{
 			RpcResponse(read, "This account is gone already.");
@@ -212,6 +226,12 @@ public static partial class WebControlPanel
 
 		[JsonIgnore]
 		public bool IsOwner { get; internal set; }
+
+		/// <summary>For Newtonsoft: the ones with a password have none.</summary>
+		public bool ShouldSerializeSteamId()
+		{
+			return this is not PasswordAccount;
+		}
 
 		public static bool HasPermission(BridgeConnection connection, PermissionTypes permission)
 		{
