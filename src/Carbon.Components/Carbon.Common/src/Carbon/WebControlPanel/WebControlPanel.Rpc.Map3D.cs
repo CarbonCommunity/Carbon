@@ -363,11 +363,12 @@ public static partial class WebControlPanel
 	{
 		return Task.Run(() =>
 		{
-			using var stream = new MemoryStream();
-			using var writer = new BinaryWriter(stream);
-			writeData(writer);
-			writer.Flush();
-			return CompressBytes(stream.ToArray());
+			using var output = new MemoryStream();
+			using (var writer = new BinaryWriter(new BufferedStream(new GZipStream(output, System.IO.Compression.CompressionLevel.Fastest), 64 * 1024)))
+			{
+				writeData(writer);
+			}
+			return output.ToArray();
 		});
 	}
 

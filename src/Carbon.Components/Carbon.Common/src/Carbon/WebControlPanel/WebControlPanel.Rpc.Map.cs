@@ -91,7 +91,6 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.MapData)]
 	private static void RPC_LoadMap(BridgeRead read)
 	{
-		var heightMap = TerrainMeta.HeightMap.ToByteArray();
 		var write = StartRpcResponse();
 
 		using var mapInfo = MapData.Parse(World.Serialization.world);

@@ -14,6 +14,7 @@ public static partial class WebControlPanel
 		var range = EntitySearchRange.Parse(filter);
 
 		const CompareOptions comparison = CompareOptions.OrdinalIgnoreCase;
+		var isNumber = IsNumber(range.isValid ? range.filter : filter);
 		using var entities = Pool.Get<PooledList<BaseEntity>>();
 
 		switch (range.isValid)
@@ -37,7 +38,7 @@ public static partial class WebControlPanel
 
 					if (!entity.GetType().Name.Contains(range.filter, comparison) &&
 					    !entity.PrefabName.Contains(range.filter, comparison) &&
-					    !entity.net.ID.Value.ToString().Contains(range.filter, comparison))
+					    !(isNumber && entity.net.ID.Value.ToString().Contains(range.filter, comparison)))
 					{
 						entities.RemoveAt(i);
 					}
@@ -61,7 +62,7 @@ public static partial class WebControlPanel
 
 					if (entity.GetType().Name.Contains(filter, comparison) ||
 					    entity.PrefabName.Contains(filter, comparison) ||
-					    entity.net.ID.Value.ToString().Contains(filter, comparison))
+					    (isNumber && entity.net.ID.Value.ToString().Contains(filter, comparison)))
 					{
 						entities.Add(entity);
 					}
@@ -85,6 +86,12 @@ public static partial class WebControlPanel
 		SendRpcResponse(read.Connection, write);
 	}
 
+	/// <summary>Only then a net ID can have it in it. Making text of every one takes a lot of memory.</summary>
+	private static bool IsNumber(string filter)
+	{
+		return !string.IsNullOrEmpty(filter) && filter.All(char.IsDigit);
+	}
+
 	private const int MaxEntityPlaces = 10000;
 
 	/// <summary>Every prefab that is in the world, and how many there are of it.</summary>
@@ -93,7 +100,7 @@ public static partial class WebControlPanel
 	private static void RPC_EntityKinds(BridgeRead read)
 	{
 		var filter = EntityFilter.Read(read);
-		var kinds = new Dictionary<uint, (BaseEntity example, int count)>();
+		var kinds = Pool.Get<Dictionary<uint, (BaseEntity example, int count)>>();
 		var values = BaseNetworkable.serverEntities.entityList.Values;
 		for (int i = 0; i < values.Count; i++)
 		{
@@ -114,6 +121,7 @@ public static partial class WebControlPanel
 			write.WriteObject(kind.Value.example.GetType().Name);
 			write.WriteObject(kind.Value.count);
 		}
+		Pool.FreeUnmanaged(ref kinds);
 		SendRpcResponse(read.Connection, write);
 	}
 
