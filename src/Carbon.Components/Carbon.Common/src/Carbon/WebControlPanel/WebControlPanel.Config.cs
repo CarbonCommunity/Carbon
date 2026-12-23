@@ -27,7 +27,9 @@ public static partial class WebControlPanel
 		}
 		config.Owner = config.Owner?.Trim() ?? string.Empty;
 		LoadPasswords();
+		LoadGroups();
 		RefreshOwner();
+		RefreshRights();
 		LoadDevices();
 
 		// Save the config in case we change the config structure
@@ -135,6 +137,8 @@ public static partial class WebControlPanel
 		public ServerConfig BridgeServer = new();
 		/// <summary>Reaching the panel through a relay instead of a port.</summary>
 		public RelayConfig Relay = new();
+		/// <summary>Rights for several accounts at once. Easier to change in the panel, under Accounts.</summary>
+		public Group[] Groups = [];
 		/// <summary>Who can sign in besides the owner. Easier to change in the panel, under Accounts.</summary>
 		public Account[] Accounts = [];
 		/// <summary>Sites the panel can be on when someone signs in with Steam. One on your own computer always works.</summary>
