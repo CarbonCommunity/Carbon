@@ -5,16 +5,21 @@ namespace Carbon;
 
 /// <summary>
 /// Files in the folder Rust runs in. Only for the owner: whoever can change a plugin can do anything on the server.
-/// Text can be changed. Everything else is only listed. Nothing is made, moved or deleted.
+/// Only text opens and can be changed. Everything can be renamed, moved and deleted, except what the panel itself needs.
 /// </summary>
 public static partial class WebControlPanel
 {
-	/// <summary>Largest file that opens whole and can be changed. Rust reads text over 4 MB as empty, so this has to stay well below.</summary>
-	private const int MaxFileSize = 2 * 1024 * 1024;
+	/// <summary>Largest file that opens whole and can be changed.</summary>
+	private const int MaxFileSize = 5 * 1024 * 1024;
+	/// <summary>
+	/// It travels as UTF-8, where text from other encodings gets longer. Together with the rest it has to stay below <see cref="BridgeCipher.MaxIncoming"/>.
+	/// </summary>
+	private const int MaxFileTextLength = 15 * 1024 * 1024 / 2;
 	/// <summary>How much of the end of a larger one is shown, most often a log.</summary>
 	private const int FileTailSize = 512 * 1024;
 	private const int MaxFilesListed = 10_000;
 	private const int MaxFilePathLength = 4096;
+	private const int MaxFileNameLength = 255;
 
 	private enum FileKinds
 	{
@@ -132,7 +137,8 @@ public static partial class WebControlPanel
 		var version = read.StringRaw(128);
 		var isForced = read.Bool();
 		var length = read.Int32();
-		var text = read.StringRaw();
+		// Without a length Rust reads anything over 4 MB as empty.
+		var text = read.StringRaw(MaxFileTextLength);
 
 		var isConflict = false;
 		var newVersion = string.Empty;
@@ -140,22 +146,22 @@ public static partial class WebControlPanel
 		var problem = TryFiles(() =>
 		{
 			// Text that is too long or that broke off arrives empty, and would wipe the file.
-			if (length is < 0 or > MaxFileSize || Encoding.UTF8.GetByteCount(text) != length)
+			if (length is < 0 or > MaxFileTextLength || Encoding.UTF8.GetByteCount(text) != length)
 			{
-				throw new FileProblem($"This is too large to save here. At most {MaxFileSize / 1024 / 1024} MB work.");
+				throw new FileProblem(TooLargeToSave);
 			}
 			var info = FindTextFile(path);
 			var file = ReadFileText(info);
 			if (!file.CanSave)
 			{
-				throw new FileProblem(file.IsCut ? "This file is too large to change here." : "This file isn't in an encoding that can be saved without damage.");
+				throw new FileProblem("This file is too large to change here.");
 			}
 			if (!isForced && file.Version != version)
 			{
 				isConflict = true;
 				throw new FileProblem("This file changed on the server since you opened it.");
 			}
-			byte[] bytes = [.. file.Encoding.GetPreamble(), .. file.Encoding.GetBytes(text)];
+			var bytes = EncodeFileText(file, text);
 			WriteFile(info.FullName, bytes, file.Bytes);
 			info.Refresh();
 			GetFileFacts(info, out size, out modified);
@@ -163,6 +169,218 @@ public static partial class WebControlPanel
 			Logger.Log($"{ownerAccount.Name} changed {path} in the Control Panel");
 		});
 		RpcResponse(read, problem, isConflict, newVersion, size, modified);
+	}
+
+	/// <summary>Makes an empty text file or a folder. Answers with its path.</summary>
+	[WebCall]
+	[WebCall.Condition.Owner]
+	private static void RPC_FileCreate(BridgeRead read)
+	{
+		var folderPath = read.StringRaw(MaxFilePathLength);
+		var name = read.StringRaw(MaxFilePathLength);
+		var isFolder = read.Bool();
+		var path = string.Empty;
+		var problem = TryFiles(() =>
+		{
+			var folder = FindFolder(folderPath);
+			var target = GetFreePath(folder, name);
+			if (isFolder)
+			{
+				Directory.CreateDirectory(target);
+			}
+			else if (BinaryExtensions.Contains(Path.GetExtension(name)))
+			{
+				throw new FileProblem($"Files ending in {Path.GetExtension(name)} aren't text, so they can't be made here.");
+			}
+			else
+			{
+				// Fails instead of emptying one that came up in between.
+				new FileStream(target, FileMode.CreateNew, FileAccess.Write).Dispose();
+			}
+			path = JoinFilePath(folderPath, name);
+			Logger.Log($"{ownerAccount.Name} made {path} in the Control Panel");
+		});
+		RpcResponse(read, problem, path);
+	}
+
+	/// <summary>Gives a file or folder another name, another folder or both. Never replaces anything. Answers with its new path.</summary>
+	[WebCall]
+	[WebCall.Condition.Owner]
+	private static void RPC_FileMove(BridgeRead read)
+	{
+		var path = read.StringRaw(MaxFilePathLength);
+		var folderPath = read.StringRaw(MaxFilePathLength);
+		var name = read.StringRaw(MaxFilePathLength);
+		var newPath = string.Empty;
+		var problem = TryFiles(() =>
+		{
+			var entry = FindFile(path);
+			CheckMayGo(entry, path);
+			var folder = FindFolder(folderPath);
+			if (entry is DirectoryInfo && $"{folderPath}/".StartsWith($"{path}/", StringComparison.Ordinal))
+			{
+				throw new FileProblem("A folder can't go into itself.");
+			}
+			newPath = JoinFilePath(folderPath, name);
+			if (newPath == path)
+			{
+				return;
+			}
+			var target = GetFreePath(folder, name, entry);
+			var from = entry.FullName;
+			if (string.Equals(from, target, StringComparison.OrdinalIgnoreCase))
+			{
+				// Only other capitals. Where those don't count it would be in its own way.
+				var between = Path.Combine(folder.FullName, $"{Guid.NewGuid():N}.tmp");
+				MoveEntry(entry, from, between);
+				try
+				{
+					MoveEntry(entry, between, target);
+				}
+				catch
+				{
+					MoveEntry(entry, between, from);
+					throw;
+				}
+			}
+			else
+			{
+				MoveEntry(entry, from, target);
+			}
+			Logger.Log($"{ownerAccount.Name} moved {path} to {newPath} in the Control Panel");
+		});
+		RpcResponse(read, problem, newPath);
+
+		static void MoveEntry(FileSystemInfo entry, string from, string to)
+		{
+			if (entry is DirectoryInfo)
+			{
+				Directory.Move(from, to);
+			}
+			else
+			{
+				File.Move(from, to);
+			}
+		}
+	}
+
+	/// <summary>Deletes a file, or a folder with everything in it. There is no way back.</summary>
+	[WebCall]
+	[WebCall.Condition.Owner]
+	private static void RPC_FileDelete(BridgeRead read)
+	{
+		var path = read.StringRaw(MaxFilePathLength);
+		var problem = TryFiles(() =>
+		{
+			var entry = FindFile(path);
+			CheckMayGo(entry, path);
+			if (entry is DirectoryInfo folder)
+			{
+				CheckNoLinks(folder, path);
+				folder.Delete(true);
+			}
+			else
+			{
+				entry.Delete();
+			}
+			Logger.Log($"{ownerAccount.Name} deleted {path} in the Control Panel");
+		});
+		RpcResponse(read, problem);
+	}
+
+	private const string KeepsPanelKeys = "This file holds the keys of the panel, so it stays where it is.";
+
+	private static DirectoryInfo FindFolder(string path)
+	{
+		return FindFile(path) as DirectoryInfo ?? throw new FileProblem("This isn't a folder.");
+	}
+
+	private static string JoinFilePath(string folder, string name)
+	{
+		return folder.Length == 0 ? name : $"{folder}/{name}";
+	}
+
+	/// <summary>
+	/// The server's folder, the files with the panel's keys and the folders around them stay. Somewhere else the keys would open like any other file.
+	/// </summary>
+	private static void CheckMayGo(FileSystemInfo entry, string path)
+	{
+		if (path.Length == 0)
+		{
+			throw new FileProblem("This is the folder of the server itself.");
+		}
+		if (GetFileKind(entry) == FileKinds.Closed)
+		{
+			throw new FileProblem(KeepsPanelKeys);
+		}
+		if (entry is not DirectoryInfo)
+		{
+			return;
+		}
+		var start = entry.FullName + Path.DirectorySeparatorChar;
+		foreach (var closed in new[] { Defines.GetWebPanelConfigFile(), Defines.GetWebPanelDevicesFile() })
+		{
+			if (Path.GetFullPath(closed).StartsWith(start, StringComparison.OrdinalIgnoreCase))
+			{
+				throw new FileProblem("The panel runs from this folder, so it has to stay.");
+			}
+		}
+	}
+
+	/// <summary>What a link leads to can be anywhere on the machine, and must never be deleted along with the folder.</summary>
+	private static void CheckNoLinks(DirectoryInfo folder, string path)
+	{
+		foreach (var entry in folder.EnumerateFileSystemInfos())
+		{
+			var entryPath = $"{path}/{entry.Name}";
+			if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+			{
+				throw new FileProblem($"{entryPath} is a link to somewhere else. Remove it on the machine first.");
+			}
+			if (entry is DirectoryInfo inner)
+			{
+				CheckNoLinks(inner, entryPath);
+			}
+		}
+	}
+
+	/// <summary>Where something new with this name goes. The name has to work on every system, and has to be free. <c>self</c> may have it already.</summary>
+	private static string GetFreePath(DirectoryInfo folder, string name, FileSystemInfo self = null)
+	{
+		if (string.IsNullOrWhiteSpace(name) || name is "." or "..")
+		{
+			throw new FileProblem("It needs a name.");
+		}
+		if (Encoding.UTF8.GetByteCount(name) > MaxFileNameLength)
+		{
+			throw new FileProblem("This name is too long.");
+		}
+		if (name.Any(x => char.IsControl(x) || "<>:\"/\\|?*".IndexOf(x) >= 0))
+		{
+			throw new FileProblem("A name can't have any of these in it: < > : \" / \\ | ? *");
+		}
+		if (name[0] == ' ' || name[^1] is ' ' or '.')
+		{
+			throw new FileProblem("A name can't start with a space, or end with a space or a dot.");
+		}
+		var stem = name.Split('.')[0].TrimEnd().ToUpperInvariant();
+		if (stem is "CON" or "PRN" or "AUX" or "NUL" || (stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsDigit(stem[3])))
+		{
+			throw new FileProblem("Windows keeps this name for itself.");
+		}
+
+		var path = Path.Combine(folder.FullName, name);
+		if (IsClosedFile(path, Defines.GetWebPanelConfigFile()) || IsClosedFile(path, Defines.GetWebPanelDevicesFile()))
+		{
+			throw new FileProblem("The panel keeps this name for its keys.");
+		}
+		var isSelf = self != null && string.Equals(path, self.FullName, StringComparison.OrdinalIgnoreCase);
+		// The listing also has links that lead nowhere.
+		if ((!isSelf && (File.Exists(path) || Directory.Exists(path))) || folder.EnumerateFileSystemInfos().Any(x => x.Name == name))
+		{
+			throw new FileProblem($"There already is something called {name} there.");
+		}
+		return path;
 	}
 
 	/// <summary>Runs it and says what went wrong, or nothing.</summary>
@@ -269,6 +487,25 @@ public static partial class WebControlPanel
 		public bool CanSave;
 	}
 
+	private static readonly string TooLargeToSave = $"This is too large to save here. At most {MaxFileSize / 1024 / 1024} MB work.";
+
+	/// <summary>Every byte is one character, so whatever isn't changed comes back exactly as it was.</summary>
+	private static readonly Encoding SingleByteEncoding = Encoding.GetEncoding(28591, new EncoderExceptionFallback(), new DecoderExceptionFallback());
+
+	private static byte[] EncodeFileText(FileText file, string text)
+	{
+		try
+		{
+			byte[] bytes = [.. file.Encoding.GetPreamble(), .. file.Encoding.GetBytes(text)];
+			return bytes.Length <= MaxFileSize ? bytes : throw new FileProblem(TooLargeToSave);
+		}
+		catch (EncoderFallbackException ex)
+		{
+			var character = ex.CharUnknown != 0 ? ex.CharUnknown.ToString() : $"{ex.CharUnknownHigh}{ex.CharUnknownLow}";
+			throw new FileProblem($"This file is in an old encoding, {file.EncodingName}, that has no {character}. Take it out to save.");
+		}
+	}
+
 	private static FileText ReadFileText(FileInfo info)
 	{
 		// Logs are being written to while they are read.
@@ -311,10 +548,10 @@ public static partial class WebControlPanel
 		}
 		catch (DecoderFallbackException)
 		{
-			// Old Windows files. Good enough to read them, but not to write them back.
-			file.Text = Encoding.GetEncoding(28591).GetString(file.Bytes, skip, file.Bytes.Length - skip);
-			file.EncodingName = "Unknown encoding";
-			file.CanSave = false;
+			// Old Windows files, most often.
+			file.Encoding = SingleByteEncoding;
+			file.EncodingName = "Latin-1";
+			file.Text = file.Encoding.GetString(file.Bytes);
 		}
 		// Colors in logs are made with 0x1B.
 		if (file.Text.Count(x => x < ' ' && x is not ('\t' or '\r' or '\n' or '\f' or '\x1B')) > file.Text.Length / 50)
