@@ -43,7 +43,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 	public static HashSet<string> ConditionalSymbols { get; } = new();
 
 	/// <summary>Whether a source may use RUST_/CARBON_ version conditionals (see <see cref="HookCaller.HandleVersionConditionals"/>).</summary>
-	private static bool HasVersionConditionals(string content)
+	internal static bool HasVersionConditionals(string content)
 	{
 		return !string.IsNullOrEmpty(content) &&
 		       (content.IndexOf("_ABV_", StringComparison.Ordinal) >= 0 ||
@@ -159,7 +159,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 			_referenceCache[correctedName] = PortableExecutableReference.CreateFromStream(stream);
 		}
 	}
-	private void _injectReference(string id, string name, List<MetadataReference> references, string[] directories, bool direct = false, bool allowCache = true)
+	private static void _injectReference(string id, string name, List<MetadataReference> references, string[] directories, bool direct = false, bool allowCache = true)
 	{
 		if (allowCache && _referenceCache.TryGetValue(name, out var reference))
 		{
@@ -201,7 +201,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 			_referenceCache[name] = processedReference;
 		}
 	}
-	private void _injectExtensionReference(string name, List<MetadataReference> references)
+	private static void _injectExtensionReference(string name, List<MetadataReference> references)
 	{
 		if (_extensionReferenceCache.TryGetValue(name, out var reference))
 		{
@@ -222,10 +222,10 @@ public class ScriptCompilationThread : BaseThreadedJob
 			_extensionReferenceCache.Add(name, processedReference);
 		}
 	}
-	private List<MetadataReference> _addReferences()
+	/// <summary>What every plugin compiles against: Rust, Carbon, packages, modules and extensions. Only on the main thread.</summary>
+	internal static List<MetadataReference> GetSharedReferences(string id)
 	{
 		var references = new List<MetadataReference>();
-		var id = Path.GetFileNameWithoutExtension(InitialSource.FilePath);
 
 #if FERRITE
 		references.AddRange(FerriteCompilation.References.Values);
@@ -310,6 +310,171 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 		return references;
 	}
+	/// <summary>Adds what the '// Reference:' lines of a plugin ask for. Only on the main thread.</summary>
+	internal static void AddRequestedReferences(List<MetadataReference> references, IEnumerable<string> requested, List<string> missing, string fileName)
+	{
+		foreach (var reference in requested)
+		{
+			try
+			{
+				if (_referenceCache.ContainsKey(reference))
+				{
+					continue;
+				}
+
+				var extensionFile = Path.Combine(Defines.GetExtensionsFolder(), $"{reference}.dll");
+				if (OsEx.File.Exists(extensionFile))
+				{
+					if (!_extensionReferenceCache.TryGetValue(Path.GetFileName(extensionFile), out var loaded) || !references.Contains(loaded))
+					{
+						_injectExtensionReference(extensionFile, references);
+					}
+					continue;
+				}
+
+				var libFile = Path.Combine(Defines.GetLibFolder(), $"{reference}.dll");
+				if (OsEx.File.Exists(libFile))
+				{
+					_injectReference(reference, libFile, references, _libraryDirectories);
+					continue;
+				}
+
+				var managedFile = Defines.GetRustAssemblyFile($"{reference}.dll");
+				if (OsEx.File.Exists(managedFile))
+				{
+#if FERRITE
+					if (AssemblyContexts.ReferencesUnity(managedFile))
+					{
+						Logger.Warn($" '{reference}' was built for Unity: keep it in '{Defines.GetLibFolder()}'. In the server's bin, anything that loads it before Carbon gets it unadapted");
+					}
+#endif
+					_injectReference(reference, managedFile, references, _libraryDirectories);
+					continue;
+				}
+
+				missing.Add(reference);
+			}
+			catch (Exception exception)
+			{
+				Logger.Error($"Failed loading reference for '{fileName}': {reference}", exception);
+			}
+		}
+	}
+
+	/// <summary>The compiled plugin a '// Requires:' line asks for, or null while it isn't there.</summary>
+	internal static byte[] GetCompiledPlugin(string name)
+	{
+		return _getPlugin(name);
+	}
+
+	/// <summary>The preprocessor symbols a plugin compiles with, apart from the ones that compare versions.</summary>
+	internal static void AddConditionals(List<string> conditionals, string pluginFile)
+	{
+		try
+		{
+			conditionals.AddRange(Community.Runtime.Config.Compiler.ConditionalCompilationSymbols);
+		}
+		catch (Exception ex)
+		{
+			Logger.Error($"Failed referencing conditional compilation symbols", ex);
+		}
+		conditionals.AddRange(ConditionalSymbols);
+
+#if WIN
+		conditionals.Add("WIN");
+#else
+		conditionals.Add("UNIX");
+#endif
+
+#if MINIMAL
+		conditionals.Add("MINIMAL");
+#endif
+
+#if RUST_STAGING
+		conditionals.Add("RUST_STAGING");
+#elif RUST_RELEASE
+		conditionals.Add("RUST_RELEASE");
+#elif RUST_AUX01
+		conditionals.Add("RUST_AUX01");
+#elif RUST_AUX02
+		conditionals.Add("RUST_AUX02");
+#elif RUST_AUX03
+		conditionals.Add("RUST_AUX03");
+#elif RUST_AUX04
+		conditionals.Add("RUST_AUX04");
+#elif EXPERIMENTAL
+		conditionals.Add("EXPERIMENTAL");
+#endif
+
+		if (Carbon.Components.Modifier.Active.HasPlugin(Path.GetFileNameWithoutExtension(pluginFile)))
+		{
+			conditionals.Add("MODIFIERS_PATCHED");
+		}
+	}
+
+	/// <summary>
+	/// Rewrites the sources to what gets compiled, and answers with the options to parse them with. Lines stay where they are.
+	/// Quiet is for text someone is still typing.
+	/// </summary>
+	internal static CSharpParseOptions PrepareSources(List<SourceFile> sources, List<string> conditionals, string pluginName, bool isQuiet = false)
+	{
+#if FERRITE
+		conditionals.AddRange(FerriteCompilation.Defines.Where(x => !conditionals.Contains(x)));
+
+		foreach (var source in sources)
+		{
+			if (!string.IsNullOrEmpty(source.Content))
+			{
+				source.Content = FerriteCompilation.Fix(source.FileName, source.Content, conditionals, pluginName, isQuiet);
+			}
+		}
+#endif
+
+		var parseOptions = new CSharpParseOptions(LanguageVersion.Preview)
+			.WithPreprocessorSymbols(conditionals);
+
+		if (SourceTransformers.Count > 0)
+		{
+			foreach (var source in sources)
+			{
+				source.Batch = sources;
+
+				// Version conditionals must be known up front, or transformers skip the code they enable
+				if (HasVersionConditionals(source.Content))
+				{
+					HookCaller.HandleVersionConditionals(CSharpSyntaxTree.ParseText(source.Content, parseOptions).GetCompilationUnitRoot(), conditionals);
+				}
+			}
+
+			parseOptions = parseOptions.WithPreprocessorSymbols(conditionals);
+		}
+
+		foreach (var transformer in SourceTransformers)
+		{
+			foreach (var source in sources)
+			{
+				if (string.IsNullOrEmpty(source.Content))
+				{
+					continue;
+				}
+
+				try
+				{
+					source.Content = transformer(source, source.Content, parseOptions) ?? source.Content;
+				}
+				catch (Exception ex)
+				{
+					if (!isQuiet)
+					{
+						Logger.Error($"Source transformer failed on '{source.FileName}'", ex);
+					}
+				}
+			}
+		}
+
+		return parseOptions;
+	}
+
 	private static bool hasLoaded;
 
 	public class CarbonAssemblyResolver : BaseAssemblyResolver
@@ -438,7 +603,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		IsCompileTestMode = Community.Runtime?.Config?.Compiler?.CompileTestMode ?? false;
 
 		PrewarmInternalHookGenerator();
-		references = _addReferences();
+		references = GetSharedReferences(Path.GetFileNameWithoutExtension(InitialSource.FilePath));
 
 		foreach (var require in Requires)
 		{
@@ -456,52 +621,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		}
 
 		var missingReferences = Pool.Get<List<string>>();
-		foreach (var reference in References)
-		{
-			try
-			{
-				if (_referenceCache.ContainsKey(reference))
-				{
-					continue;
-				}
-
-				var extensionFile = Path.Combine(Defines.GetExtensionsFolder(), $"{reference}.dll");
-				if (OsEx.File.Exists(extensionFile))
-				{
-					if (!_extensionReferenceCache.TryGetValue(Path.GetFileName(extensionFile), out var loaded) || !references.Contains(loaded))
-					{
-						_injectExtensionReference(extensionFile, references);
-					}
-					continue;
-				}
-
-				var libFile = Path.Combine(Defines.GetLibFolder(), $"{reference}.dll");
-				if (OsEx.File.Exists(libFile))
-				{
-					_injectReference(reference, libFile, references, _libraryDirectories);
-					continue;
-				}
-
-				var managedFile = Defines.GetRustAssemblyFile($"{reference}.dll");
-				if (OsEx.File.Exists(managedFile))
-				{
-#if FERRITE
-					if (AssemblyContexts.ReferencesUnity(managedFile))
-					{
-						Logger.Warn($" '{reference}' was built for Unity: keep it in '{Defines.GetLibFolder()}'. In the server's bin, anything that loads it before Carbon gets it unadapted");
-					}
-#endif
-					_injectReference(reference, managedFile, references, _libraryDirectories);
-					continue;
-				}
-
-				missingReferences.Add(reference);
-			}
-			catch (Exception exception)
-			{
-				Logger.Error($"Failed loading reference for '{InitialSource.ContextFileName}': {reference}", exception);
-			}
-		}
+		AddRequestedReferences(references, References, missingReferences, InitialSource.ContextFileName);
 
 		if (missingReferences.Count > 0)
 		{
@@ -535,46 +655,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 			_stopwatch = Pool.Get<Stopwatch>();
 
-			try
-			{
-				conditionals.AddRange(Community.Runtime.Config.Compiler.ConditionalCompilationSymbols);
-			}
-			catch (Exception ex)
-			{
-				Logger.Error($"Failed referencing conditional compilation symbols", ex);
-			}
-			conditionals.AddRange(ConditionalSymbols);
-
-#if WIN
-			conditionals.Add("WIN");
-#else
-			conditionals.Add("UNIX");
-#endif
-
-#if MINIMAL
-			conditionals.Add("MINIMAL");
-#endif
-
-#if RUST_STAGING
-			conditionals.Add("RUST_STAGING");
-#elif RUST_RELEASE
-			conditionals.Add("RUST_RELEASE");
-#elif RUST_AUX01
-			conditionals.Add("RUST_AUX01");
-#elif RUST_AUX02
-			conditionals.Add("RUST_AUX02");
-#elif RUST_AUX03
-			conditionals.Add("RUST_AUX03");
-#elif RUST_AUX04
-			conditionals.Add("RUST_AUX04");
-#elif EXPERIMENTAL
-			conditionals.Add("EXPERIMENTAL");
-#endif
-
-			if (Carbon.Components.Modifier.Active.HasPlugin(Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath)))
-			{
-				conditionals.Add("MODIFIERS_PATCHED");
-			}
+			AddConditionals(conditionals, InitialSource.ContextFilePath);
 
 			string pdbFilename =
 #if DEBUG
@@ -587,56 +668,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 				InitialSource.ContextFileName;
 #endif
 
-#if FERRITE
-			conditionals.AddRange(FerriteCompilation.Defines.Where(x => !conditionals.Contains(x)));
-
-			foreach (var source in Sources)
-			{
-				if (!string.IsNullOrEmpty(source.Content))
-				{
-					source.Content = FerriteCompilation.Fix(source.FileName, source.Content, conditionals, InitialSource.ContextFileName ?? InitialSource.FileName);
-				}
-			}
-#endif
-
-			var parseOptions = new CSharpParseOptions(LanguageVersion.Preview)
-				.WithPreprocessorSymbols(conditionals);
-
-			if (SourceTransformers.Count > 0)
-			{
-				foreach (var source in Sources)
-				{
-					source.Batch = Sources;
-
-					// Version conditionals must be known up front, or transformers skip the code they enable
-					if (HasVersionConditionals(source.Content))
-					{
-						HookCaller.HandleVersionConditionals(CSharpSyntaxTree.ParseText(source.Content, parseOptions).GetCompilationUnitRoot(), conditionals);
-					}
-				}
-
-				parseOptions = parseOptions.WithPreprocessorSymbols(conditionals);
-			}
-
-			foreach (var transformer in SourceTransformers)
-			{
-				foreach (var source in Sources)
-				{
-					if (string.IsNullOrEmpty(source.Content))
-					{
-						continue;
-					}
-
-					try
-					{
-						source.Content = transformer(source, source.Content, parseOptions) ?? source.Content;
-					}
-					catch (Exception ex)
-					{
-						Logger.Error($"Source transformer failed on '{source.FileName}'", ex);
-					}
-				}
-			}
+			var parseOptions = PrepareSources(Sources, conditionals, InitialSource.ContextFileName ?? InitialSource.FileName);
 
 			var containsInternalCallHookOverride = Sources.Any(x =>
 				!string.IsNullOrEmpty(x.Content) && x.Content.Contains(_internalCallHookPattern));
