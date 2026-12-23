@@ -33,6 +33,7 @@ public static partial class WebControlPanel
 		foreach (var account in config.WebAccounts)
 		{
 			account.Permissions ??= new(false);
+			account.Groups = [];
 		}
 	}
 
