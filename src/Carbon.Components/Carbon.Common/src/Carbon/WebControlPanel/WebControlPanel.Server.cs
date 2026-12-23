@@ -191,6 +191,7 @@ public static partial class WebControlPanel
 		public override void OnBridgeDisconnection(BridgeConnection connection)
 		{
 			connectionDevices.Remove(connection.Id);
+			codeDocuments.Remove(connection.Id);
 		}
 	}
 
