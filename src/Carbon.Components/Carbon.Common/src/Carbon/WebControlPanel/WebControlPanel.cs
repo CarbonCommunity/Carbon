@@ -33,12 +33,24 @@ public static partial class WebControlPanel
 		}
 		Output.OnPostMessage += OnLog;
 		Community.Runtime.Events.Subscribe(CarbonEvent.PluginLoadFailed, _ => SendPluginsToAllConnections());
+		Community.Runtime.Events.Subscribe(CarbonEvent.PluginUnloaded, _ => RegisterMissingRpcs());
 
 		var webObject = new GameObject(nameof(WebControlPanel)).AddComponent<WebBehaviour>();
 		Object.DontDestroyOnLoad(webObject.gameObject);
 	}
 
-	private static void RegisterRpcs(Type type)
+	/// <summary>
+	/// Plugins can replace calls with their own, and take them out when they unload. The WebPanelMap plugin does, from before Carbon had its calls.
+	/// </summary>
+	private static void RegisterMissingRpcs()
+	{
+		foreach (var type in RpcTypes)
+		{
+			RegisterRpcs(type, onlyMissing: true);
+		}
+	}
+
+	private static void RegisterRpcs(Type type, bool onlyMissing = false)
 	{
 		var methods = type.GetMethods(BindingFlags.Static | BindingFlags.NonPublic);
 		for (int i = 0; i < methods.Length; i++)
@@ -49,6 +61,10 @@ public static partial class WebControlPanel
 				continue;
 			}
 			rpc.Setup(method);
+			if (onlyMissing && rpcs.ContainsKey(rpc.MethodId))
+			{
+				continue;
+			}
 			rpc.Conditions = [.. method.GetCustomAttributes<WebCall.Condition>()];
 			rpcs[rpc.MethodId] = rpc;
 		}
