@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Collections.Concurrent;
+using System.Text;
 using Carbon.Jobs;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -69,7 +70,8 @@ public static partial class WebControlPanel
 
 	/// <summary>What is open, by the number of the connection and then the path.</summary>
 	private static readonly Dictionary<int, Dictionary<string, CodeDocument>> codeDocuments = [];
-	private static readonly Dictionary<string, (byte[] raw, MetadataReference reference)> codePlugins = [];
+	/// <summary>Those that get required, by name. The threads here look up their files.</summary>
+	private static readonly ConcurrentDictionary<string, (byte[] raw, MetadataReference reference, string assembly, string file)> codePlugins = new(StringComparer.OrdinalIgnoreCase);
 	private static List<MetadataReference> codeReferences;
 	private static CSharpCompilation codeBase;
 	private static ScriptDocumentation codeDocumentation;
@@ -207,9 +209,15 @@ public static partial class WebControlPanel
 		}
 		var position = read.Int32();
 		var decompiler = codeDecompiler ??= new ScriptDecompiler(GetCodeFolders());
+		var compilation = codeBase;
+		var documentation = codeDocumentation;
 		AnswerCode(read, document, ticket, (analysis, _) =>
 		{
 			var place = analysis.FindDefinition(position);
+			if (place?.Member != null && FindInPlugin(compilation ?? codeBase, documentation ?? codeDocumentation, place.Member) is { } source)
+			{
+				place = source;
+			}
 			var definition = new CodeDefinition { Place = place };
 			if (place?.Member != null)
 			{
@@ -236,7 +244,7 @@ public static partial class WebControlPanel
 					break;
 				case DefinitionKinds.Assembly:
 					write.WriteObject(definition.Place.Member.Name);
-					write.WriteObject(definition.Place.Member.Assembly);
+					write.WriteObject(ScriptAnalysis.GetPluginName(definition.Place.Member.Assembly) ?? definition.Place.Member.Assembly);
 					write.WriteObject(definition.Code);
 					break;
 			}
@@ -496,7 +504,9 @@ public static partial class WebControlPanel
 			}
 			if (!codePlugins.TryGetValue(require, out var known) || known.raw != raw)
 			{
-				codePlugins[require] = known = (raw, MetadataReference.CreateFromImage(raw));
+				var metadata = AssemblyMetadata.CreateFromImage(raw);
+				// A plugin made of several files is called after one of them, so the name of it doesn't say which it is.
+				codePlugins[require] = known = (raw, metadata.GetReference(), Path.GetFileNameWithoutExtension(metadata.GetModules()[0].Name), ModLoader.FindPlugin(require)?.FilePath);
 			}
 			all.Add(known.reference);
 		}
@@ -549,6 +559,17 @@ public static partial class WebControlPanel
 		}
 	}
 
+	/// <summary>Something from another plugin is better to read in its file. Null when it isn't from one, or that has no file to open.</summary>
+	private static ScriptAnalysis.Definition FindInPlugin(CSharpCompilation compilation, ScriptDocumentation documentation, ScriptAnalysis.MetadataMember member)
+	{
+		if (compilation == null || documentation == null || codePlugins.Values.FirstOrDefault(x => x.assembly == member.Assembly).file is not { } file
+		    || !file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
+		{
+			return null;
+		}
+		return Analyze(compilation, documentation, Path.GetFullPath(file), File.ReadAllText(file)).FindDeclaration(member);
+	}
+
 	private static string[] GetCodeFolders()
 	{
 		return
@@ -566,6 +587,10 @@ public static partial class WebControlPanel
 	/// <summary>The one plugins see. Those that Carbon patched have members in them that the file of the game doesn't.</summary>
 	private static byte[] ReadCodeAssembly(string name)
 	{
+		if (codePlugins.FirstOrDefault(x => x.Value.assembly == name).Key is { } plugin)
+		{
+			return ScriptCompilationThread.GetCompiledPlugin(plugin);
+		}
 		if (PatchedAssemblies.AssemblyCache.TryGetValue(name, out var patched))
 		{
 			return patched;
