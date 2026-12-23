@@ -80,7 +80,7 @@ public static partial class WebControlPanel
 	private static float codeLastUsed;
 
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_CodeProblems(BridgeRead read)
 	{
 		if (!OpenCode(read, out var document, out var ticket))
@@ -107,7 +107,7 @@ public static partial class WebControlPanel
 	}
 
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_CodeSuggestions(BridgeRead read)
 	{
 		if (!OpenCode(read, out var document, out var ticket))
@@ -137,7 +137,7 @@ public static partial class WebControlPanel
 	}
 
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_CodeDescription(BridgeRead read)
 	{
 		if (!OpenCode(read, out var document, out var ticket))
@@ -165,7 +165,7 @@ public static partial class WebControlPanel
 	}
 
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_CodeSignatures(BridgeRead read)
 	{
 		if (!OpenCode(read, out var document, out var ticket))
@@ -200,7 +200,7 @@ public static partial class WebControlPanel
 
 	/// <summary>Where it is written down. For something from the game or Carbon that is its code, made from the assembly.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_CodeDefinition(BridgeRead read)
 	{
 		if (!OpenCode(read, out var document, out var ticket))
@@ -253,7 +253,7 @@ public static partial class WebControlPanel
 
 	/// <summary>Everywhere the plugin uses something. Renaming is this and then changing the text.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_CodeReferences(BridgeRead read)
 	{
 		if (!OpenCode(read, out var document, out var ticket))
@@ -285,7 +285,7 @@ public static partial class WebControlPanel
 
 	/// <summary>The lines of usings that can go.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_CodeUnusedUsings(BridgeRead read)
 	{
 		if (!OpenCode(read, out var document, out var ticket))
