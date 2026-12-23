@@ -168,7 +168,8 @@ public partial class CorePlugin
 
 				foreach (var plugin in plugins)
 				{
-					if (IsExcepted(arg, plugin))
+					// Reloading a plugin also unloads the ones that require it, and those come back on their own
+					if (IsExcepted(arg, plugin) || !plugin.IsLoaded)
 					{
 						continue;
 					}
@@ -271,6 +272,11 @@ public partial class CorePlugin
 								p.FileName = plugin.FileName;
 							});
 
+							if (pluginSource?.Loader?.Scripts?.Find(x => x.Instance == plugin) is { } script)
+							{
+								script.Instance = newPlugin;
+							}
+
 							Pool.FreeUnmanaged(ref hooks);
 							Pool.FreeUnmanaged(ref hookMethods);
 							Pool.FreeUnmanaged(ref pluginReferences);
@@ -297,7 +303,7 @@ public partial class CorePlugin
 
 					if (plugin == null)
 					{
-						Community.Runtime.Core.LoadPlugin(arg);
+						LoadPluginFile(name);
 					}
 					else if (plugin.IsPrecompiled)
 					{
@@ -332,14 +338,17 @@ public partial class CorePlugin
 				foreach (var plugin in ProcessableFiles)
 				{
 					var source = plugin.Source;
-					if (IsExcepted(arg, plugin.Id) || source.Entries.ContainsKey(plugin.Id))
+					if (source.Get(plugin.Id) is { IsActive: true })
 					{
 						continue;
 					}
-					if (!source.Exists(plugin.Path, byFile: true))
+					if (IsExcepted(arg, plugin.Id))
 					{
-						source.Prepare(plugin.Id, plugin.Path);
+						// Or a plugin it requires would start it
+						source.Ignore(plugin.Path);
+						continue;
 					}
+					source.Prepare(plugin.Id, plugin.Path);
 				}
 				break;
 			default:
@@ -347,30 +356,30 @@ public partial class CorePlugin
 				{
 					for(int i = 0; i < arg.Args.Length; i++)
 					{
-						ProcessInput(arg.GetString(i));
+						LoadPluginFile(arg.GetString(i));
 					}
 				}
 				else
 				{
-					ProcessInput(name);
-				}
-
-				static void ProcessInput(string name)
-				{
-					var path = GetPluginFile(name);
-					if (path.IsValid)
-					{
-						path.Source.ClearIgnore(path.Path);
-						path.Source.Prepare(path.Id, path.Path);
-						Logger.Warn($"Requested '{path.Id}' for compilation");
-						return;
-					}
-
-					Logger.Warn($"Plugin {name} was not found or was typed incorrectly.");
+					LoadPluginFile(name);
 				}
 				break;
 
 		}
+	}
+
+	private static void LoadPluginFile(string name)
+	{
+		var path = GetPluginFile(name);
+		if (path.IsValid)
+		{
+			path.Source.ClearIgnore(path.Path);
+			path.Source.Prepare(path.Id, path.Path);
+			Logger.Warn($"Requested '{path.Id}' for compilation");
+			return;
+		}
+
+		Logger.Warn($"Plugin {name} was not found or was typed incorrectly.");
 	}
 
 	[ConsoleCommand("unload", "Unloads all mods and/or plugins. E.g 'c.unload * <except[]>' to unload everything, 'c.unload PluginA [PluginB..]' to unload multiple. They'll be marked as 'ignored'.")]

@@ -508,6 +508,9 @@ public abstract class PluginSource : IDisposable
 		public bool IsDirty { get; private set; }
 		public bool IsRemoved { get; private set; }
 
+		/// <summary>If it's waiting to compile, compiling or has a loaded plugin.</summary>
+		public bool IsActive => IsDirty || Loader is { HasFinished: false } || ModLoader.Packages.Exists(x => x.Plugins.Exists(y => y.Source == this && y.IsLoaded));
+
 		public Entry(PluginSource source, string key, string file)
 		{
 			Source = source;
