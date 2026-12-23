@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 using Fleck;
@@ -125,15 +125,16 @@ internal sealed class BridgeCipher
 	private sealed class Direction(bool isEncrypting, KeyParameter key)
 	{
 		private readonly GcmBlockCipher _cipher = new(new AesEngine());
-		private readonly byte[] _nonce = new byte[12];
 		private KeyParameter _newKey = key;
 		private ulong _count;
 
 		/// <summary>The cipher, ready for the next message. Without a key it keeps the one it has.</summary>
 		public GcmBlockCipher Next()
 		{
-			BinaryPrimitives.WriteUInt64LittleEndian(_nonce.AsSpan(4), _count++);
-			_cipher.Init(isEncrypting, new AeadParameters(_newKey, 128, _nonce));
+			// Always a new one: the cipher keeps the last one to compare, and with the same array it would think the count didn't change.
+			var nonce = new byte[12];
+			BinaryPrimitives.WriteUInt64LittleEndian(nonce.AsSpan(4), _count++);
+			_cipher.Init(isEncrypting, new AeadParameters(_newKey, 128, nonce));
 			_newKey = null;
 			return _cipher;
 		}

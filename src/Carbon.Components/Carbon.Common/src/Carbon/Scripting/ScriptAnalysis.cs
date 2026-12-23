@@ -627,7 +627,7 @@ public sealed class ScriptAnalysis
 			Code = symbol.ToDisplayString(FullFormat),
 			Summary = FindSummary(symbol),
 			Obsolete = FindObsolete(symbol),
-			Assembly = isInSource || symbol is INamespaceSymbol ? string.Empty : symbol.ContainingAssembly?.Name ?? string.Empty,
+			Assembly = isInSource || symbol is INamespaceSymbol ? string.Empty : GetPluginName(symbol.ContainingAssembly?.Name) ?? symbol.ContainingAssembly?.Name ?? string.Empty,
 			Overloads = Math.Max(0, overloads)
 		};
 	}
@@ -650,6 +650,50 @@ public sealed class ScriptAnalysis
 		}
 		var line = locations[0].GetLineSpan().StartLinePosition;
 		return new Definition { File = locations[0].SourceTree?.FilePath, Line = line.Line, Column = line.Character };
+	}
+
+	/// <summary>Where something is in this file that another plugin knows from the compiled one. Null when it isn't here anymore.</summary>
+	public Definition FindDeclaration(MetadataMember member)
+	{
+		var shortName = member.Type.Substring(member.Type.LastIndexOfAny(['.', '+']) + 1);
+		var type = compilation.Assembly.GetTypeByMetadataName(member.Type)
+			?? compilation.GetSymbolsWithName(shortName, SymbolFilter.Type).OfType<INamedTypeSymbol>().FirstOrDefault();
+		if (type == null)
+		{
+			return null;
+		}
+		ISymbol symbol = type;
+		if (!member.Id.StartsWith("T:", StringComparison.Ordinal))
+		{
+			// The ID has the types of the parameters in it, and those can be from a plugin that isn't known here.
+			var name = member.Name.Substring(member.Name.LastIndexOf('.') + 1);
+			symbol = type.GetMembers().FirstOrDefault(x => x.GetDocumentationCommentId() == member.Id) ?? type.GetMembers(name).FirstOrDefault() ?? type;
+		}
+		if ((symbol.Locations.FirstOrDefault(x => x.IsInSource) ?? type.Locations.FirstOrDefault(x => x.IsInSource)) is not { } location)
+		{
+			return null;
+		}
+		if (location.SourceTree != tree)
+		{
+			var place = location.GetLineSpan().StartLinePosition;
+			return new Definition { File = location.SourceTree!.FilePath, Line = place.Line, Column = place.Character };
+		}
+		var start = map.ToOriginal(location.SourceSpan.Start);
+		var lineStart = start == 0 ? 0 : original.LastIndexOf('\n', start - 1) + 1;
+		return new Definition { File = tree.FilePath, Line = original.Take(start).Count(x => x == '\n'), Column = start - lineStart };
+	}
+
+	/// <summary>Compiled plugins are called Script.Name.cs.guid. Null for any other assembly.</summary>
+	public static string GetPluginName(string assembly)
+	{
+		const string start = "Script.";
+		const int guid = 33;
+		if (assembly == null || !assembly.StartsWith(start, StringComparison.Ordinal) || assembly.Length <= start.Length + guid || assembly[^guid] != '.')
+		{
+			return null;
+		}
+		var name = assembly.Substring(start.Length, assembly.Length - start.Length - guid);
+		return name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 3) : name;
 	}
 
 	private static MetadataMember CreateMember(ISymbol symbol)
