@@ -8,7 +8,7 @@ public static partial class WebControlPanel
 	[WebCall]
 	private static void RPC_AccountPermissions(BridgeRead read)
 	{
-		if (read.Connection.Reference is not Account { Permissions: Permissions permissions })
+		if (read.Connection.Reference is not Account { Rights: Permissions permissions })
 		{
 			return;
 		}
@@ -29,6 +29,7 @@ public static partial class WebControlPanel
 		{
 			WriteAccount(write, all[i]);
 		}
+		WriteGroups(write, all);
 		SendRpcResponse(read.Connection, write);
 	}
 
@@ -45,6 +46,7 @@ public static partial class WebControlPanel
 			write.WriteObject(known[i].Name ?? string.Empty);
 			write.WriteObject(known[i].LastUsed);
 		}
+		// Without the ones it has from its groups, those come after all accounts.
 		write.WriteObject(Permissions.Count);
 		account.Permissions.Serialize(write);
 	}
@@ -87,7 +89,7 @@ public static partial class WebControlPanel
 		SaveConfig();
 		Logger.Log($"{ownerAccount.Name} saved the Control Panel account of {name} [{steamId}]");
 
-		SendPermissions(account);
+		RefreshRights();
 		if (isReplacing && FindPasswordAccountByName(oldName) is { } old)
 		{
 			RemovePasswordAccount(old);
@@ -160,6 +162,10 @@ public static partial class WebControlPanel
 	/// <summary>Tells the open panels of an account what it may do from now on.</summary>
 	private static void SendPermissions(Account account)
 	{
+		if (server == null)
+		{
+			return;
+		}
 		using var connections = Pool.Get<PooledList<BridgeConnection>>();
 		for (int i = 0; i < server.ConnectionsList.Count; i++)
 		{
@@ -173,7 +179,7 @@ public static partial class WebControlPanel
 			return;
 		}
 		var write = StartRpcResponse(nameof(RPC_AccountPermissions));
-		account.Permissions.Serialize(write);
+		account.Rights.Serialize(write);
 		SendRpcResponse(connections, write);
 	}
 
@@ -202,6 +208,7 @@ public static partial class WebControlPanel
 			SteamId = config.Owner,
 			Name = config.Accounts.FirstOrDefault(x => x.SteamId == config.Owner)?.Name ?? "Owner",
 			Permissions = new(true),
+			Rights = new(true),
 			IsOwner = true
 		} : null;
 	}
@@ -221,14 +228,25 @@ public static partial class WebControlPanel
 		public string SteamId = string.Empty;
 		/// <summary>Name of the account, for you to know who it is.</summary>
 		public string Name = string.Empty;
-		/// <summary>What the account can see and do. Anything not listed is off.</summary>
+		/// <summary>Names of the groups the account is in. It can do what they can.</summary>
+		public string[] Groups = [];
+		/// <summary>What the account can see and do besides what its groups can. Anything not listed is off.</summary>
 		public Permissions Permissions = new(false);
+
+		/// <summary>Everything the account may do, its groups included. This is what counts.</summary>
+		[JsonIgnore]
+		public Permissions Rights { get; internal set; } = new(false);
 
 		[JsonIgnore]
 		public bool IsOwner { get; internal set; }
 
 		/// <summary>For Newtonsoft: the ones with a password have none.</summary>
 		public bool ShouldSerializeSteamId()
+		{
+			return this is not PasswordAccount;
+		}
+
+		public bool ShouldSerializeGroups()
 		{
 			return this is not PasswordAccount;
 		}
@@ -241,29 +259,29 @@ public static partial class WebControlPanel
 			}
 			return permission switch
 			{
-				PermissionTypes.ConsoleView => account.Permissions.console_view,
-				PermissionTypes.ConsoleInput => account.Permissions.console_input,
-				PermissionTypes.ChatView => account.Permissions.chat_view,
-				PermissionTypes.ChatInput => account.Permissions.chat_input,
-				PermissionTypes.PlayersView => account.Permissions.players_view,
-				PermissionTypes.PlayersIp => account.Permissions.players_ip,
-				PermissionTypes.PlayersInventory => account.Permissions.players_inventory,
-				PermissionTypes.EntitiesView => account.Permissions.entities_view,
-				PermissionTypes.EntitiesEdit => account.Permissions.entities_edit,
-				PermissionTypes.PermissionsView => account.Permissions.permissions_view,
-				PermissionTypes.PermissionsEdit => account.Permissions.permissions_edit,
-				PermissionTypes.ProfilerView => account.Permissions.profiler_view,
-				PermissionTypes.ProfilerLoad => account.Permissions.profiler_load,
-				PermissionTypes.ProfilerEdit => account.Permissions.profiler_edit,
-				PermissionTypes.PluginsView => account.Permissions.plugins_view,
-				PermissionTypes.PluginsEdit => account.Permissions.plugins_edit,
-				PermissionTypes.MapView => account.Permissions.map_view,
-				PermissionTypes.MapEntities => account.Permissions.map_entities,
-				PermissionTypes.MapTerrain => account.Permissions.map_terrain,
-				PermissionTypes.MapData => account.Permissions.map_data,
-				PermissionTypes.DrawUi => account.Permissions.draw_ui,
-				PermissionTypes.ContentView => account.Permissions.content_view,
-				PermissionTypes.ContentEdit => account.Permissions.content_edit,
+				PermissionTypes.ConsoleView => account.Rights.console_view,
+				PermissionTypes.ConsoleInput => account.Rights.console_input,
+				PermissionTypes.ChatView => account.Rights.chat_view,
+				PermissionTypes.ChatInput => account.Rights.chat_input,
+				PermissionTypes.PlayersView => account.Rights.players_view,
+				PermissionTypes.PlayersIp => account.Rights.players_ip,
+				PermissionTypes.PlayersInventory => account.Rights.players_inventory,
+				PermissionTypes.EntitiesView => account.Rights.entities_view,
+				PermissionTypes.EntitiesEdit => account.Rights.entities_edit,
+				PermissionTypes.PermissionsView => account.Rights.permissions_view,
+				PermissionTypes.PermissionsEdit => account.Rights.permissions_edit,
+				PermissionTypes.ProfilerView => account.Rights.profiler_view,
+				PermissionTypes.ProfilerLoad => account.Rights.profiler_load,
+				PermissionTypes.ProfilerEdit => account.Rights.profiler_edit,
+				PermissionTypes.PluginsView => account.Rights.plugins_view,
+				PermissionTypes.PluginsEdit => account.Rights.plugins_edit,
+				PermissionTypes.MapView => account.Rights.map_view,
+				PermissionTypes.MapEntities => account.Rights.map_entities,
+				PermissionTypes.MapTerrain => account.Rights.map_terrain,
+				PermissionTypes.MapData => account.Rights.map_data,
+				PermissionTypes.DrawUi => account.Rights.draw_ui,
+				PermissionTypes.ContentView => account.Rights.content_view,
+				PermissionTypes.ContentEdit => account.Rights.content_edit,
 				_ => false
 			};
 		}
@@ -320,6 +338,60 @@ public static partial class WebControlPanel
 
 		/// <summary>How many <see cref="Serialize"/> writes.</summary>
 		internal const int Count = 23;
+
+		internal void Add(Permissions other)
+		{
+			console_view |= other.console_view;
+			console_input |= other.console_input;
+			chat_view |= other.chat_view;
+			chat_input |= other.chat_input;
+			players_view |= other.players_view;
+			players_ip |= other.players_ip;
+			players_inventory |= other.players_inventory;
+			entities_view |= other.entities_view;
+			entities_edit |= other.entities_edit;
+			permissions_view |= other.permissions_view;
+			permissions_edit |= other.permissions_edit;
+			profiler_view |= other.profiler_view;
+			profiler_load |= other.profiler_load;
+			profiler_edit |= other.profiler_edit;
+			plugins_view |= other.plugins_view;
+			plugins_edit |= other.plugins_edit;
+			map_view |= other.map_view;
+			map_entities |= other.map_entities;
+			map_terrain |= other.map_terrain;
+			map_data |= other.map_data;
+			draw_ui |= other.draw_ui;
+			content_view |= other.content_view;
+			content_edit |= other.content_edit;
+		}
+
+		internal bool IsSame(Permissions other)
+		{
+			return console_view == other.console_view
+				&& console_input == other.console_input
+				&& chat_view == other.chat_view
+				&& chat_input == other.chat_input
+				&& players_view == other.players_view
+				&& players_ip == other.players_ip
+				&& players_inventory == other.players_inventory
+				&& entities_view == other.entities_view
+				&& entities_edit == other.entities_edit
+				&& permissions_view == other.permissions_view
+				&& permissions_edit == other.permissions_edit
+				&& profiler_view == other.profiler_view
+				&& profiler_load == other.profiler_load
+				&& profiler_edit == other.profiler_edit
+				&& plugins_view == other.plugins_view
+				&& plugins_edit == other.plugins_edit
+				&& map_view == other.map_view
+				&& map_entities == other.map_entities
+				&& map_terrain == other.map_terrain
+				&& map_data == other.map_data
+				&& draw_ui == other.draw_ui
+				&& content_view == other.content_view
+				&& content_edit == other.content_edit;
+		}
 
 		public void Serialize(BridgeWrite write)
 		{
