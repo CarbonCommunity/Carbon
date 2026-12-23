@@ -46,7 +46,7 @@ version, and their notes link to each other. The Ferrite branch follows the Rust
 
 The archive holds `carbon/` and `preload/Carbon.Ferrite.dll`. Extract it into the server's root and start the server with
 `RustDedicated` as usual. Linux archives also have a `carbon.sh`, for the panels and containers that start Carbon with it: it only
-runs `RustDedicated` with the same arguments. Carbon never writes to the server's own files: only to `carbon/` and its `preload/Carbon.Ferrite.dll`, and Ferrite keeps what it patches in
+runs `RustDedicated` with the same arguments. Carbon never writes to the server's own files (it only removes Carbon for Unity's, see below): only to `carbon/` and its `preload/Carbon.Ferrite.dll`, and Ferrite keeps what it patches in
 `local/`.
 
 Ferrite calls each [preloader](https://github.com/Facepunch/Ferrite/blob/master/docs/mods/preload.md) in `preload/` first
@@ -70,6 +70,11 @@ Ferrite's patched copies before `bin`.
 - `-carbon.disable` (or Ferrite's `--no-preload`) starts the server without Carbon.
 - If Carbon fails while preloading, the server stops with exit code 70 rather than run half-patched.
 - To remove Carbon, delete `carbon/` and `preload/Carbon.Ferrite.dll`. You don't need to verify the game files.
+- A server that moves from Unity only needs Rust's Ferrite branch and this archive extracted over it. The first start removes what
+  Carbon for Unity left (`UnityInstall`): Doorstop (`winhttp.dll` and `doorstop_config.ini`, or `libdoorstop.so`), `CarbonNative` and
+  the libraries in `carbon/managed/lib` that only Unity's build ships. Libraries the owner added stay. A library that Ferrite's build
+  starts shipping has to be taken off the list in `UnityInstall`.
+- An update archive without `preload/Carbon.Ferrite.dll` (a `SelfUpdating.RedirectUri` still pointing to a Unity build) is skipped.
 - Installs from older Carbons are cleaned up on the first start: the in-place install is restored from
   `carbon/ferrite/original`, and `HarmonyMods/Carbon.Ferrite.dll`, `RustCarbonDedicated(.exe)` and `carbon/ferrite` are
   removed.
