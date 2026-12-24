@@ -4,15 +4,18 @@ namespace Carbon.Components;
 
 /// <summary>
 /// What a map holds besides what Rust reads: the cargo ship's route, Bradley patrols, connections between IO entities, loot,
-/// shops, what comes back after it's gone, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
+/// shops, what comes back after it's gone, zones, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
 /// </summary>
 public static partial class WorldExtras
 {
 	public const string MapName = "carbon";
-	public const int Version = 1;
+	public const int Version = 2;
 
 	/// <summary>The meters an entity may be from where the map has it. Rust moves some of them a little as they spawn.</summary>
 	public static float EntityDistance = 1f;
+
+	/// <summary>The pixels a picture on a sign may be wide or high, as many as the game takes from players.</summary>
+	private const int MaxPictureSize = 1024;
 
 	/// <summary>What the loaded map holds, null when it holds nothing for Carbon.</summary>
 	public static MapData Data { get; private set; }
@@ -119,9 +122,10 @@ public static partial class WorldExtras
 		}
 
 		StartRespawns();
+		var zoneCount = MapZones.Load(data.Zones);
 
 		Logger.Log($"Map extras: {data.Cargo?.Length ?? 0:n0} cargo ship points, {data.Bradley?.Length ?? 0:n0} Bradley patrols, " +
-			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points");
+			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points, {zoneCount:n0} of {data.Zones?.Length ?? 0:n0} zones");
 	}
 
 	private static bool Try(Action action, EntityRef entity)
@@ -296,10 +300,12 @@ public static partial class WorldExtras
 	/// <summary>Connects two entities, unless one of the two slots is taken already, by a player or from the save.</summary>
 	public static void Connect(IOEntity from, IOEntity to, ConnectionData connection)
 	{
-		if (connection.Output < 0 || connection.Output >= from.outputs.Length || connection.Input < 0 || connection.Input >= to.inputs.Length)
+		if (connection.Output < 0 || connection.Output >= MostOutputs || connection.Input < 0 || connection.Input >= to.inputs.Length)
 		{
 			throw new ArgumentException($"There's no output {connection.Output} or input {connection.Input}");
 		}
+
+		GrowOutputs(from, connection.Output + 1);
 
 		var output = from.outputs[connection.Output];
 		var input = to.inputs[connection.Input];
@@ -393,6 +399,7 @@ public static partial class WorldExtras
 
 		ApplyLoot(entity, options, isNew);
 		ApplyShop(entity, options);
+		ApplyDevice(entity, options.Device, isNew);
 
 		// The save knows better from here on: players may have opened the door or changed its code since.
 		if (!isNew)
@@ -429,6 +436,54 @@ public static partial class WorldExtras
 		{
 			AddCodeLock(entity, options.Code);
 		}
+
+		if (options.Pictures != null)
+		{
+			ApplyPictures(entity, options);
+		}
+	}
+
+	/// <summary>Paints a sign or picture frame. The game keeps the pictures with the save, like those players make.</summary>
+	private static void ApplyPictures(BaseEntity entity, EntityData options)
+	{
+		if (entity is not ISignage { FileType: FileStorage.Type.png } sign)
+		{
+			return;
+		}
+
+		var hasPicture = false;
+
+		for (var i = 0; i < options.Pictures.Length && i < sign.TextureCount; i++)
+		{
+			if (Data?.Pictures?.ElementAtOrDefault(options.Pictures[i]) is not { Length: > 0 } picture)
+			{
+				continue;
+			}
+
+			var bytes = Convert.FromBase64String(picture);
+
+			if (!ImageProcessing.IsValidPNG(bytes, MaxPictureSize))
+			{
+				Logger.Warn($"A picture the map has for {entity.ShortPrefabName} isn't a PNG of up to {MaxPictureSize} pixels");
+				continue;
+			}
+
+			FileStorage.server.Store(sign.NetworkID, (uint)i, FileStorage.Type.png, bytes);
+			hasPicture = true;
+		}
+
+		if (!hasPicture)
+		{
+			return;
+		}
+
+		// Without an owner only admins can paint over it.
+		if (options.Locked)
+		{
+			entity.SetFlagLocal(BaseEntity.Flags.Locked, true);
+		}
+
+		sign.RefreshFileCrcs();
 	}
 
 	/// <summary>Puts a locked code lock on an entity that takes locks and has none.</summary>
@@ -564,6 +619,10 @@ public static partial class WorldExtras
 		[JsonProperty("rules")] public RulesData Rules { get; set; }
 		[JsonProperty("loot")] public LootData[] Loot { get; set; }
 		[JsonProperty("shops")] public ShopData[] Shops { get; set; }
+		[JsonProperty("zones")] public MapZone[] Zones { get; set; }
+
+		/// <summary>PNG files in Base64, each only once however many signs show it.</summary>
+		[JsonProperty("pictures")] public string[] Pictures { get; set; }
 		[JsonIgnore] internal bool IsApplied { get; set; }
 	}
 
@@ -603,6 +662,12 @@ public static partial class WorldExtras
 
 		/// <summary>The name of the shop it is.</summary>
 		[JsonProperty("shop")] public string Shop { get; set; }
+
+		/// <summary>Settings only some devices have, null when they're as the game has them.</summary>
+		[JsonProperty("device")] public DeviceData Device { get; set; }
+
+		/// <summary>Which of the map's pictures a sign shows, by their place in the list. -1 is none. Neon signs have several.</summary>
+		[JsonProperty("pictures")] public int[] Pictures { get; set; }
 	}
 
 	/// <summary>Points at an entity of the map.</summary>
