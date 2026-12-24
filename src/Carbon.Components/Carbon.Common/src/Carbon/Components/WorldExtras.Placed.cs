@@ -45,6 +45,9 @@ public static partial class WorldExtras
 		public Vector3 Position { get; set; }
 		public Quaternion Rotation { get; set; }
 		public Vector3 Scale { get; set; }
+
+		/// <summary>Whether players see it at its scale. Rust shows them everything at full size.</summary>
+		public bool IsScaled { get; set; }
 		public PlacedKind Kind { get; set; }
 		public EntityData Options { get; set; }
 	}
@@ -86,6 +89,7 @@ public static partial class WorldExtras
 		var kinds = new Dictionary<uint, PlacedKind?>();
 		var spawners = new Dictionary<uint, bool>();
 		var options = new Dictionary<int, EntityData>();
+		var scaled = new HashSet<int>(Data.Scaled ?? []);
 
 		foreach (var entity in Data.Entities ?? [])
 		{
@@ -141,6 +145,7 @@ public static partial class WorldExtras
 				Position = position,
 				Rotation = rotation,
 				Scale = prefab.scale,
+				IsScaled = scaled.Contains(i),
 				Kind = known,
 				Options = own
 			};
@@ -306,6 +311,14 @@ public static partial class WorldExtras
 			entity.EnableSaving(false);
 		}
 
+		// One from the save that has a scale already keeps it.
+		if (placed.IsScaled && !entity.networkEntityScale)
+		{
+			entity.transform.localScale = placed.Scale;
+			entity.networkEntityScale = true;
+			entity.SendNetworkUpdate();
+		}
+
 		if (entity is StabilityEntity stabilityEntity)
 		{
 			stabilityEntity.grounded = true;
@@ -399,7 +412,7 @@ public static partial class WorldExtras
 		if (placed.Scale != Vector3.one)
 		{
 			entity.transform.localScale = placed.Scale;
-			entity.networkEntityScale = true;
+			entity.networkEntityScale = placed.IsScaled;
 		}
 
 		entity.Spawn();

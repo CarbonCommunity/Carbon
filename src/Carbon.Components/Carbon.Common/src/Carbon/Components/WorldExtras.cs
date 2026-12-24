@@ -623,6 +623,9 @@ public static partial class WorldExtras
 
 		/// <summary>PNG files in Base64, each only once however many signs show it.</summary>
 		[JsonProperty("pictures")] public string[] Pictures { get; set; }
+
+		/// <summary>Places in the map's list of prefabs of what was scaled on purpose. Others may have a scale that players never saw.</summary>
+		[JsonProperty("scaled")] public int[] Scaled { get; set; }
 		[JsonIgnore] internal bool IsApplied { get; set; }
 	}
 
