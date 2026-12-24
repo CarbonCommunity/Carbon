@@ -11,6 +11,7 @@ public static class MapZones
 
 	private static readonly List<MapZone> _all = [];
 	private static readonly MapZone[] _none = [];
+	private static MapZone[] _ofMap = _none;
 	private static MapZone[][] _cells;
 	private static int _side;
 	private static MapZoneRules _rules;
@@ -128,7 +129,7 @@ public static class MapZones
 			if (!_isSubscribed)
 			{
 				_isSubscribed = true;
-				Community.Runtime.Events.Subscribe(CarbonEvent.CarbonShutdown, _ => Load(null));
+				Community.Runtime.Events.Subscribe(CarbonEvent.CarbonShutdown, _ => Clear());
 			}
 		}
 
@@ -287,11 +288,22 @@ public static class MapZones
 		return null;
 	}
 
-	/// <summary>Puts the zones of the map in, in one go.</summary>
-	internal static void Load(MapZone[] zones)
+	/// <summary>Puts the zones of the map in, in one go. Those of plugins stay, which may have been there first.</summary>
+	/// <returns>How many of them can be used.</returns>
+	internal static int Load(MapZone[] zones)
 	{
+		_all.RemoveAll(_ofMap.Contains);
+		_ofMap = (zones ?? []).Where(x => x is { IsValid: true }).ToArray();
+		_all.InsertRange(0, _ofMap);
+		var count = _ofMap.Length;
+		Refresh();
+		return count;
+	}
+
+	private static void Clear()
+	{
+		_ofMap = _none;
 		_all.Clear();
-		_all.AddRange((zones ?? []).Where(x => x is { IsValid: true }));
 		Refresh();
 	}
 }
