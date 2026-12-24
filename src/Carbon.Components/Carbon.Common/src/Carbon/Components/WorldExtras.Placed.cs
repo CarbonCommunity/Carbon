@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using Rust.Ai.Gen2;
 
 namespace Carbon.Components;
 
@@ -236,12 +237,19 @@ public static partial class WorldExtras
 		{
 			entities.TryGetValue(placed.Entity.Index, out var entity);
 
+			var minutes = GetRespawnMinutes(placed);
+
+			if (entity != null && placed.Kind == PlacedKind.Npc && minutes > 0f)
+			{
+				// It came with the map, before there was anything to walk on. A new one finds its way.
+				entity.Kill();
+				entity = null;
+			}
+
 			if (entity != null)
 			{
 				Try(() => SetUp(placed, entity), placed.Entity);
 			}
-
-			var minutes = GetRespawnMinutes(placed);
 
 			if (minutes <= 0f)
 			{
@@ -309,7 +317,7 @@ public static partial class WorldExtras
 
 	private static void StartRespawns()
 	{
-		if (_slots.Count != 0 || _refills.Count != 0)
+		if (_slots.Count != 0 || _refills.Count != 0 || _turrets.Count != 0)
 		{
 			Community.Runtime.RuntimeObject.AddComponent<Respawner>().InvokeRepeating(nameof(Respawner.Check), 5f, 5f);
 		}
@@ -336,6 +344,8 @@ public static partial class WorldExtras
 					slot.DueAt = now + 30f;
 				}
 			}
+
+			FillTurrets();
 
 			for (var i = _refills.Count - 1; i >= 0; i--)
 			{
@@ -374,7 +384,14 @@ public static partial class WorldExtras
 		// Whatever goes wrong from here would go wrong again right away.
 		slot.DueAt = Engine.Time.realtimeSinceStartup + GetDelay(slot.Minutes);
 
-		if (GameManager.server.CreateEntity(placed.Path, placed.Position, placed.Rotation) is not { } entity)
+		var position = placed.Position;
+
+		if (placed.Kind == PlacedKind.Npc && RustNavMeshHelpers.SamplePosition(position, out var hit, 3f, RustNavMeshHelpers.AllAreas))
+		{
+			position = hit.position;
+		}
+
+		if (GameManager.server.CreateEntity(placed.Path, position, placed.Rotation) is not { } entity)
 		{
 			return;
 		}
