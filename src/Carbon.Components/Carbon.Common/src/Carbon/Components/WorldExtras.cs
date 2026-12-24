@@ -297,10 +297,12 @@ public static partial class WorldExtras
 	/// <summary>Connects two entities, unless one of the two slots is taken already, by a player or from the save.</summary>
 	public static void Connect(IOEntity from, IOEntity to, ConnectionData connection)
 	{
-		if (connection.Output < 0 || connection.Output >= from.outputs.Length || connection.Input < 0 || connection.Input >= to.inputs.Length)
+		if (connection.Output < 0 || connection.Output >= MostOutputs || connection.Input < 0 || connection.Input >= to.inputs.Length)
 		{
 			throw new ArgumentException($"There's no output {connection.Output} or input {connection.Input}");
 		}
+
+		GrowOutputs(from, connection.Output + 1);
 
 		var output = from.outputs[connection.Output];
 		var input = to.inputs[connection.Input];
@@ -394,6 +396,7 @@ public static partial class WorldExtras
 
 		ApplyLoot(entity, options, isNew);
 		ApplyShop(entity, options);
+		ApplyDevice(entity, options.Device, isNew);
 
 		// The save knows better from here on: players may have opened the door or changed its code since.
 		if (!isNew)
@@ -605,6 +608,9 @@ public static partial class WorldExtras
 
 		/// <summary>The name of the shop it is.</summary>
 		[JsonProperty("shop")] public string Shop { get; set; }
+
+		/// <summary>Settings only some devices have, null when they're as the game has them.</summary>
+		[JsonProperty("device")] public DeviceData Device { get; set; }
 	}
 
 	/// <summary>Points at an entity of the map.</summary>
