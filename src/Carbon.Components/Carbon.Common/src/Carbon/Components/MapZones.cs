@@ -83,10 +83,12 @@ public static class MapZones
 
 			if (hadZones)
 			{
-				_tracker.Clear();
-				Engine.Object.Destroy(_tracker);
+				// Hooks run as players leave, and may add a zone, which needs a tracker and patches of its own.
+				var tracker = _tracker;
 				_tracker = null;
 				Community.Runtime.Core.UnapplyDelayedPatches();
+				tracker.Clear();
+				Engine.Object.Destroy(tracker);
 			}
 
 			return;

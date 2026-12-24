@@ -48,20 +48,55 @@ public class MapZoneTracker : FacepunchBehaviour
 	private int _step;
 	private int _round;
 	private bool _areMarkersDue;
+	private bool _isBusy;
+	private bool _isOutdated;
+	private bool _isClosed;
 
 	private void Awake()
 	{
-		InvokeRepeating(CheckPlayers, 0.1f, 0.1f);
-		InvokeRepeating(CheckNpcs, 5f, 5f);
+		Action checkPlayers = CheckPlayers;
+		Action checkNpcs = CheckNpcs;
+		InvokeRepeating(() => Run(checkPlayers), 0.1f, 0.1f);
+		InvokeRepeating(() => Run(checkNpcs), 5f, 5f);
 		InvokeRepeating(SendMarkers, 60f, 60f);
 	}
 
-	/// <summary>Only what changed is made anew, so that a plugin with a zone of its own doesn't send all the NPCs away.</summary>
+	/// <summary>Hooks may change zones while the lists here are being gone through. That is caught up on right after.</summary>
+	private void Run(Action action)
+	{
+		_isBusy = true;
+
+		try
+		{
+			action?.Invoke();
+
+			while (_isOutdated && !_isClosed)
+			{
+				_isOutdated = false;
+				UpdateZones();
+			}
+		}
+		finally
+		{
+			_isBusy = false;
+		}
+	}
+
 	internal void OnZonesChanged()
+	{
+		_isOutdated = true;
+
+		if (!_isBusy)
+		{
+			Run(null);
+		}
+	}
+
+	/// <summary>Only what changed is made anew, so that a plugin with a zone of its own doesn't send all the NPCs away.</summary>
+	private void UpdateZones()
 	{
 		var zones = new HashSet<MapZone>(MapZones.All);
 
-		// Hooks run as players leave, and may change zones again.
 		foreach (var visitor in _visitors.Values.ToArray())
 		{
 			for (var i = visitor.Zones.Count - 1; i >= 0; i--)
@@ -112,6 +147,14 @@ public class MapZoneTracker : FacepunchBehaviour
 	/// <summary>Everybody leaves, and what the zones brought goes away.</summary>
 	internal void Clear()
 	{
+		_isClosed = true;
+
+		if (_isBusy)
+		{
+			// OnDestroy does it at the end of the frame.
+			return;
+		}
+
 		foreach (var visitor in _visitors.Values.ToArray())
 		{
 			for (var i = visitor.Zones.Count - 1; i >= 0; i--)
