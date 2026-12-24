@@ -81,7 +81,8 @@ internal abstract class OnlinePlayersField
 				return;
 			}
 
-			var value = _takesPlayer ? Activator.CreateInstance(typeof(T), player) : Activator.CreateInstance(typeof(T));
+			// Without the cast the player would bind to CreateInstance(Type, bool), because Unity objects convert to bool
+			var value = _takesPlayer ? Activator.CreateInstance(typeof(T), (object)player) : Activator.CreateInstance(typeof(T));
 			playerField.SetValue(value, player);
 			players[player] = (T)value;
 		}
