@@ -4,12 +4,12 @@ namespace Carbon.Components;
 
 /// <summary>
 /// What a map holds besides what Rust reads: the cargo ship's route, Bradley patrols, connections between IO entities, loot,
-/// shops, what comes back after it's gone, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
+/// shops, what comes back after it's gone, zones, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
 /// </summary>
 public static partial class WorldExtras
 {
 	public const string MapName = "carbon";
-	public const int Version = 1;
+	public const int Version = 2;
 
 	/// <summary>The meters an entity may be from where the map has it. Rust moves some of them a little as they spawn.</summary>
 	public static float EntityDistance = 1f;
@@ -119,9 +119,10 @@ public static partial class WorldExtras
 		}
 
 		StartRespawns();
+		MapZones.Load(data.Zones);
 
 		Logger.Log($"Map extras: {data.Cargo?.Length ?? 0:n0} cargo ship points, {data.Bradley?.Length ?? 0:n0} Bradley patrols, " +
-			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points");
+			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points, {MapZones.All.Count:n0} of {data.Zones?.Length ?? 0:n0} zones");
 	}
 
 	private static bool Try(Action action, EntityRef entity)
@@ -564,6 +565,7 @@ public static partial class WorldExtras
 		[JsonProperty("rules")] public RulesData Rules { get; set; }
 		[JsonProperty("loot")] public LootData[] Loot { get; set; }
 		[JsonProperty("shops")] public ShopData[] Shops { get; set; }
+		[JsonProperty("zones")] public MapZone[] Zones { get; set; }
 		[JsonIgnore] internal bool IsApplied { get; set; }
 	}
 
