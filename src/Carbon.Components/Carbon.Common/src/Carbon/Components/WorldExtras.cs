@@ -14,6 +14,9 @@ public static partial class WorldExtras
 	/// <summary>The meters an entity may be from where the map has it. Rust moves some of them a little as they spawn.</summary>
 	public static float EntityDistance = 1f;
 
+	/// <summary>The pixels a picture on a sign may be wide or high, as many as the game takes from players.</summary>
+	private const int MaxPictureSize = 1024;
+
 	/// <summary>What the loaded map holds, null when it holds nothing for Carbon.</summary>
 	public static MapData Data { get; private set; }
 
@@ -433,6 +436,54 @@ public static partial class WorldExtras
 		{
 			AddCodeLock(entity, options.Code);
 		}
+
+		if (options.Pictures != null)
+		{
+			ApplyPictures(entity, options);
+		}
+	}
+
+	/// <summary>Paints a sign or picture frame. The game keeps the pictures with the save, like those players make.</summary>
+	private static void ApplyPictures(BaseEntity entity, EntityData options)
+	{
+		if (entity is not ISignage { FileType: FileStorage.Type.png } sign)
+		{
+			return;
+		}
+
+		var hasPicture = false;
+
+		for (var i = 0; i < options.Pictures.Length && i < sign.TextureCount; i++)
+		{
+			if (Data?.Pictures?.ElementAtOrDefault(options.Pictures[i]) is not { Length: > 0 } picture)
+			{
+				continue;
+			}
+
+			var bytes = Convert.FromBase64String(picture);
+
+			if (!ImageProcessing.IsValidPNG(bytes, MaxPictureSize))
+			{
+				Logger.Warn($"A picture the map has for {entity.ShortPrefabName} isn't a PNG of up to {MaxPictureSize} pixels");
+				continue;
+			}
+
+			FileStorage.server.Store(sign.NetworkID, (uint)i, FileStorage.Type.png, bytes);
+			hasPicture = true;
+		}
+
+		if (!hasPicture)
+		{
+			return;
+		}
+
+		// Without an owner only admins can paint over it.
+		if (options.Locked)
+		{
+			entity.SetFlagLocal(BaseEntity.Flags.Locked, true);
+		}
+
+		sign.RefreshFileCrcs();
 	}
 
 	/// <summary>Puts a locked code lock on an entity that takes locks and has none.</summary>
@@ -569,6 +620,9 @@ public static partial class WorldExtras
 		[JsonProperty("loot")] public LootData[] Loot { get; set; }
 		[JsonProperty("shops")] public ShopData[] Shops { get; set; }
 		[JsonProperty("zones")] public MapZone[] Zones { get; set; }
+
+		/// <summary>PNG files in Base64, each only once however many signs show it.</summary>
+		[JsonProperty("pictures")] public string[] Pictures { get; set; }
 		[JsonIgnore] internal bool IsApplied { get; set; }
 	}
 
@@ -611,6 +665,9 @@ public static partial class WorldExtras
 
 		/// <summary>Settings only some devices have, null when they're as the game has them.</summary>
 		[JsonProperty("device")] public DeviceData Device { get; set; }
+
+		/// <summary>Which of the map's pictures a sign shows, by their place in the list. -1 is none. Neon signs have several.</summary>
+		[JsonProperty("pictures")] public int[] Pictures { get; set; }
 	}
 
 	/// <summary>Points at an entity of the map.</summary>
