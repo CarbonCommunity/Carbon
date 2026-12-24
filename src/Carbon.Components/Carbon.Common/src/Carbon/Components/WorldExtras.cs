@@ -122,10 +122,10 @@ public static partial class WorldExtras
 		}
 
 		StartRespawns();
-		MapZones.Load(data.Zones);
+		var zoneCount = MapZones.Load(data.Zones);
 
 		Logger.Log($"Map extras: {data.Cargo?.Length ?? 0:n0} cargo ship points, {data.Bradley?.Length ?? 0:n0} Bradley patrols, " +
-			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points, {MapZones.All.Count:n0} of {data.Zones?.Length ?? 0:n0} zones");
+			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points, {zoneCount:n0} of {data.Zones?.Length ?? 0:n0} zones");
 	}
 
 	private static bool Try(Action action, EntityRef entity)

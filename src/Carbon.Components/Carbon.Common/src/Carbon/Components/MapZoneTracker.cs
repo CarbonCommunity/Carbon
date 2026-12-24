@@ -5,7 +5,7 @@ namespace Carbon.Components;
 /// <summary>Follows players into and out of zones, sends them where a zone leads to, and keeps markers and NPCs of zones around.</summary>
 public class MapZoneTracker : FacepunchBehaviour
 {
-	private const string NameMarkerPrefab = "assets/prefabs/deployables/vendingmachine/vending_mapmarker.prefab";
+	private const string NameMarkerPrefab = "assets/prefabs/deployable/vendingmachine/vending_mapmarker.prefab";
 	private const string AreaMarkerPrefab = "assets/prefabs/tools/map/genericradiusmarker.prefab";
 
 	/// <summary>A round over all players takes this many steps of a tenth of a second.</summary>
@@ -45,6 +45,7 @@ public class MapZoneTracker : FacepunchBehaviour
 	private readonly List<Visitor> _gone = [];
 	private readonly List<(MapZone Zone, MapMarker Marker)> _markers = [];
 	private readonly List<Camp> _camps = [];
+	private readonly HashSet<(MapZone Zone, string Prefab)> _unknown = [];
 	private int _step;
 	private int _round;
 	private bool _areMarkersDue;
@@ -534,7 +535,11 @@ public class MapZoneTracker : FacepunchBehaviour
 		if (string.IsNullOrEmpty(npcs.Prefab) || GameManager.server.FindPrefab(npcs.Prefab) is not { } prefab ||
 			prefab.GetComponent<BaseCombatEntity>() is not { IsNpc: true })
 		{
-			Logger.Warn($"The zone '{zone}' wants NPCs this version of Rust doesn't have: {npcs.Prefab}");
+			if (_unknown.Add((zone, npcs.Prefab)))
+			{
+				Logger.Warn($"The zone '{zone}' wants NPCs this version of Rust doesn't have: {npcs.Prefab}");
+			}
+
 			return;
 		}
 
