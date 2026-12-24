@@ -1,4 +1,5 @@
 ﻿using Carbon.Hooks;
+using Carbon.Core;
 using ConVar;
 
 namespace Carbon.Hooks;
@@ -13,7 +14,7 @@ public partial class Category_Static
 		{
 			public static void Postfix(Chat.ChatEntry ce)
 			{
-				WebControlPanel.OnChatRecorded(ce);
+				CorePlugin.IOnChatRecorded(ce);
 			}
 		}
 	}

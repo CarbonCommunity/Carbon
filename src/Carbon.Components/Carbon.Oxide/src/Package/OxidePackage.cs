@@ -6,6 +6,7 @@ using Carbon.Jobs;
 using Carbon.Managers;
 using Oxide.Game.Rust;
 using ProtoBuf.Meta;
+using System.Runtime.CompilerServices;
 
 namespace Oxide.Compatibility;
 
@@ -40,6 +41,7 @@ public class OxidePackage : ICarbonComponent
 		RegisterHooks();
 		RegisterCommands();
 		RegisterAdmin();
+		RegisterWebPanel();
 		RegisterPermissions();
 
 		Services.Events.Subscribe(CarbonEvent.LibrariesInstalled, _ => OnLibrariesInstalled());
@@ -172,11 +174,33 @@ public class OxidePackage : ICarbonComponent
 		Carbon.Modules.AdminModule.PlayersTab.PlayerOptions += PermissionsTab.AddPlayerOptions;
 		Carbon.Modules.AdminModule.CarbonTab.ConfigurationOptions += PermissionsTab.AddConfigurationOptions;
 		Carbon.Modules.AdminModule.PluginsTab.LangEditorFactory = LangEditor.Make;
-		WebControlPanel.RpcTypes.Add(typeof(PermissionsWebPanel));
 
 		RuntimeTypeModel.Default[typeof(Carbon.Modules.AdminModule.PluginsTab.Vendor)].AddSubType(101, typeof(UModVendor));
 #endif
 	}
+
+	/// <summary>The web control panel is a package of its own, servers can run without it.</summary>
+	private static void RegisterWebPanel()
+	{
+#if !MINIMAL
+		try
+		{
+			AddWebPanelCalls();
+		}
+		catch (FileNotFoundException)
+		{
+			Logger.Log("The web control panel package isn't installed, skipping its permission calls");
+		}
+#endif
+	}
+
+#if !MINIMAL
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void AddWebPanelCalls()
+	{
+		WebControlPanel.RpcTypes.Add(typeof(PermissionsWebPanel));
+	}
+#endif
 
 	/// <summary>Keeps permission user data in step with players and saves it along with the server.</summary>
 	private static void RegisterPermissions()

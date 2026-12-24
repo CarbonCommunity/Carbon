@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
@@ -179,7 +180,8 @@ public sealed class BridgeRelay : IDisposable
 	private const int CloseTooSlow = 4031;
 	private const int CloseBroken = 4000;
 	private const int CloseReplaced = 4009;
-	private const int CloseNeedsSteam = WebControlPanel.CloseNeedsSteam;
+	/// <summary>Tells a panel that still sends a password that this server has none.</summary>
+	private const int CloseNeedsSteam = 4010;
 
 	private const int MaxFrame = 300 * 1024 + FrameHeader;
 	/// <summary>The terrain of a big map alone is 33 MB.</summary>
@@ -320,7 +322,7 @@ public sealed class BridgeRelay : IDisposable
 	{
 		private readonly ClientWebSocket _socket = new();
 		private readonly ConcurrentDictionary<uint, Panel> _panels = new();
-		private readonly ConcurrentQueue<(byte type, Panel panel, uint number, byte[] body)> _outgoing = new();
+		private readonly ConcurrentQueue<(byte type, Panel panel, uint number, MemoryBuffer body)> _outgoing = new();
 		private readonly SemaphoreSlim _hasOutgoing = new(0);
 		private long _queued;
 		private long _lastHeard = DateTime.UtcNow.Ticks;
@@ -493,17 +495,26 @@ public sealed class BridgeRelay : IDisposable
 		/// <summary>Encrypting happens where it is sent, so a big answer doesn't hold up the server's frame. The body has to be a copy.</summary>
 		public void Enqueue(byte type, Panel panel, byte[] body)
 		{
+			Enqueue(type, panel, new MemoryBuffer(body, body.Length, false));
+		}
+
+		/// <summary>Takes the body over, and gives it back to the pool if it is from there.</summary>
+		public void Enqueue(byte type, Panel panel, MemoryBuffer body)
+		{
 			if (_isDone)
 			{
+				Release(body);
 				return;
 			}
 			if (type == FrameData && Interlocked.Add(ref panel.Queued, body.Length) > MaxQueuedPerPanel)
 			{
+				Release(body);
 				panel.Close(CloseTooSlow);
 				return;
 			}
 			if (Interlocked.Add(ref _queued, body.Length) > MaxQueued)
 			{
+				Release(body);
 				_isDone = true;
 				_socket.Abort();
 				return;
@@ -525,7 +536,7 @@ public sealed class BridgeRelay : IDisposable
 
 				if (item.type == FramePing)
 				{
-					await _socket.SendAsync(new ArraySegment<byte>(item.body), WebSocketMessageType.Text, true, stop);
+					await _socket.SendAsync(new ArraySegment<byte>(item.body.Data, 0, item.body.Length), WebSocketMessageType.Text, true, stop);
 				}
 				else if (item.type != FrameData)
 				{
@@ -541,15 +552,37 @@ public sealed class BridgeRelay : IDisposable
 					Interlocked.Add(ref item.panel.Queued, -item.body.Length);
 					for (int at = 0; (at == 0 || at < item.body.Length) && !item.panel.IsEnded; at += BridgeCipher.MaxPart)
 					{
-						await SendFrame(item.type, item.number, item.panel.Encrypt(item.body, at, Math.Min(BridgeCipher.MaxPart, item.body.Length - at)), stop);
+						var frame = item.panel.Encrypt(item.body, at, FrameHeader);
+						WriteHeader(frame.Data, item.type, item.number);
+						await _socket.SendAsync(new ArraySegment<byte>(frame.Data, 0, frame.Length), WebSocketMessageType.Binary, true, stop);
+						frame.Dispose();
 					}
+					Release(item.body);
 				}
 			}
 		}
 
-		private Task SendFrame(byte type, uint number, byte[] body, CancellationToken stop)
+		/// <summary>For what goes out without encryption, which is never from the pool.</summary>
+		private Task SendFrame(byte type, uint number, MemoryBuffer body, CancellationToken stop)
 		{
-			return _socket.SendAsync(new ArraySegment<byte>(BridgeCipher.Join([type], BitConverter.GetBytes(number), body)), WebSocketMessageType.Binary, true, stop);
+			var frame = new byte[FrameHeader + body.Length];
+			WriteHeader(frame, type, number);
+			Buffer.BlockCopy(body.Data, 0, frame, FrameHeader, body.Length);
+			return _socket.SendAsync(new ArraySegment<byte>(frame), WebSocketMessageType.Binary, true, stop);
+		}
+
+		private static void WriteHeader(byte[] frame, byte type, uint number)
+		{
+			frame[0] = type;
+			BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(1), number);
+		}
+
+		private static void Release(MemoryBuffer body)
+		{
+			if (body._fromPool)
+			{
+				BridgeCipher.Release(body);
+			}
 		}
 
 		/// <summary>Notices a connection that died without saying so, and panels that never sign in.</summary>
@@ -696,9 +729,9 @@ public sealed class BridgeRelay : IDisposable
 		}
 
 		/// <summary>Only for the loop that sends, which keeps the counter in the order things arrive.</summary>
-		public byte[] Encrypt(byte[] data, int offset, int length)
+		public MemoryBuffer Encrypt(MemoryBuffer message, int offset, int free)
 		{
-			return _cipher.Encrypt(data, offset, length);
+			return _cipher.Encrypt(message, offset, free);
 		}
 
 		/// <summary>The relay doesn't know it anymore, or the connection to the relay is gone.</summary>
@@ -754,10 +787,7 @@ public sealed class BridgeRelay : IDisposable
 		{
 			if (_isOpen)
 			{
-				var data = new byte[prefix.Length + message.Length];
-				prefix.CopyTo(data);
-				message.Data.AsSpan(0, message.Length).CopyTo(data.AsSpan(prefix.Length));
-				session.Enqueue(FrameData, this, data);
+				session.Enqueue(FrameData, this, BridgeCipher.Copy(prefix, message));
 			}
 			message.Dispose();
 		}

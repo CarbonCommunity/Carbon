@@ -22,7 +22,7 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 	private readonly BridgeRelayKey _key;
 	private readonly Func<IWebSocketConnection, bool> _accept;
 	private readonly BridgeCipher _cipher = new();
-	private readonly ConcurrentQueue<byte[]> _outgoing = new();
+	private readonly ConcurrentQueue<MemoryBuffer> _outgoing = new();
 	private long _queued;
 	private int _isSending;
 	private int _isEnded;
@@ -99,12 +99,18 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 			{
 				while (_outgoing.TryDequeue(out var data))
 				{
-					for (int at = 0; (at == 0 || at < data.Length) && _isOpen; at += BridgeCipher.MaxPart)
+					try
 					{
-						var part = _cipher.Encrypt(data, at, Math.Min(BridgeCipher.MaxPart, data.Length - at));
-						_socket.Send(new MemoryBuffer(part, part.Length, false));
+						for (int at = 0; (at == 0 || at < data.Length) && _isOpen; at += BridgeCipher.MaxPart)
+						{
+							_socket.Send(_cipher.Encrypt(data, at));
+						}
 					}
-					Interlocked.Add(ref _queued, -data.Length);
+					finally
+					{
+						Interlocked.Add(ref _queued, -data.Length);
+						BridgeCipher.Release(data);
+					}
 				}
 			}
 			catch (Exception)
@@ -156,11 +162,10 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 	{
 		if (_isOpen)
 		{
-			var data = new byte[prefix.Length + message.Length];
-			prefix.CopyTo(data);
-			message.Data.AsSpan(0, message.Length).CopyTo(data.AsSpan(prefix.Length));
+			var data = BridgeCipher.Copy(prefix, message);
 			if (Interlocked.Add(ref _queued, data.Length) > MaxQueued)
 			{
+				BridgeCipher.Release(data);
 				Close(CloseTooSlow);
 			}
 			else

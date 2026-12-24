@@ -20,11 +20,11 @@ public static partial class WebControlPanel
 		var connection = new PendingConnection(read.Connection);
 		try
 		{
-			var clans = new List<IClan>();
+			using var clans = Pool.Get<PooledList<IClan>>();
 			var backend = GetClanBackend();
 			if (backend != null)
 			{
-				var ids = new HashSet<long>();
+				using var ids = Pool.Get<PooledHashSet<long>>();
 				var ranked = await backend.GetLeaderboard(MaxRankedClans);
 				if (ranked.IsSuccess)
 				{
@@ -52,7 +52,15 @@ public static partial class WebControlPanel
 			foreach (var clan in clans)
 			{
 				WriteClanSummary(write, clan);
-				WriteIds(write, clan.Members.Where(x => GetRank(clan, x) == LeaderRank).Select(x => x.SteamId).ToList(), people);
+				using var leaders = Pool.Get<PooledList<ulong>>();
+				foreach (var member in clan.Members)
+				{
+					if (GetRank(clan, member) == LeaderRank)
+					{
+						leaders.Add(member.SteamId);
+					}
+				}
+				WriteIds(write, leaders, people);
 			}
 			WritePeople(write, people);
 			connection.Send(write);

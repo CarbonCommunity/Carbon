@@ -368,7 +368,7 @@ public partial class AdminModule
 											ModalModule.Modal.Field.FieldTypes.String, @default: "Stop doing that.")
 									}, onConfirm: (p, m) =>
 									{
-										player.Kick(m.Get<string>("reason"));
+										KickPlayer(ap.Player, player, m.Get<string>("reason"));
 									});
 							}), BanButton(player), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
 							{

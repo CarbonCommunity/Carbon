@@ -52,7 +52,7 @@ public static partial class WebControlPanel
 		// Only what players made: other files in there belong to plugins
 		if (BaseNetworkable.serverEntities.Find(id) is IUGCBrowserEntity content && content.GetContentCRCs is { } crcs && crcs.Contains(crc))
 		{
-			var parts = new Dictionary<ulong, uint>();
+			var parts = Pool.Get<Dictionary<ulong, uint>>();
 			FileStorage.server.GetCrcs(id, parts);
 			foreach (var part in parts)
 			{
@@ -62,6 +62,7 @@ public static partial class WebControlPanel
 					break;
 				}
 			}
+			Pool.FreeUnmanaged(ref parts);
 		}
 		var write = StartRpcResponse();
 		write.WriteObject(data.Length);

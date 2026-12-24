@@ -1,4 +1,7 @@
+﻿using System.Buffers;
+using System.Buffers.Binary;
 using System.Text;
+using Fleck;
 using Org.BouncyCastle.Crypto.Digests;
 using Org.BouncyCastle.Crypto.Engines;
 using Org.BouncyCastle.Crypto.Generators;
@@ -22,13 +25,12 @@ internal sealed class BridgeCipher
 	public const int MaxPart = 256 * 1024;
 	public const int MaxIncoming = 8 * 1024 * 1024;
 
-	private byte[] _incomingKey;
-	private byte[] _outgoingKey;
-	private ulong _incomingCount;
-	private ulong _outgoingCount;
+	private Direction _incoming;
+	private Direction _outgoing;
 	private MemoryStream _parts;
+	private readonly byte[] _first = new byte[1];
 
-	public bool IsReady => _incomingKey != null;
+	public bool IsReady => _incoming != null;
 
 	/// <summary>Takes the panel's key for this connection and gives what to answer, which is the only thing that goes out readable.</summary>
 	public byte[] Meet(BridgeRelayKey identity, byte[] theirs)
@@ -41,15 +43,18 @@ internal sealed class BridgeCipher
 		generator.Init(new HkdfParameters(BridgeRelayKey.Agree(mine, theirs), BridgeRelayKey.Hash(transcript), Encoding.ASCII.GetBytes("carbon-relay-1 keys")));
 		var keys = new byte[64];
 		generator.GenerateBytes(keys, 0, keys.Length);
-		_outgoingKey = keys.AsSpan(32).ToArray();
-		_incomingKey = keys.AsSpan(0, 32).ToArray();
+		_outgoing = new Direction(true, new KeyParameter(keys, 32, 32));
+		_incoming = new Direction(false, new KeyParameter(keys, 0, 32));
 		return Join(identity.PublicKey, minePublic, identity.Sign(transcript));
 	}
 
 	/// <summary>Null while parts of the message are missing. Throws when it isn't exactly what the panel sent next.</summary>
 	public byte[] Decrypt(byte[] data, int maxLength)
 	{
-		var plain = Crypt(false, _incomingKey, _incomingCount++, data);
+		var cipher = _incoming.Next();
+		var plain = new byte[cipher.GetOutputSize(data.Length)];
+		var written = cipher.ProcessBytes(data, 0, data.Length, plain, 0);
+		cipher.DoFinal(plain, written);
 		var isLast = plain[0] == 1;
 		if ((_parts?.Length ?? 0) + plain.Length - 1 > maxLength)
 		{
@@ -70,25 +75,38 @@ internal sealed class BridgeCipher
 		return whole;
 	}
 
-	/// <summary>One part of a message. They have to be sent in the order this is called.</summary>
-	public byte[] Encrypt(byte[] data, int offset, int length)
+	/// <summary>
+	/// The part of a message that starts at the offset. They have to be sent in the order this is called.
+	/// What it returns is from the pool, and starts with as many free bytes as asked for.
+	/// </summary>
+	public MemoryBuffer Encrypt(MemoryBuffer message, int offset, int free = 0)
 	{
-		var plain = new byte[length + 1];
-		plain[0] = offset + length >= data.Length ? (byte)1 : (byte)0;
-		Buffer.BlockCopy(data, offset, plain, 1, length);
-		return Crypt(true, _outgoingKey, _outgoingCount++, plain);
+		var length = Math.Min(MaxPart, message.Length - offset);
+		var cipher = _outgoing.Next();
+		var size = free + cipher.GetOutputSize(length + 1);
+		var result = new MemoryBuffer(ArrayPool<byte>.Shared.Rent(size), size);
+		_first[0] = offset + length >= message.Length ? (byte)1 : (byte)0;
+		var written = free + cipher.ProcessBytes(_first, 0, 1, result.Data, free);
+		written += cipher.ProcessBytes(message.Data, offset, length, result.Data, written);
+		cipher.DoFinal(result.Data, written);
+		return result;
 	}
 
-	private static byte[] Crypt(bool isEncrypting, byte[] key, ulong count, byte[] data)
+	/// <summary>A copy from the pool, for a message that gets encrypted later. Give it back with <see cref="Release"/>.</summary>
+	public static MemoryBuffer Copy(ReadOnlySpan<byte> prefix, MemoryBuffer message)
 	{
-		var nonce = new byte[12];
-		BitConverter.GetBytes(count).CopyTo(nonce, 4);
-		var cipher = new GcmBlockCipher(new AesEngine());
-		cipher.Init(isEncrypting, new AeadParameters(new KeyParameter(key), 128, nonce));
-		var result = new byte[cipher.GetOutputSize(data.Length)];
-		var written = cipher.ProcessBytes(data, 0, data.Length, result, 0);
-		cipher.DoFinal(result, written);
-		return result;
+		var length = prefix.Length + message.Length;
+		var data = ArrayPool<byte>.Shared.Rent(length);
+		prefix.CopyTo(data);
+		message.Data.AsSpan(0, message.Length).CopyTo(data.AsSpan(prefix.Length));
+		return new MemoryBuffer(data, length);
+	}
+
+	/// <summary>Everything in the process shares the pool, so nothing readable goes back into it.</summary>
+	public static void Release(MemoryBuffer message)
+	{
+		Array.Clear(message.Data, 0, message.Length);
+		message.Dispose();
 	}
 
 	public static byte[] Join(params byte[][] parts)
@@ -101,5 +119,24 @@ internal sealed class BridgeCipher
 			at += part.Length;
 		}
 		return result;
+	}
+
+	/// <summary>One of the two keys with its counter. The cipher stays, as preparing it for a key is slow.</summary>
+	private sealed class Direction(bool isEncrypting, KeyParameter key)
+	{
+		private readonly GcmBlockCipher _cipher = new(new AesEngine());
+		private KeyParameter _newKey = key;
+		private ulong _count;
+
+		/// <summary>The cipher, ready for the next message. Without a key it keeps the one it has.</summary>
+		public GcmBlockCipher Next()
+		{
+			// Always a new one: the cipher keeps the last one to compare, and with the same array it would think the count didn't change.
+			var nonce = new byte[12];
+			BinaryPrimitives.WriteUInt64LittleEndian(nonce.AsSpan(4), _count++);
+			_cipher.Init(isEncrypting, new AeadParameters(_newKey, 128, nonce));
+			_newKey = null;
+			return _cipher;
+		}
 	}
 }

@@ -62,7 +62,6 @@ public partial class CorePlugin
 		Logger.Log($"Shutting down Carbon..");
 
 		ShuttingDown?.Invoke();
-		WebControlPanel.Shutdown();
 
 		using var plugins = Pool.Get<PooledList<Plugin>>();
 		ModLoader.Packages.GetAllHookables(plugins);

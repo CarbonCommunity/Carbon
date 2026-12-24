@@ -52,7 +52,7 @@ public static class PlayerEx
 		}
 
 		player.displayName = name;
-		player._name = name;
+		player._name = null;
 		player.SendNetworkUpdateImmediate();
 
 		Renamed?.Invoke(player, name);

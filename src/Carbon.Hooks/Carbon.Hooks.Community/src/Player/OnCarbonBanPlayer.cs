@@ -1,4 +1,5 @@
-﻿using Carbon.Hooks;
+﻿using System;
+using Carbon.Hooks;
 using Carbon.Core;
 using Carbon.Modules;
 using Network;
@@ -19,7 +20,7 @@ public partial class Category_Player
 		[MetadataAttribute.Parameter("invoker", typeof(BasePlayer))]
 		[MetadataAttribute.Parameter("target", typeof(BasePlayer))]
 		[MetadataAttribute.Parameter("reason", typeof(string))]
-		[MetadataAttribute.Parameter("expiry", typeof(long))]
+		[MetadataAttribute.Parameter("expiry", typeof(TimeSpan))]
 		[MetadataAttribute.Return(typeof(void), Discarded = true)]
 
 		public class OnCarbonBanPlayer : Patch;
