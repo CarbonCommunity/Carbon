@@ -159,6 +159,11 @@ public class Plugin : BaseHookable, IDisposable
 			{
 				foreach (var requiree in requirees)
 				{
+					if (Community.Runtime.PluginSources.All.Any(x => x.IgnoreList.Contains(requiree)))
+					{
+						continue;
+					}
+
 					Logger.Warn($" [{Name}] Loading '{Path.GetFileNameWithoutExtension(requiree)}' to parent's request: '{ToPrettyString()}'");
 					Community.Runtime.PluginSources.Prepare(requiree);
 				}

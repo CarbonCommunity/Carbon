@@ -4,7 +4,7 @@ using System.Text;
 namespace Carbon;
 
 /// <summary>
-/// Files in the folder Rust runs in. Only for the owner: whoever can change a plugin can do anything on the server.
+/// Files in the folder Rust runs in. For accounts with files_view and files_edit: whoever can change a plugin can do anything on the server.
 /// Only text opens and can be changed. Everything can be renamed, moved and deleted, except what the panel itself needs.
 /// </summary>
 public static partial class WebControlPanel
@@ -48,7 +48,7 @@ public static partial class WebControlPanel
 
 	/// <summary>What is in a folder. The path is relative to the server's folder, with slashes. Empty is that folder itself.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_FileList(BridgeRead read)
 	{
 		var path = read.StringRaw(MaxFilePathLength);
@@ -83,7 +83,7 @@ public static partial class WebControlPanel
 
 	/// <summary>Size and time of a file, to notice that it changed.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_FileState(BridgeRead read)
 	{
 		var path = read.StringRaw(MaxFilePathLength);
@@ -94,7 +94,7 @@ public static partial class WebControlPanel
 
 	/// <summary>The text of a file. Of one that is too large only the end, which can't be saved.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_FileRead(BridgeRead read)
 	{
 		var path = read.StringRaw(MaxFilePathLength);
@@ -130,9 +130,10 @@ public static partial class WebControlPanel
 	/// Without <c>isForced</c> only when it still is the version the panel loaded, so nobody's change gets lost.
 	/// </summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesEdit)]
 	private static void RPC_FileSave(BridgeRead read)
 	{
+		var who = GetAccountText(read.Connection);
 		var path = read.StringRaw(MaxFilePathLength);
 		var version = read.StringRaw(128);
 		var isForced = read.Bool();
@@ -166,16 +167,17 @@ public static partial class WebControlPanel
 			info.Refresh();
 			GetFileFacts(info, out size, out modified);
 			newVersion = GetFileVersion(bytes);
-			Logger.Log($"{ownerAccount.Name} changed {path} in the Control Panel");
+			Logger.Log($"{who} changed {path} in the Control Panel");
 		});
 		RpcResponse(read, problem, isConflict, newVersion, size, modified);
 	}
 
 	/// <summary>Makes an empty text file or a folder. Answers with its path.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesEdit)]
 	private static void RPC_FileCreate(BridgeRead read)
 	{
+		var who = GetAccountText(read.Connection);
 		var folderPath = read.StringRaw(MaxFilePathLength);
 		var name = read.StringRaw(MaxFilePathLength);
 		var isFolder = read.Bool();
@@ -198,16 +200,17 @@ public static partial class WebControlPanel
 				new FileStream(target, FileMode.CreateNew, FileAccess.Write).Dispose();
 			}
 			path = JoinFilePath(folderPath, name);
-			Logger.Log($"{ownerAccount.Name} made {path} in the Control Panel");
+			Logger.Log($"{who} made {path} in the Control Panel");
 		});
 		RpcResponse(read, problem, path);
 	}
 
 	/// <summary>Gives a file or folder another name, another folder or both. Never replaces anything. Answers with its new path.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesEdit)]
 	private static void RPC_FileMove(BridgeRead read)
 	{
+		var who = GetAccountText(read.Connection);
 		var path = read.StringRaw(MaxFilePathLength);
 		var folderPath = read.StringRaw(MaxFilePathLength);
 		var name = read.StringRaw(MaxFilePathLength);
@@ -247,7 +250,7 @@ public static partial class WebControlPanel
 			{
 				MoveEntry(entry, from, target);
 			}
-			Logger.Log($"{ownerAccount.Name} moved {path} to {newPath} in the Control Panel");
+			Logger.Log($"{who} moved {path} to {newPath} in the Control Panel");
 		});
 		RpcResponse(read, problem, newPath);
 
@@ -266,9 +269,10 @@ public static partial class WebControlPanel
 
 	/// <summary>Deletes a file, or a folder with everything in it. There is no way back.</summary>
 	[WebCall]
-	[WebCall.Condition.Owner]
+	[WebCall.Condition.Permission(PermissionTypes.FilesEdit)]
 	private static void RPC_FileDelete(BridgeRead read)
 	{
+		var who = GetAccountText(read.Connection);
 		var path = read.StringRaw(MaxFilePathLength);
 		var problem = TryFiles(() =>
 		{
@@ -283,9 +287,15 @@ public static partial class WebControlPanel
 			{
 				entry.Delete();
 			}
-			Logger.Log($"{ownerAccount.Name} deleted {path} in the Control Panel");
+			Logger.Log($"{who} deleted {path} in the Control Panel");
 		});
 		RpcResponse(read, problem);
+	}
+
+	/// <summary>Who did something, for the log. Several accounts can have the same name.</summary>
+	private static string GetAccountText(BridgeConnection connection)
+	{
+		return connection.Reference is not Account account ? "Someone" : string.IsNullOrEmpty(account.SteamId) ? account.Name : $"{account.Name} [{account.SteamId}]";
 	}
 
 	private const string KeepsPanelKeys = "This file holds the keys of the panel, so it stays where it is.";

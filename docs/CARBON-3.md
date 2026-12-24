@@ -18,6 +18,7 @@ Carbon 3.0 is a restructure of the whole project. The headline changes:
 | `Carbon` | The boot component (`Initializer`) creating `Community.Runtime`. |
 | `Carbon.Compat` | HarmonyMod conversion. |
 | `Carbon.Oxide` | The Oxide compatibility package (left out of Carbon Vanilla). |
+| `Carbon.WebPanel` | The web control panel, a package shipped in both flavors. |
 | `Carbon.Hooks.Base` / `.Community` | Carbon's own hooks, shipped in both flavors. |
 | `Carbon.Hooks.Oxide` | Generated Oxide hooks (left out of Carbon Vanilla). |
 
@@ -43,14 +44,14 @@ Packages are assemblies in `carbon/managed/packages`. They implement `ICarbonCom
 | `AccessControl.Current`, `CommandRuleAttribute` | Plug in a permission system. |
 | `Localisation.Translator` | Translate Carbon's own phrases. |
 | `CarbonEvent.LibrariesInstalled`, `Community.ServerInitializing`, `Scheduler.OnLateUpdate` | Set up and tick libraries. |
-| `CorePlugin.PlayerConnecting` / `PlayerLanguageChanged` / `ShuttingDown`, `PlayerEx.Renamed` | React to players and shutdown before plugins do. |
+| `CorePlugin.PlayerConnecting` / `PlayerLanguageChanged` / `ChatRecorded` / `ShuttingDown`, `PlayerEx.Renamed` | React to players, chat and shutdown before plugins do. |
 | `Config.Extensions` | Keep your own sections in `carbon/config.json`. |
 | `ModLoader.DefaultPluginBaseType` | Base class of plugins made by `c.createplugin`. |
 | `Community.InstallLibraries` / `InstallRuntime` (virtual) | Swap core implementations. |
 | `VanillaPlugin.CreateCommandLibrary` (virtual) | Per-plugin command library. |
 | `[assembly: StartupTask]`, `[assembly: InjectField]` | Declare file tasks / Rust fields that `Carbon.Startup` applies before Rust loads. |
 | `AdminModule.ExtraTabs`, `PlayersTab.PlayerOptions`, `CarbonTab.ConfigurationOptions`, `PluginsTab.ExternalVendorFactory` / `LangEditorFactory`, `ImageDatabaseModule.DefaultImages` | Admin panel integrations. |
-| `WebControlPanel.RpcTypes` | Web control panel calls. |
+| `WebControlPanel.RpcTypes` | Web control panel calls (in `Carbon.WebPanel`). |
 
 ## Plugin bases
 

@@ -112,15 +112,18 @@ public static class FerriteCompilation
 
 	private static readonly System.Text.RegularExpressions.Regex UnityImport = new(@"^([ \t]*using[ \t]+UnityEngine[ \t]*;)", System.Text.RegularExpressions.RegexOptions.Multiline);
 
-	public static string Fix(string fileName, string text, IEnumerable<string> defines, string pluginName)
+	public static string Fix(string fileName, string text, IEnumerable<string> defines, string pluginName, bool isQuiet = false)
 	{
 		try
 		{
 			var fix = ModFix.FixSource(fileName, text, new SourceFixOptions { Defines = defines.Distinct().ToList() });
 
-			foreach (var finding in fix.Left)
+			if (!isQuiet)
 			{
-				Logger.Warn($"[{pluginName}] {finding}");
+				foreach (var finding in fix.Left)
+				{
+					Logger.Warn($"[{pluginName}] {finding}");
+				}
 			}
 
 			var result = fix.Text;
@@ -135,7 +138,10 @@ public static class FerriteCompilation
 		}
 		catch (Exception ex)
 		{
-			Logger.Error($"[{pluginName}] Ferrite's source fix failed; compiling the file as it is", ex);
+			if (!isQuiet)
+			{
+				Logger.Error($"[{pluginName}] Ferrite's source fix failed; compiling the file as it is", ex);
+			}
 			return text;
 		}
 	}

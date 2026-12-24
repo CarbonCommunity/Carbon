@@ -1,6 +1,6 @@
-﻿namespace Carbon.Core;
+﻿namespace Carbon.WebPanel;
 
-public partial class CorePlugin
+public partial class WebPanelCore
 {
 	[ConsoleCommand("webpanel.loadcfg", "Loads the Carbon WebControlPanel configuration (refreshes authorization accounts)")]
 	[AuthLevel(2)]

@@ -31,9 +31,11 @@ public class OxideTypeRef : BaseOxidePatch
     public static List<string> PluginToBaseHookable = new()
 	{
         "System.Void Oxide.Core.Libraries.Permission::RegisterPermission(System.String, Oxide.Core.Plugins.Plugin)",
+        "System.Boolean Oxide.Core.Libraries.Permission::PermissionExists(System.String, Oxide.Core.Plugins.Plugin)",
         "System.Void Oxide.Core.Libraries.Lang::RegisterMessages(System.Collections.Generic.Dictionary`2<System.String, System.String>, Oxide.Core.Plugins.Plugin, System.String)",
         "System.Void Oxide.Game.Rust.Libraries.Command::RemoveConsoleCommand(System.String, Oxide.Core.Plugins.Plugin)",
-        "System.Collections.Generic.Dictionary`2<System.String, System.String> Oxide.Core.Libraries.Lang::GetMessages(System.String, Oxide.Core.Plugins.Plugin)"
+        "System.Collections.Generic.Dictionary`2<System.String, System.String> Oxide.Core.Libraries.Lang::GetMessages(System.String, Oxide.Core.Plugins.Plugin)",
+        "System.Void Oxide.Plugins.CSharpPlugin::LogToFile(System.String, System.String, Oxide.Core.Plugins.Plugin, System.Boolean, System.Boolean)"
     };
 
     public override void Apply(ModuleDefinition assembly, ReferenceImporter importer, ref BaseConverter.Context context)
@@ -41,6 +43,20 @@ public class OxideTypeRef : BaseOxidePatch
         foreach (MemberReference memberReference in assembly.GetImportedMemberReferences())
         {
             AssemblyReference aref = memberReference.DeclaringType.DefinitionAssembly();
+
+            if (memberReference.Signature is FieldSignature &&
+                memberReference.DeclaringType.FullName is "Oxide.Plugins.CSharpPlugin" or "Oxide.Plugins.RustPlugin" &&
+                OxideHelpers.IsOxideASM(aref))
+            {
+                Type owner = typeof(CSharpPlugin).GetField(memberReference.Name)?.DeclaringType;
+
+                if (owner != null)
+                {
+                    memberReference.Parent = importer.ImportType(owner);
+                }
+
+                continue;
+            }
 
             if (memberReference.Signature is MethodSignature methodSignature)
             {
@@ -69,7 +85,7 @@ public class OxideTypeRef : BaseOxidePatch
 
 			            if (typeSig.FullName == "Oxide.Core.Plugins.Plugin" && OxideHelpers.IsOxideASM(typeSig.DefinitionAssembly()))
 			            {
-				            methodSignature.ParameterTypes[index] = importer.ImportTypeSignature(typeof(BaseHookable));
+				            methodSignature.ParameterTypes[index] = importer.ImportTypeSignature(memberReference.Name == "LogToFile" ? typeof(global::Carbon.Plugins.Plugin) : typeof(BaseHookable));
 			            }
 		            }
 
@@ -80,15 +96,6 @@ public class OxideTypeRef : BaseOxidePatch
 	            {
 		            memberReference.Parent = importer.ImportType(typeof(OxideCompat));
 		            memberReference.Name = nameof(OxideCompat.OxideCallHookGeneric);
-		            continue;
-	            }
-
-	            if (fullName ==
-	                "System.String Oxide.Core.Libraries.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)")
-	            {
-		            memberReference.Signature = importer.ImportMethod(AccessTools.Method(typeof(OxideCompat), "GetMessage1")).Signature;
-		            memberReference.Parent = importer.ImportType(typeof(OxideCompat));
-		            memberReference.Name = "GetMessage1";
 		            continue;
 	            }
             }

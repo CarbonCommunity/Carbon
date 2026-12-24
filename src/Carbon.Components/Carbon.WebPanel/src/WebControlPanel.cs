@@ -200,6 +200,7 @@ public static partial class WebControlPanel
 	{
 		public void Update()
 		{
+			ReleaseCode();
 			if (server == null)
 			{
 				return;

@@ -96,8 +96,6 @@ public partial class Community
 		IsInitialized = true;
 
 		Events.Trigger(CarbonEvent.CarbonStartupComplete, EventArgs.Empty);
-
-		WebControlPanel.Init();
 	}
 
 	public virtual void Uninitialize()

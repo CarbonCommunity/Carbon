@@ -1,8 +1,10 @@
-﻿using System.Reflection;
+﻿using System.Net;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Carbon.Core;
 using JetBrains.Annotations;
 using Oxide.Core.Extensions;
+using Oxide.Core.Libraries;
 using Oxide.Core.Plugins;
 using Oxide.Plugins;
 
@@ -79,6 +81,111 @@ public static partial class OxideCompat
     public static void AddChatCommand1(global::Oxide.Game.Rust.Libraries.Command cmd, string name, Plugin plugin, Action<BasePlayer, string, string[]> callback)
     {
         cmd.AddChatCommand(name, plugin, callback);
+    }
+
+    public static void AddChatCommand2(global::Oxide.Game.Rust.Libraries.Command cmd, string name, Plugin plugin, string callback)
+    {
+        cmd.AddChatCommand(name, plugin, (player, command, args) => plugin.CallHook(callback, player, command, args));
+    }
+
+    public static void AddConsoleCommand2(global::Oxide.Game.Rust.Libraries.Command cmd, string name, Plugin plugin, string callback)
+    {
+        cmd.AddConsoleCommand(name, plugin, arg => plugin.CallHook(callback, arg) != null);
+    }
+
+    public static void RemoveChatCommand(global::Oxide.Game.Rust.Libraries.Command cmd, string name, Plugin plugin)
+    {
+        Community.Runtime.CommandManager.ClearCommands(x => x is Carbon.Commands.Command.Chat && x.Name == name && x.Reference == plugin);
+    }
+
+    public static void GrantUserPermission(Permission permission, string id, string name, Plugin owner)
+    {
+        if (permission.PermissionExists(name, owner))
+        {
+            // Otherwise the grant lands on the blank user shared by everyone who never joined
+            permission.GetUserData(id, true);
+            permission.GrantUserPermission(id, name, owner);
+        }
+    }
+
+    public static void GrantGroupPermission(Permission permission, string group, string name, Plugin owner)
+    {
+        permission.GrantGroupPermission(group, name, owner);
+    }
+
+    public static void RevokeUserPermission(Permission permission, string id, string name)
+    {
+        permission.RevokeUserPermission(id, name);
+    }
+
+    public static void RevokeGroupPermission(Permission permission, string group, string name)
+    {
+        permission.RevokeGroupPermission(group, name);
+    }
+
+    public static void AddUserGroup(Permission permission, string id, string group)
+    {
+        permission.AddUserGroup(id, group, true);
+    }
+
+    public static UserData GetUserData(Permission permission, string id)
+    {
+        return permission.GetUserData(id, true);
+    }
+
+    public static void EnqueueWebRequest(WebRequests webRequests, string url, string body, Action<int, string> callback, Plugin owner, RequestMethod method, Dictionary<string, string> headers, float timeout, DecompressionMethods decompression)
+    {
+        webRequests.Enqueue(url, body, callback, owner, method, headers, timeout, decompression);
+    }
+
+    public static void StartWebRequest(WebRequests.WebRequest request)
+    {
+        request.Start();
+    }
+
+    public static bool DestroyTimer(global::Oxide.Core.Libraries.Timer.TimerInstance timer)
+    {
+        return timer.Destroy();
+    }
+
+    public static bool IsPluginValid(Plugin plugin)
+    {
+        return plugin != null;
+    }
+
+    public static bool IsPluginNull(Plugin plugin)
+    {
+        return plugin == null;
+    }
+
+    public static double GetTotalHookTime(Plugin plugin)
+    {
+        return plugin.TotalHookTime.TotalSeconds;
+    }
+
+    public static global::Oxide.Core.Libraries.Plugins GetPlugins(CSharpPlugin plugin)
+    {
+        return (plugin as RustPlugin)?.plugins ?? new global::Oxide.Core.Libraries.Plugins(global::Oxide.Core.Interface.Oxide.RootPluginManager);
+    }
+
+    public static global::Oxide.Core.Libraries.Covalence.Covalence GetCovalence(CSharpPlugin plugin)
+    {
+        return (plugin as RustPlugin)?.covalence ?? global::Oxide.Core.Interface.Oxide.GetLibrary<global::Oxide.Core.Libraries.Covalence.Covalence>();
+    }
+
+    public static global::Oxide.Game.Rust.Libraries.Player GetPlayer(RustPlugin plugin)
+    {
+        return plugin.Player;
+    }
+
+    public static global::Oxide.Game.Rust.Libraries.Server GetServer(RustPlugin plugin)
+    {
+        return plugin.Server;
+    }
+
+    public static void RaiseError(Plugin plugin, string message)
+    {
+        plugin.RaiseError(message);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

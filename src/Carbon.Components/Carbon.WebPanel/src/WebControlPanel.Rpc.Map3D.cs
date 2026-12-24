@@ -165,30 +165,6 @@ public static partial class WebControlPanel
 		SendRpcResponse(read.Connection, write);
 	}
 
-	/// <summary>Sends the result of a task from the main thread, unless whoever asked is gone or signed out by then.</summary>
-	private static void AnswerWhenDone<T>(BridgeRead read, Task<T> task, Action<BridgeWrite, T> writeResult)
-	{
-		var rpc = currentRpcId;
-		var connection = read.Connection;
-		var number = connection.Id;
-		var account = connection.Reference;
-		task.ContinueWith(done => Community.Runtime.Scheduler.NextFrame(() =>
-		{
-			// Connections get used again.
-			if (server == null || !server.Connections.TryGetValue(number, out var current) || current != connection || connection.Reference != account)
-			{
-				return;
-			}
-			if (done.IsFaulted)
-			{
-				Logger.Error("Failed to prepare the 3D map of the Control Panel", done.Exception?.InnerException);
-			}
-			var write = StartRpcResponse(rpc);
-			writeResult(write, done.IsFaulted ? default : done.Result);
-			SendRpcResponse(connection, write);
-		}));
-	}
-
 	private static Task<CompressedTerrainMap> GetTerrainMap(TerrainMapKinds kind)
 	{
 		if (terrainMaps.TryGetValue(kind, out var known))
@@ -387,11 +363,12 @@ public static partial class WebControlPanel
 	{
 		return Task.Run(() =>
 		{
-			using var stream = new MemoryStream();
-			using var writer = new BinaryWriter(stream);
-			writeData(writer);
-			writer.Flush();
-			return CompressBytes(stream.ToArray());
+			using var output = new MemoryStream();
+			using (var writer = new BinaryWriter(new BufferedStream(new GZipStream(output, System.IO.Compression.CompressionLevel.Fastest), 64 * 1024)))
+			{
+				writeData(writer);
+			}
+			return output.ToArray();
 		});
 	}
 

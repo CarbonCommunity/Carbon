@@ -206,9 +206,20 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 			BaseEntity.Query.Server.RemovePlayer(player);
 			player.DisablePlayerCollider();
 
-			using var temp = Pool.Get<PooledList<Connection>>();
-			temp.AddRange(Net.sv.connections.Where(connection => connection.connected && connection.isAuthenticated && connection.player is BasePlayer && connection.player != player));
-			player.OnNetworkSubscribersLeave(temp);
+			var subscribers = player.net.group.subscribers;
+			for (var i = 0; i < subscribers.Count; i++)
+			{
+				var subscriber = subscribers[i];
+				if (subscriber != player.net.connection && subscriber.player is BasePlayer observer && !observer.IsSpectating())
+				{
+					player.DestroyOnClient(subscriber);
+				}
+			}
+
+			if (ServerOcclusion.OcclusionEnabled)
+			{
+				player.OcclusionMakeSubscribersForget();
+			}
 
 			player.transform.localScale = Vector3.zero;
 
@@ -256,7 +267,18 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 			player.EnablePlayerCollider();
 			player.SendNetworkUpdate();
 
-			player.GetHeldEntity()?.SendNetworkUpdate();
+			if (!ServerOcclusion.OcclusionEnabled)
+			{
+				var subscribers = player.net.group.subscribers;
+				for (var i = 0; i < subscribers.Count; i++)
+				{
+					if (subscribers[i].player is BasePlayer observer && player.ShouldNetworkTo(observer))
+					{
+						player.SendAsSnapshotWithChildren(observer);
+					}
+				}
+			}
+
 			SimpleAIMemory.RemoveIgnorePlayer(player);
 
 			player.drownEffect = _drownEffect;
@@ -572,6 +594,26 @@ public partial class VanishModule : CarbonModule<VanishConfig, EmptyModuleData>
 		{
 			if (effect == null || effect.source == 0) return true;
 			return Singleton == null || !Singleton.IsEnabled() || !Singleton.IsPlayerVanished(effect.source);
+		}
+	}
+
+	// Rust checks invisibility only for connected players here, so server occlusion would show a vanished player who disconnects.
+	[AutoPatch, HarmonyPatch(typeof(BasePlayer), nameof(BasePlayer.OcclusionGatherFoundPairsToSend))]
+	public static class OcclusionFoundPairsPatch
+	{
+		[UsedImplicitly]
+		[HarmonyPostfix]
+		public static void Postfix(BufferList<(BaseEntity from, BasePlayer to)> toSendPairs)
+		{
+			for (var i = toSendPairs.Count - 1; i >= 0; i--)
+			{
+				var (from, to) = toSendPairs[i];
+				if (from is BasePlayer { isInvisible: true } && !to.IsSpectating())
+				{
+					to.lastPlayerVisibility.Remove(from.net.ID.Value);
+					toSendPairs.RemoveAt(i);
+				}
+			}
 		}
 	}
 

@@ -14,6 +14,7 @@
       "Carbon.Components\\Carbon.SDK\\Carbon.SDK.csproj",
       "Carbon.Components\\Carbon.Startup\\Carbon.Startup.csproj",
       "Carbon.Components\\Carbon.Test\\Carbon.Test.csproj",
+      "Carbon.Components\\Carbon.WebPanel\\Carbon.WebPanel.csproj",
       "Carbon.Hooks\\Carbon.Hooks.Base\\Carbon.Hooks.Base.csproj",
       "Carbon.Hooks\\Carbon.Hooks.Community\\Carbon.Hooks.Community.csproj",
       "Carbon.Hooks\\Carbon.Hooks.Oxide\\Carbon.Hooks.Oxide.csproj",

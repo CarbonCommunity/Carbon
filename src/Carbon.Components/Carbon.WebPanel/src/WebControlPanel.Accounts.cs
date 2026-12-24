@@ -282,6 +282,8 @@ public static partial class WebControlPanel
 				PermissionTypes.DrawUi => account.Rights.draw_ui,
 				PermissionTypes.ContentView => account.Rights.content_view,
 				PermissionTypes.ContentEdit => account.Rights.content_edit,
+				PermissionTypes.FilesView => account.Rights.files_view,
+				PermissionTypes.FilesEdit => account.Rights.files_edit,
 				_ => false
 			};
 		}
@@ -335,9 +337,13 @@ public static partial class WebControlPanel
 		public bool content_view = enabled;
 		/// <summary>Remove what players painted, photographed, recorded and wrote.</summary>
 		public bool content_edit = enabled;
+		/// <summary>Read the files of the server, with the passwords and keys in them.</summary>
+		public bool files_view = enabled;
+		/// <summary>Change, make, move and delete files of the server. Needs files_view.</summary>
+		public bool files_edit = enabled;
 
 		/// <summary>How many <see cref="Serialize"/> writes.</summary>
-		internal const int Count = 23;
+		internal const int Count = 25;
 
 		internal void Add(Permissions other)
 		{
@@ -364,6 +370,8 @@ public static partial class WebControlPanel
 			draw_ui |= other.draw_ui;
 			content_view |= other.content_view;
 			content_edit |= other.content_edit;
+			files_view |= other.files_view;
+			files_edit |= other.files_edit;
 		}
 
 		internal bool IsSame(Permissions other)
@@ -390,7 +398,9 @@ public static partial class WebControlPanel
 				&& map_data == other.map_data
 				&& draw_ui == other.draw_ui
 				&& content_view == other.content_view
-				&& content_edit == other.content_edit;
+				&& content_edit == other.content_edit
+				&& files_view == other.files_view
+				&& files_edit == other.files_edit;
 		}
 
 		public void Serialize(BridgeWrite write)
@@ -419,13 +429,15 @@ public static partial class WebControlPanel
 			// The panel reads these in order: new ones go last
 			write.WriteObject(content_view);
 			write.WriteObject(content_edit);
+			write.WriteObject(files_view);
+			write.WriteObject(files_edit);
 		}
 
 		/// <summary>Reads how many there are and then each one. What a panel doesn't know yet stays off.</summary>
 		internal static Permissions Deserialize(BridgeRead read)
 		{
 			var left = read.Int32();
-			return new(false)
+			var permissions = new Permissions(false)
 			{
 				console_view = Next(),
 				console_input = Next(),
@@ -449,8 +461,16 @@ public static partial class WebControlPanel
 				map_data = Next(),
 				draw_ui = Next(),
 				content_view = Next(),
-				content_edit = Next()
+				content_edit = Next(),
+				files_view = Next(),
+				files_edit = Next()
 			};
+			// A newer panel can know more. Whatever comes after them has to be read from the right place.
+			for (left = Math.Min(left, 1000); left > 0;)
+			{
+				Next();
+			}
+			return permissions;
 
 			bool Next()
 			{
@@ -484,6 +504,8 @@ public static partial class WebControlPanel
 		MapData,
 		DrawUi,
 		ContentView,
-		ContentEdit
+		ContentEdit,
+		FilesView,
+		FilesEdit
 	}
 }
