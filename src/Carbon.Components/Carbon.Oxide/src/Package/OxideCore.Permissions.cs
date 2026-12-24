@@ -315,6 +315,7 @@ public partial class OxideCore
 		{
 			arg.ReplyWith($"Syntax: c.show <groups|perms>\n" +
 						  $"Syntax: c.show <group|user|perm> <name|id>\n" +
+						  $"Syntax: c.show group <name> perms\n" +
 						  $"Syntax: c.show orphans [<user|group>] [<name|id>]");
 		}
 
@@ -367,8 +368,15 @@ public partial class OxideCore
 					return;
 				}
 
-				var users = permission.GetUsersInGroup(name);
 				var permissions = permission.GetGroupPermissions(name, false);
+
+				if (arg.GetString(2) == "perms")
+				{
+					arg.ReplyWith($"Group {name} has {permissions.Length:n0} permissions:\n  {permissions.ToString(", ")}");
+					return;
+				}
+
+				var users = permission.GetUsersInGroup(name);
 				arg.ReplyWith($"Group {name} has {users.Length:n0} users:\n  {users.Select(x => x).ToString(", ")}\n" +
 							  $"and has {permissions.Length:n0} permissions:\n  {permissions.Select(x => x).ToString(", ")}");
 				break;
