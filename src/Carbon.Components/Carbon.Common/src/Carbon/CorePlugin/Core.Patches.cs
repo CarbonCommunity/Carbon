@@ -84,6 +84,16 @@ public partial class CorePlugin
 		}
 	}
 
+	/// <summary>Elevators have a rule of their own for the same.</summary>
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(Elevator), nameof(Elevator.OnPhysicsNeighbourChanged))]
+	public class Elevator_OnPhysicsNeighbourChanged
+	{
+		public static bool Prefix(Elevator __instance)
+		{
+			return !WorldExtras.IsHeldUp(__instance) && !WorldExtras.Has(WorldExtras.Locked, __instance);
+		}
+	}
+
 	/// <summary>Also what players of the same team get a place near each other from.</summary>
 	[AutoPatch(Silent = true), HarmonyPatch(typeof(SpawnHandler), nameof(SpawnHandler.GetSpawnPoint))]
 	public class SpawnHandler_GetSpawnPoint
