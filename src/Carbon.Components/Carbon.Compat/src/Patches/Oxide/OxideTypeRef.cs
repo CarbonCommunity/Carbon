@@ -18,6 +18,7 @@ public class OxideTypeRef : BaseOxidePatch
     public static List<string> PluginToBaseHookable = new()
 	{
         "System.Void Oxide.Core.Libraries.Permission::RegisterPermission(System.String, Oxide.Core.Plugins.Plugin)",
+        "System.Boolean Oxide.Core.Libraries.Permission::PermissionExists(System.String, Oxide.Core.Plugins.Plugin)",
         "System.Void Oxide.Core.Libraries.Lang::RegisterMessages(System.Collections.Generic.Dictionary`2<System.String, System.String>, Oxide.Core.Plugins.Plugin, System.String)",
         //"System.String Oxide.Core.Libraries.Lang::GetMessage(System.String, Oxide.Core.Plugins.Plugin, System.String)",
         "System.Void Oxide.Game.Rust.Libraries.Command::RemoveConsoleCommand(System.String, Oxide.Core.Plugins.Plugin)",
