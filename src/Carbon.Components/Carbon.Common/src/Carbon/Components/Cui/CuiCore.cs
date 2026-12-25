@@ -312,7 +312,13 @@ public class CuiImageComponent : ICuiComponent, ICuiColor, ICuiEnableable, ICuiG
 	public bool? FillCenter { get; set; }
 
 	[JsonProperty("ppuMultiplier")]
-	public float? PpuMultiplier { get; set; }
+	public float? PixelsPerUnitMultiplier { get; set; }
+
+	/// <summary>
+	/// The name Carbon had before Oxide added the same field as <see cref="PixelsPerUnitMultiplier"/>. Stays for plugins that use it.
+	/// </summary>
+	[JsonIgnore]
+	public float? PpuMultiplier { get => PixelsPerUnitMultiplier; set => PixelsPerUnitMultiplier = value; }
 
 	[JsonProperty("png")]
 	public string Png { get; set; }
