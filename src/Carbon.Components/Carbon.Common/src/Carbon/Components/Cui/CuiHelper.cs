@@ -75,8 +75,13 @@ public static class CuiHelper
 
 	public static int DestroyActivePanelList(BasePlayer player, string[] except = null)
 	{
+		if (!ActivePanels.TryGetValue(player, out var panels))
+		{
+			return 0;
+		}
+
 		var temp = Pool.Get<List<string>>();
-		temp.AddRange(GetActivePanelList(player));
+		temp.AddRange(panels);
 
 		var count = 0;
 
@@ -139,7 +144,7 @@ public static class CuiHelper
 
 		var written = json == null ? CuiWriter.Write(elements) : CuiWriter.Write(json);
 
-		if (elements != null && elements.Count > 0)
+		if (player.Connection is { connected: true } && elements != null && elements.Count > 0)
 		{
 			var element = elements[0].Name;
 			var panelList = GetActivePanelList(player);
@@ -166,8 +171,7 @@ public static class CuiHelper
 	{
 		if (player?.net != null)
 		{
-			var panelList = GetActivePanelList(player);
-			if (panelList.Contains(name)) panelList.Remove(name);
+			if (ActivePanels.TryGetValue(player, out var panels)) panels.Remove(name);
 
 			// OnDestroyUI
 			HookCaller.CallStaticHook(503981600, player, name);
@@ -185,12 +189,10 @@ public static class CuiHelper
 			return false;
 		}
 
-		var panelList = GetActivePanelList(player);
-
 		for (var i = 0; i < names.Count; i++)
 		{
 			var name = names[i];
-			panelList.Remove(name);
+			if (ActivePanels.TryGetValue(player, out var panels)) panels.Remove(name);
 
 			// OnDestroyUI
 			HookCaller.CallStaticHook(503981600, player, name);
@@ -207,12 +209,10 @@ public static class CuiHelper
 			return false;
 		}
 
-		var panelList = GetActivePanelList(player);
-
 		for (var i = 0; i < names.Length; i++)
 		{
 			var name = names[i];
-			panelList.Remove(name);
+			if (ActivePanels.TryGetValue(player, out var panels)) panels.Remove(name);
 
 			// OnDestroyUI
 			HookCaller.CallStaticHook(503981600, player, name);

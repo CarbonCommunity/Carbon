@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Carbon.Components;
+using Carbon.Pooling;
 using Carbon.Test;
+using Network;
 using Newtonsoft.Json;
+using UnityEngine;
 
 namespace Carbon.Plugins;
 
@@ -64,6 +67,37 @@ public partial class Tests
 
 			test.IsTrue(inner == "[{\"name\":\"inner\",\"components\":[]}]", inner);
 			test.IsTrue(outer == "[{\"name\":\"outer\",\"components\":[{\"extra\":1,\"type\":\"Custom\"}]}]", outer);
+		}
+
+		[Integrations.Test.Assert]
+		public void panels_of_a_leaver_are_forgotten(Integrations.Test.Assert test)
+		{
+			var player = GameManager.server.CreateEntity("assets/prefabs/player/player.prefab", new Vector3(0, 1000, 0)) as BasePlayer;
+			var elements = new List<CuiElement> { new() { Name = "panel" } };
+
+			try
+			{
+				player.enableSaving = false;
+				player.Spawn();
+				player.net.OnConnected(new Connection { connected = true });
+
+				CuiHelper.AddUi(player, elements);
+				test.IsTrue(CuiHelper.ActivePanels[player].Contains("panel"), "panel is known");
+
+				player.net.connection.connected = false;
+				HookCaller.CallStaticHook(HookStringPool.GetOrAdd("OnPlayerDisconnected"), player, "test");
+				CuiHelper.AddUi(player, elements);
+				test.IsFalse(CuiHelper.ActivePanels.ContainsKey(player), "leaver is forgotten when a plugin sends UI in the same hook");
+				player.net.OnDisconnected();
+				CuiHelper.DestroyUi(player, "panel");
+				CuiHelper.AddUi(player, elements);
+				test.IsFalse(CuiHelper.ActivePanels.ContainsKey(player), "leaver is forgotten");
+			}
+			finally
+			{
+				CuiHelper.ActivePanels.Remove(player);
+				player.Kill();
+			}
 		}
 
 		private static string Compare(object target, string change)
