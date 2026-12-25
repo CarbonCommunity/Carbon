@@ -4,7 +4,7 @@ using System.Text;
 namespace Carbon;
 
 /// <summary>
-/// Files in the folder Rust runs in. For accounts with files_view and files_edit: whoever can change a plugin can do anything on the server.
+/// Files in the folder Rust runs in, and in the folders of Carbon, wherever its switches put them. For accounts with files_view and files_edit: whoever can change a plugin can do anything on the server.
 /// Only text opens and can be changed. Everything can be renamed, moved and deleted, except what the panel itself needs.
 /// </summary>
 public static partial class WebControlPanel
@@ -67,6 +67,7 @@ public static partial class WebControlPanel
 		public bool IsConflict;
 		public bool IsCut;
 		public FileEntry[] Entries = [];
+		public FilePlaces.Place[] Places = [];
 		public FileText File;
 		public byte[] Text;
 	}
@@ -108,7 +109,9 @@ public static partial class WebControlPanel
 		lastFileEdit?.Wait(TimeSpan.FromSeconds(10));
 	}
 
-	/// <summary>What is in a folder. The path is relative to the server's folder, with slashes. Empty is that folder itself.</summary>
+	/// <summary>
+	/// What is in a folder. The path is relative to the server's folder, with slashes. Empty is that folder itself, and also says where Carbon's folders are.
+	/// </summary>
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_FileList(BridgeRead read)
@@ -128,6 +131,7 @@ public static partial class WebControlPanel
 				entries.Add(new() { Name = entry.Name, Kind = GetFileKind(entry), Size = size, Modified = modified });
 			}
 			answer.Entries = [.. entries];
+			answer.Places = path.Length == 0 ? filePlaces.Value.Places : [];
 		}, (write, answer) =>
 		{
 			write.WriteObject(answer.Problem);
@@ -139,6 +143,14 @@ public static partial class WebControlPanel
 				write.WriteObject((int)entry.Kind);
 				write.WriteObject(entry.Size);
 				write.WriteObject(entry.Modified);
+			}
+			// Comes last: panels from before don't read it.
+			write.WriteObject(answer.Places.Length);
+			foreach (var place in answer.Places)
+			{
+				write.WriteObject((int)place.Kind);
+				write.WriteObject(place.Path);
+				write.WriteObject(place.IsStart);
 			}
 		});
 	}
@@ -385,7 +397,7 @@ public static partial class WebControlPanel
 	}
 
 	/// <summary>
-	/// The server's folder, the files with the panel's keys and the folders around them stay. Somewhere else the keys would open like any other file.
+	/// The server's folder, the folders of Carbon, whatever is around them and the files with the panel's keys stay.
 	/// </summary>
 	private static void CheckMayGo(FileSystemInfo entry, string path)
 	{
@@ -397,17 +409,9 @@ public static partial class WebControlPanel
 		{
 			throw new FileProblem(KeepsPanelKeys);
 		}
-		if (entry is not DirectoryInfo)
+		if (entry is DirectoryInfo && filePlaces.Value.IsNeeded(entry.FullName))
 		{
-			return;
-		}
-		var start = entry.FullName + Path.DirectorySeparatorChar;
-		foreach (var closed in closedFiles.Value)
-		{
-			if (closed.StartsWith(start, StringComparison.OrdinalIgnoreCase))
-			{
-				throw new FileProblem("The panel runs from this folder, so it has to stay.");
-			}
+			throw new FileProblem("Carbon works with this folder, so it has to stay.");
 		}
 	}
 
@@ -494,18 +498,32 @@ public static partial class WebControlPanel
 		}
 	}
 
+	/// <summary>The switches only count when the server starts, so this stays the same.</summary>
+	private static readonly Lazy<FilePlaces> filePlaces = new(() => new FilePlaces(Defines.GetRustRootFolder(),
+	[
+		(CarbonFolders.Root, Defines.GetRootFolder()),
+		(CarbonFolders.Settings, Defines.GetCarbonConfigFolder()),
+		(CarbonFolders.Plugins, Defines.GetScriptsFolder()),
+		(CarbonFolders.Configs, Defines.GetConfigsFolder()),
+		(CarbonFolders.Data, Defines.GetDataFolder()),
+		(CarbonFolders.Modifiers, Defines.GetModifierFolder()),
+		(CarbonFolders.Modules, Defines.GetModulesFolder()),
+		(CarbonFolders.Extensions, Defines.GetExtensionsFolder()),
+		// Its switch is in Carbon.Oxide, which isn't always there.
+		(CarbonFolders.Lang, CommandLineEx.GetArgumentResult("-carbon.langdir", Path.Combine(Defines.GetRootFolder(), "lang"))),
+		(CarbonFolders.Logs, Defines.GetLogsFolder()),
+		(CarbonFolders.Profiles, Defines.GetProfilesFolder()),
+		(CarbonFolders.HarmonyMods, Switches.GetHarmonyDir(Path.Combine(Defines.GetRustRootFolder(), "HarmonyMods")))
+	]), LazyThreadSafetyMode.PublicationOnly);
+
 	/// <summary>
-	/// Goes down from the server's folder one name at a time, and only to names that are listed there exactly like that.
+	/// Goes down from the server's folder, or one of Carbon's that is somewhere else, one name at a time, and only to names that are listed there exactly like that.
 	/// So "..", other drives, streams, short names and other spellings of a closed file lead nowhere, and links aren't followed.
 	/// </summary>
 	private static FileSystemInfo FindFile(string path)
 	{
-		FileSystemInfo current = new DirectoryInfo(Defines.GetRustRootFolder());
-		if (path.Length == 0)
-		{
-			return current;
-		}
-		foreach (var name in path.Split('/'))
+		FileSystemInfo current = new DirectoryInfo(filePlaces.Value.FindStart(path, out var names).Folder);
+		foreach (var name in names)
 		{
 			var next = (current as DirectoryInfo)?.EnumerateFileSystemInfos().FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.Ordinal));
 			current = next ?? throw new FileProblem("This isn't there anymore.");
@@ -546,12 +564,12 @@ public static partial class WebControlPanel
 		return BinaryExtensions.Contains(entry.Extension) ? FileKinds.Binary : FileKinds.Text;
 	}
 
-	/// <summary>The files with the panel's keys.</summary>
-	private static readonly Lazy<string[]> closedFiles = new(() => [Path.GetFullPath(Defines.GetWebPanelConfigFile()), Path.GetFullPath(Defines.GetWebPanelDevicesFile())]);
+	/// <summary>The files with the panel's keys. By name, as links can lead to the same folder under another path.</summary>
+	private static readonly Lazy<string[]> closedFiles = new(() => [Path.GetFileName(Defines.GetWebPanelConfigFile()), Path.GetFileName(Defines.GetWebPanelDevicesFile())]);
 
 	private static bool IsClosedFile(string path)
 	{
-		return Array.Exists(closedFiles.Value, x => string.Equals(path, x, StringComparison.OrdinalIgnoreCase));
+		return Array.Exists(closedFiles.Value, x => string.Equals(Path.GetFileName(path), x, StringComparison.OrdinalIgnoreCase));
 	}
 
 	/// <summary>The time is in Unix milliseconds. Zeros for a file that went away just now.</summary>
