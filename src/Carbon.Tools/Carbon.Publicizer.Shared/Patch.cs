@@ -15,7 +15,6 @@ public class Patch : IDisposable
 	public static CarbonAssemblyResolver AssemblyResolver;
 	public static Dictionary<Assembly, string> PatchMapping = new();
 
-	public static Action<(string path, byte[] buffer)> onBufferUpdate;
 	public static Action<(string path, byte[] buffer)> onPatchUpdate;
 
 	public static string CarbonModifierDirectory;
@@ -279,7 +278,6 @@ public class Patch : IDisposable
 		using var memoryStream = new MemoryStream();
 		assembly.Write(memoryStream);
 		processed = memoryStream.ToArray();
-		onBufferUpdate?.Invoke((fileName, processed));
 	}
 
 	public void Write(string path)

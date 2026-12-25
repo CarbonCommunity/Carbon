@@ -77,8 +77,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 	private Stopwatch _stopwatch;
 	private List<ClassDeclarationSyntax> ClassList = new();
 	private static EmitOptions _emitOptions = new(debugInformationFormat: DebugInformationFormat.Embedded);
-	private static ConcurrentDictionary<string, byte[]> _compilationCache = new();
-	private static ConcurrentDictionary<string, byte[]> _extensionCompilationCache = new();
+	private static ConcurrentDictionary<string, CachedAssembly> _compilationCache = new();
 	private static Dictionary<string, PortableExecutableReference> _referenceCache = new();
 	private static readonly HashSet<string> _missingBootReferences = new();
 	private static readonly Dictionary<string, PortableExecutableReference> _extensionReferenceCache = new(
@@ -94,49 +93,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 		Defines.GetExtensionsFolder()
 	];
 
-	private static byte[] _getPlugin(string name)
-	{
-		name = name.Replace(" ", string.Empty);
-
-		return _compilationCache.TryGetValue(name, out var plugin) ? plugin : null;
-	}
-	private static byte[] _getExtensionPlugin(string name)
-	{
-		return _extensionCompilationCache.TryGetValue(name, out var extension) ? extension : null;
-	}
-	private static void _overridePlugin(string name, byte[] pluginAssembly)
-	{
-		name = name.Replace(" ", "");
-
-		if (pluginAssembly == null) return;
-
-		var plugin = _getPlugin(name);
-		if (plugin == null)
-		{
-			try { _compilationCache.AddOrUpdate(name, pluginAssembly, (a, v) => pluginAssembly); } catch { }
-			return;
-		}
-
-		Array.Clear(plugin, 0, plugin.Length);
-		try { _compilationCache[name] = pluginAssembly; } catch { }
-	}
-	private static void _overrideExtensionPlugin(string name, byte[] pluginAssembly)
-	{
-		if (pluginAssembly == null) return;
-
-		var plugin = _getExtensionPlugin(name);
-		if (plugin == null)
-		{
-			try { _extensionCompilationCache.AddOrUpdate(name, pluginAssembly, (a, v) => pluginAssembly); } catch { }
-			return;
-		}
-
-		Array.Clear(plugin, 0, plugin.Length);
-		try { _extensionCompilationCache[name] = pluginAssembly; } catch { }
-	}
 	internal static void _clearExtensionPlugin(string name)
 	{
-		if (_extensionCompilationCache.ContainsKey(name)) _extensionCompilationCache.TryRemove(name, out _);
 		if (_extensionReferenceCache.ContainsKey(name)) _extensionReferenceCache.Remove(name);
 	}
 	private static PortableExecutableReference _getModuleReference(string path, byte[] raw)
@@ -159,11 +117,13 @@ public class ScriptCompilationThread : BaseThreadedJob
 		foreach (var assembly in Community.Runtime.Config.Publicizer.PublicizedAssemblies)
 		{
 			var correctedName = assembly.Replace(".dll", string.Empty);
-			using var stream = new MemoryStream(Carbon.PatchedAssemblies.AssemblyCache[correctedName]);
-			_referenceCache[correctedName] = PortableExecutableReference.CreateFromStream(stream);
+			if (Community.Runtime.AssemblyEx.FindLoaded(correctedName) is { } patched)
+			{
+				_referenceCache[correctedName] = patched.CreateReference();
+			}
 		}
 	}
-	private static void _injectReference(string id, string name, List<MetadataReference> references, string[] directories, bool direct = false, bool allowCache = true)
+	private static void _injectReference(string id, string name, List<MetadataReference> references, string[] directories, bool allowCache = true)
 	{
 		if (allowCache && _referenceCache.TryGetValue(name, out var reference))
 		{
@@ -171,40 +131,15 @@ public class ScriptCompilationThread : BaseThreadedJob
 		}
 		else if (Community.IsServerInitialized || !_missingBootReferences.Contains(name))
 		{
-			var raw = (byte[])null;
+			var assembly = Community.Runtime.AssemblyEx.Find(name, directories);
 
-			if (direct)
-			{
-				var found = false;
-				foreach (var directory in directories)
-				{
-					foreach (var file in OsEx.Folder.GetFilesWithExtension(directory, "dll"))
-					{
-						if (!file.Contains(name))
-						{
-							continue;
-						}
-						raw = OsEx.File.ReadBytes(file);
-						found = true;
-						break;
-					}
-
-					if (found) break;
-				}
-			}
-			else
-			{
-				raw = Community.Runtime.AssemblyEx.Read(name, directories);
-			}
-
-			if (raw == null)
+			if (assembly == null)
 			{
 				_missingBootReferences.Add(name);
 				return;
 			}
 
-			using var mem = new MemoryStream(raw);
-			var processedReference = MetadataReference.CreateFromStream(mem);
+			var processedReference = assembly.CreateReference();
 			references.Add(processedReference);
 			_referenceCache[name] = processedReference;
 		}
@@ -217,14 +152,13 @@ public class ScriptCompilationThread : BaseThreadedJob
 		}
 		else
 		{
-			var raw = Community.Runtime.AssemblyEx.Read(name, _libraryDirectories);
-			if (raw == null)
+			var assembly = Community.Runtime.AssemblyEx.Find(name, _libraryDirectories);
+			if (assembly == null)
 			{
 				return;
 			}
 
-			using var mem = new MemoryStream(raw);
-			var processedReference = MetadataReference.CreateFromStream(mem);
+			var processedReference = assembly.CreateReference();
 
 			references.Add(processedReference);
 			_extensionReferenceCache.Add(name, processedReference);
@@ -238,7 +172,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 #if FERRITE
 		references.AddRange(FerriteCompilation.References.Values);
 #else
-		_injectReference(id, "0Harmony", references, _libraryDirectories, true);
+		_injectReference(id, "0Harmony", references, _libraryDirectories);
 #endif
 
 		foreach (var item in Community.Runtime.AssemblyEx.RefWhitelist)
@@ -370,9 +304,9 @@ public class ScriptCompilationThread : BaseThreadedJob
 	}
 
 	/// <summary>The compiled plugin a '// Requires:' line asks for, or null while it isn't there.</summary>
-	internal static byte[] GetCompiledPlugin(string name)
+	internal static CachedAssembly GetCompiledPlugin(string name)
 	{
-		return _getPlugin(name);
+		return _compilationCache.TryGetValue(name.Replace(" ", string.Empty), out var plugin) ? plugin : null;
 	}
 
 	/// <summary>The preprocessor symbols a plugin compiles with, apart from the ones that compare versions.</summary>
@@ -538,10 +472,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		{
 			try
 			{
-				var requiredPlugin = _getPlugin(require);
-
-				using var dllStream = new MemoryStream(requiredPlugin);
-				references.Add(MetadataReference.CreateFromStream(dllStream));
+				references.Add(GetCompiledPlugin(require).CreateReference());
 			}
 			catch (Exception exception)
 			{
@@ -852,30 +783,18 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 	private void LoadAssembly(byte[] assembly)
 	{
-		var published = false;
-
-		lock (_abortHandle)
-		{
-			if (!IsAborted)
-			{
-				published = true;
-
-				if (IsExtension)
-				{
-					_overrideExtensionPlugin(InitialSource.ContextFilePath, assembly);
-				}
-
-				_overridePlugin(Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath), assembly);
-			}
-		}
-
-		if (!published)
+		if (IsAborted)
 		{
 			return;
 		}
 
+		var compiled = new CachedAssembly { Name = Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath) };
+
 		if (IsCompileTestMode)
 		{
+			compiled.Raw = assembly;
+			Publish(compiled);
+
 			// Compile-test mode: the emitted IL must never reach the AppDomain, so no Assembly.Load,
 			// no profiler attachment and no registration in Carbon's assembly database. The bytes cached
 			// above are exclusively consumed as Roslyn metadata references (for '// Requires:' chains),
@@ -890,9 +809,13 @@ public class ScriptCompilationThread : BaseThreadedJob
 			: InitialSource.ContextFileName);
 		Assembly = AssemblyContexts.LoadPlugin(MonoProfiler.Instrument(MonoProfilerConfig.ProfileTypes.Plugin, profiledName, assembly),
 			Path.GetFileNameWithoutExtension(InitialSource.FileName));
+		compiled.Raw = assembly;
 #else
 		Assembly = Assembly.Load(assembly);
+		compiled.Assembly = Assembly;
 #endif
+
+		Publish(compiled);
 
 		try
 		{
@@ -913,6 +836,17 @@ public class ScriptCompilationThread : BaseThreadedJob
 		catch (Exception ex)
 		{
 			Logger.Error($"Couldn't cache assembly in Carbon's global database", ex);
+		}
+	}
+
+	private void Publish(CachedAssembly compiled)
+	{
+		lock (_abortHandle)
+		{
+			if (!IsAborted)
+			{
+				_compilationCache[compiled.Name.Replace(" ", string.Empty)] = compiled;
+			}
 		}
 	}
 

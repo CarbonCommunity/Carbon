@@ -113,11 +113,10 @@ public class LibraryLoader : IDisposable
 				return default;
 			}
 
-			raw = image;
+			var cache = new CachedAssembly { Name = name, Raw = image, Assembly = asm };
 #else
-			Assembly asm = Assembly.Load(raw);
+			var cache = new CachedAssembly { Name = name, Assembly = Assembly.Load(raw) };
 #endif
-			var cache = new CachedAssembly { Name = name, Raw = raw, Assembly = asm };
 
 			lock (_cache)
 			{

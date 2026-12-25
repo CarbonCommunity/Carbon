@@ -76,7 +76,7 @@ public static partial class WebControlPanel
 	/// <summary>What is open, by the number of the connection and then the path.</summary>
 	private static readonly Dictionary<int, Dictionary<string, CodeDocument>> codeDocuments = [];
 	/// <summary>Those that get required, by name. The threads here look up their files.</summary>
-	private static readonly ConcurrentDictionary<string, (byte[] raw, MetadataReference reference, string assembly, string file)> codePlugins = new(StringComparer.OrdinalIgnoreCase);
+	private static readonly ConcurrentDictionary<string, (CachedAssembly compiled, MetadataReference reference, string assembly, string file)> codePlugins = new(StringComparer.OrdinalIgnoreCase);
 	private static List<MetadataReference> codeReferences;
 	private static CSharpCompilation codeBase;
 	private static ScriptDocumentation codeDocumentation;
@@ -530,15 +530,16 @@ public static partial class WebControlPanel
 		var all = new List<MetadataReference>(codeReferences);
 		foreach (var require in requires)
 		{
-			if (ScriptCompilationThread.GetCompiledPlugin(require) is not { } raw)
+			if (ScriptCompilationThread.GetCompiledPlugin(require) is not { } compiled)
 			{
 				continue;
 			}
-			if (!codePlugins.TryGetValue(require, out var known) || known.raw != raw)
+			if (!codePlugins.TryGetValue(require, out var known) || known.compiled != compiled)
 			{
-				var metadata = AssemblyMetadata.CreateFromImage(raw);
+				var reference = compiled.CreateReference();
+				var metadata = (AssemblyMetadata)reference.GetMetadata();
 				// A plugin made of several files is called after one of them, so the name of it doesn't say which it is.
-				codePlugins[require] = known = (raw, metadata.GetReference(), Path.GetFileNameWithoutExtension(metadata.GetModules()[0].Name), ModLoader.FindPlugin(require)?.FilePath);
+				codePlugins[require] = known = (compiled, reference, Path.GetFileNameWithoutExtension(metadata.GetModules()[0].Name), ModLoader.FindPlugin(require)?.FilePath);
 			}
 			all.Add(known.reference);
 		}
@@ -621,16 +622,17 @@ public static partial class WebControlPanel
 	{
 		if (codePlugins.FirstOrDefault(x => x.Value.assembly == name).Key is { } plugin)
 		{
-			return ScriptCompilationThread.GetCompiledPlugin(plugin);
-		}
-		if (PatchedAssemblies.AssemblyCache.TryGetValue(name, out var patched))
-		{
-			return patched;
+			return ScriptCompilationThread.GetCompiledPlugin(plugin)?.Raw;
 		}
 #if FERRITE
 		if (Defines.GetRustPatchedFile(name) is { } patchedFile)
 		{
 			return File.ReadAllBytes(patchedFile);
+		}
+#else
+		if (Community.Runtime.AssemblyEx.FindLoaded(name) is { } loaded)
+		{
+			return loaded.Raw;
 		}
 #endif
 		var file = GetCodeFolders().Where(x => x.Length > 0).Select(x => Path.Combine(x, $"{name}.dll")).FirstOrDefault(File.Exists);
