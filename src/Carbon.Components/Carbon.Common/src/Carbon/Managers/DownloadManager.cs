@@ -13,7 +13,7 @@ namespace Carbon.Managers;
 /// </summary>
 public class DownloadManager : FacepunchBehaviour
 {
-	private sealed class DownloadItem
+	internal sealed class DownloadItem
 	{
 		public string URL;
 		public DateTime Start;

@@ -89,6 +89,8 @@ Ferrite's patched copies before `bin`.
 - Plugin libraries (`//Reference: X`) go in `carbon/managed/lib`. A library built for Unity is adapted with
   `ModFix.FixAssembly` once, and plugins compile against the same adapted bytes that run. In the server's `bin/`, anything
   that loads a library before Carbon gets it unadapted.
+- Lifecycle dispatch uses generated `ScriptType` tables when a table is fully safe; otherwise a type falls back to
+  reflection with a `FER3001` or `FER3002` warning. See [FERRITE-LIFECYCLE-GENERATOR.md](./FERRITE-LIFECYCLE-GENERATOR.md).
 
 ## Profiler
 

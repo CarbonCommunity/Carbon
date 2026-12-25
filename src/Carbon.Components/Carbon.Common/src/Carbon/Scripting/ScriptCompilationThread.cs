@@ -751,7 +751,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 				OptimizationLevel.Release,
 #endif
 				deterministic: true, warningLevel: 4,
-				allowUnsafe: true
+				allowUnsafe: true,
+				metadataImportOptions: MetadataImportOptions.All
 			);
 
 			_stopwatch.Restart();
@@ -763,6 +764,29 @@ public class ScriptCompilationThread : BaseThreadedJob
 			}
 
 			var compilation = CSharpCompilation.Create($"Script.{InitialSource.FileName}.{Guid.NewGuid():N}", trees, references, options);
+
+#if FERRITE
+			if (!string.Equals(Environment.GetEnvironmentVariable("CARBON_FERRITE_LIFECYCLE"), "reflection", StringComparison.OrdinalIgnoreCase))
+			{
+				var lifecycleDriver = CSharpGeneratorDriver.Create(
+					new[] { new global::Carbon.FerriteLifecycle.FerriteLifecycleGenerator().AsSourceGenerator() },
+					parseOptions: parseOptions);
+				lifecycleDriver.RunGeneratorsAndUpdateCompilation(compilation, out var lifecycleCompilation, out var lifecycleDiagnostics, cancellationToken: CancellationToken);
+				foreach (var diagnostic in lifecycleDiagnostics)
+				{
+					var message = $"Ferrite lifecycle generator [{diagnostic.Id}]: {diagnostic.GetMessage(CultureInfo.InvariantCulture)}";
+					if (diagnostic.Severity == DiagnosticSeverity.Error)
+					{
+						Logger.Error(message);
+					}
+					else if (diagnostic.Severity == DiagnosticSeverity.Warning)
+					{
+						Logger.Warn(message);
+					}
+				}
+				compilation = (CSharpCompilation)lifecycleCompilation;
+			}
+#endif
 
 			using (var dllStream = new MemoryStream())
 			{

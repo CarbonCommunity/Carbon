@@ -107,8 +107,23 @@
 			<Platform Solution="*|Ferrite" Project="Any CPU" />
 			<Build Solution="*|Ferrite" Project="false" />
 		</Project>
+		<Project Path="Carbon.Tools/Carbon.FerriteLifecycle.Generator.Tests/Carbon.FerriteLifecycle.Generator.Tests.csproj">
+			<BuildType Solution="DebugUnix|*" Project="Debug" />
+			<BuildType Solution="MinimalUnix|*" Project="Release" />
+			<BuildType Solution="Minimal|*" Project="Release" />
+			<BuildType Solution="ReleaseUnix|*" Project="Release" />
+			<Platform Solution="*|Ferrite" Project="Any CPU" />
+			<Build Solution="*|Ferrite" Project="false" />
+		</Project>
 	</Folder>
 	<Folder Name="/Tools/">
+		<Project Path="Carbon.Tools/Carbon.FerriteLifecycle.Generator/Carbon.FerriteLifecycle.Generator.csproj">
+			<BuildType Solution="DebugUnix|*" Project="Debug" />
+			<BuildType Solution="MinimalUnix|*" Project="Release" />
+			<BuildType Solution="Minimal|*" Project="Release" />
+			<BuildType Solution="ReleaseUnix|*" Project="Release" />
+			<Platform Solution="*|Ferrite" Project="Any CPU" />
+		</Project>
 		<Project Path="Carbon.Profiler/Carbon.Profiler.csproj">
 			<Platform Project="x64" />
 			<Platform Solution="*|Ferrite" Project="Ferrite" />
