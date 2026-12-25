@@ -22,7 +22,8 @@ public sealed class OxideLoggingGenerator : IIncrementalGenerator
 
 	private static void Emit(SourceProductionContext output, string ns, string type, params string[] methods)
 	{
-		var source = new StringBuilder($"namespace {ns};\npublic partial class {type}\n{{\n");
+		// Carbon.Compat can bring its own copy of the attribute
+		var source = new StringBuilder($"#pragma warning disable CS0436\nnamespace {ns};\npublic partial class {type}\n{{\n");
 		var (modifiers, logType, logTypeArg) = type == "Logger" ? ("virtual ", "LogType type, ", "type, ") : ("", "", "");
 		foreach (var method in methods)
 		{

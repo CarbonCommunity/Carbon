@@ -374,7 +374,13 @@ public class ScriptCompilationThread : BaseThreadedJob
 		}
 #endif
 
-		var parseOptions = new CSharpParseOptions(LanguageVersion.Preview)
+#if FERRITE
+		var language = LanguageVersion.Preview;
+#else
+		// Newer versions would reserve words like union and closed
+		var language = LanguageVersion.CSharp14;
+#endif
+		var parseOptions = new CSharpParseOptions(language)
 			.WithPreprocessorSymbols(conditionals);
 
 		if (SourceTransformers.Count > 0)
