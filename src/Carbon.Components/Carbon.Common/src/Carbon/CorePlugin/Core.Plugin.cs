@@ -49,7 +49,11 @@ public partial class CorePlugin : VanillaPlugin
 	public static ProcessableFile GetPluginFile(string shortName)
 	{
 		ProcessableFilesLookup();
+		return FindPluginFile(shortName);
+	}
 
+	internal static ProcessableFile FindPluginFile(string shortName)
+	{
 		foreach (var file in ProcessableFiles)
 		{
 			if (!file.Id.Equals(shortName, StringComparison.InvariantCultureIgnoreCase))

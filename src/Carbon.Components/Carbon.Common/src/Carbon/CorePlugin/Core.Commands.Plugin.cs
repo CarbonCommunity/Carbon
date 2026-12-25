@@ -175,7 +175,7 @@ public partial class CorePlugin
 					}
 
 					Puts($"Processing {plugin}");
-					ProcessInput(plugin.Name, arg);
+					ProcessInput(plugin.Name, false);
 				}
 
 				ModLoader.OnPluginProcessFinished();
@@ -186,12 +186,12 @@ public partial class CorePlugin
 				{
 					for(int i = 0; i < arg.Args.Length; i++)
 					{
-						ProcessInput(arg.GetString(i), arg);
+						ProcessInput(arg.GetString(i), true);
 					}
 				}
 				else
 				{
-					ProcessInput(name, arg);
+					ProcessInput(name, true);
 				}
 
 				// Ignored or previously failed units get a clean recompile
@@ -207,9 +207,9 @@ public partial class CorePlugin
 					return false;
 				}
 
-				static void ProcessInput(string name, ConsoleSystem.Arg arg)
+				static void ProcessInput(string name, bool isLast)
 				{
-					var file = GetPluginFile(name);
+					var file = FindPluginFile(name);
 					var plugin = ModLoader.FindPlugin(name);
 					var source = file.Source;
 
@@ -293,7 +293,7 @@ public partial class CorePlugin
 
 							InternalApplyAllPluginReferences();
 
-							if (Community.Runtime.PluginSources.AllComplete)
+							if (isLast && Community.Runtime.PluginSources.AllComplete)
 							{
 								ModLoader.OnPluginProcessFinished();
 							}
@@ -374,7 +374,7 @@ public partial class CorePlugin
 
 	private static void LoadPluginFile(string name)
 	{
-		var path = GetPluginFile(name);
+		var path = FindPluginFile(name);
 		if (path.IsValid)
 		{
 			path.Source.ClearIgnore(path.Path);
@@ -450,7 +450,7 @@ public partial class CorePlugin
 
 				static void ProcessInput(string name, ConsoleSystem.Arg arg)
 				{
-					var path = GetPluginFile(name);
+					var path = FindPluginFile(name);
 
 					if (path.IsValid)
 					{
@@ -750,7 +750,7 @@ public partial class CorePlugin
 		{
 			default:
 				{
-					var path = GetPluginFile(name);
+					var path = FindPluginFile(name);
 					var pluginFound = false;
 					var pluginPrecompiled = false;
 
