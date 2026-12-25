@@ -26,6 +26,7 @@ public static partial class WebControlPanel
 	public static void Init()
 	{
 		LoadConfig();
+		LoadMapReports();
 		rpcs.Clear();
 		foreach (var type in RpcTypes)
 		{
