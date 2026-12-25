@@ -148,15 +148,23 @@ public abstract class BridgeServer
 		{
 			Relay = new BridgeRelay(serverInfo.relayAddress, serverInfo.relay, AcceptSocket, UsesPassword, SignsInLater);
 			Relay.Start();
-			Logger.Log($"Started Carbon.Bridge through {serverInfo.relayAddress} ({_context})");
 		}
 		if (Listener == null && Relay == null)
 		{
 			Shutdown();
 			return;
 		}
+		LogStarted(serverInfo);
 		_isConnected = true;
 		OnServerConnected();
+	}
+	private void LogStarted(BridgeServerInfo serverInfo)
+	{
+		var port = Listener != null ? $" on port {serverInfo.port}" : null;
+		var relay = Relay != null ? $" through {serverInfo.relayAddress}" : null;
+		var key = serverInfo.relay ?? serverInfo.encryption;
+		var id = key != null ? $", server ID: {key.Id}" : null;
+		Logger.Log($"Started Carbon.Bridge{port}{(port != null && relay != null ? " and" : null)}{relay} ({_context}){id}");
 	}
 	private void StartListener(BridgeServerInfo serverInfo)
 	{
@@ -183,11 +191,6 @@ public abstract class BridgeServer
 					socket.Close();
 				}
 			};
-			Logger.Log($"Started Carbon.Bridge on port {serverInfo.port} ({_context})");
-			if (serverInfo.encryption != null)
-			{
-				Logger.Log($"ID of this server: {serverInfo.encryption.Id}");
-			}
 		}
 		catch(Exception ex)
 		{

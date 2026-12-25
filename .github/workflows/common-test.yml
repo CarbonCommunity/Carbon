@@ -30,7 +30,7 @@ on:
           - main
           - experimental
           - production
-          - rust_beta/release
+          - release
           - rust_beta/staging
           - rust_beta/aux01
           - rust_beta/aux02
@@ -80,8 +80,8 @@ jobs:
               DOWNLOAD_ID="rustbeta_staging_build"
               RUST_BRANCH="staging"
               ;;
-            "rust_beta/release")
-              DOWNLOAD_ID="rustbeta_release_build"
+            "release")
+              DOWNLOAD_ID="release_build"
               RUST_BRANCH="release"
               ;;
             *)

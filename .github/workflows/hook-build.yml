@@ -19,7 +19,7 @@ on:
           - main
           - preview
           - production
-          - rust_beta/release
+          - release
           - rust_beta/staging
           - rust_beta/aux01
           - rust_beta/aux02

@@ -43,7 +43,6 @@ jobs:
       cs_mode: ${{ steps.config.outputs.cs_mode }}
       run_nuget: ${{ steps.config.outputs.run_nuget }}
       create_git_tag: ${{ steps.config.outputs.create_git_tag }}
-      git_tag_suffix: ${{ steps.config.outputs.git_tag_suffix }}
       prerelease: ${{ steps.config.outputs.prerelease }}
       major_ver: ${{ steps.config.outputs.major_ver }}
       release_name: ${{ steps.config.outputs.release_name }}
@@ -77,7 +76,6 @@ jobs:
           CS_MODE="debug"
           RUN_NUGET="false"
           CREATE_GIT_TAG="false"
-          GIT_TAG_SUFFIX=""
           PRERELEASE="true"
           MAJOR_VER="3.1"
           RELEASE_NAME="Edge"
@@ -152,15 +150,14 @@ jobs:
               MAJOR_VER="3.3"
               RELEASE_NAME="Rust (Staging)"
               ;;
-            "rust_beta/release")
+            "release")
               API_ID="release"
               BUILD_DEFINE="RUST_RELEASE"
-              TAG_NAME="rustbeta_release_build"
+              TAG_NAME="release_build"
               UPDATE_ARG="release"
               NATIVE_MODE="both"
               CS_MODE="full"
               CREATE_GIT_TAG="true"
-              GIT_TAG_SUFFIX="-beta"
               MAJOR_VER="3.4"
               RELEASE_NAME="Rust (Release)"
               ;;
@@ -204,7 +201,6 @@ jobs:
           echo "cs_mode=$CS_MODE" >> $GITHUB_OUTPUT
           echo "run_nuget=$RUN_NUGET" >> $GITHUB_OUTPUT
           echo "create_git_tag=$CREATE_GIT_TAG" >> $GITHUB_OUTPUT
-          echo "git_tag_suffix=$GIT_TAG_SUFFIX" >> $GITHUB_OUTPUT
           echo "prerelease=$PRERELEASE" >> $GITHUB_OUTPUT
           echo "major_ver=$MAJOR_VER" >> $GITHUB_OUTPUT
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
@@ -549,12 +545,11 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.step1.outputs.version }}
-          SUFFIX: ${{ needs.configure.outputs.git_tag_suffix }}
           COMMIT_SHA: ${{ steps.step1.outputs.commit_sha }}
         run: |
           # If there is already the same tag, it will fail
-          git tag "$VERSION$SUFFIX" "$COMMIT_SHA"
-          git push origin "$VERSION$SUFFIX"
+          git tag "$VERSION" "$COMMIT_SHA"
+          git push origin "$VERSION"
 
       - name: Artifacts
         uses: actions/upload-artifact@v7
