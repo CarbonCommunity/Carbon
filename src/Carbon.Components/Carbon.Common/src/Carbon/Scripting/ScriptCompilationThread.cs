@@ -20,7 +20,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
-using Mono.Cecil;
 
 namespace Carbon.Jobs;
 
@@ -476,76 +475,17 @@ public class ScriptCompilationThread : BaseThreadedJob
 		return parseOptions;
 	}
 
-	private static bool hasLoaded;
-
-	public class CarbonAssemblyResolver : BaseAssemblyResolver
+	static ScriptCompilationThread()
 	{
-		readonly IDictionary<string, AssemblyDefinition> cache = new Dictionary<string, AssemblyDefinition>(StringComparer.Ordinal);
-
-		public override AssemblyDefinition Resolve(AssemblyNameReference name)
+		InternalCallHook.AssemblyFiles = () =>
 		{
-			return Resolve(name, new ReaderParameters());
-		}
+			var folder = Defines.GetRustManagedFolder();
+			var files = Directory.GetFiles(folder, "*.dll");
 
-		public override AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
-		{
-			if (cache.TryGetValue(name.FullName, out var assembly))
-				return assembly;
-
-			parameters ??= new ReaderParameters();
-			parameters.AssemblyResolver = this;
-			parameters.InMemory = true;
-
-			var directories = GetSearchDirectories();
-			foreach (var directory in directories)
-			{
-				if (!Directory.Exists(directory))
-				{
-					continue;
-				}
-
-				var files = Directory.GetFiles(directory, "*.dll", SearchOption.AllDirectories);
-				foreach (var file in files)
-				{
-					var fileName = Path.GetFileNameWithoutExtension(file);
-					if (fileName.Equals(name.Name, StringComparison.OrdinalIgnoreCase))
-					{
-						assembly = AssemblyDefinition.ReadAssembly(file, parameters);
-						break;
-					}
-				}
-
-				if (assembly != null)
-				{
-					break;
-				}
-			}
-
-			cache[name.FullName] = assembly;
-			return assembly;
-		}
-
-		public void RegisterAssembly(AssemblyDefinition assembly)
-		{
-			if (assembly == null)
-				throw new ArgumentNullException(nameof(assembly));
-
-			var name = assembly.Name.FullName;
-			if (cache.ContainsKey(name))
-				return;
-
-			cache[name] = assembly;
-		}
-
-		protected override void Dispose(bool disposing)
-		{
-			foreach (var assembly in cache.Values)
-				assembly.Dispose();
-
-			cache.Clear();
-
-			base.Dispose(disposing);
-		}
+			// Ferrite keeps .NET itself in a subfolder
+			return (files.Select(x => Defines.GetRustAssemblyFile(Path.GetFileName(x))).ToArray(),
+				Directory.GetFiles(folder, "*.dll", SearchOption.AllDirectories).Except(files).ToArray());
+		};
 	}
 
 	public class CompilerException : Exception
@@ -567,32 +507,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 	private List<MetadataReference> references;
 
-	public static void PrewarmInternalHookGenerator()
-	{
-		if (hasLoaded)
-		{
-			return;
-		}
-
-		hasLoaded = true;
-		var resolver = new CarbonAssemblyResolver();
-		var readerParameters = new ReaderParameters { AssemblyResolver = resolver, InMemory = true };
-		resolver.AddSearchDirectory(Defines.GetRustManagedFolder());
-
-		foreach (var assembly in Directory.GetFiles(Defines.GetRustManagedFolder(), "*.dll"))
-		{
-			try
-			{
-				var asm = AssemblyDefinition.ReadAssembly(Defines.GetRustAssemblyFile(Path.GetFileName(assembly)), readerParameters);
-				InternalCallHook.Assemblies.Add(asm);
-				resolver.RegisterAssembly(asm);
-			}
-			catch (Exception ex)
-			{
-				Console.WriteLine($"Failed {assembly} ({ex.Message})\n{ex.StackTrace}");
-			}
-		}
-	}
 	public override void Start()
 	{
 		if (IsAborted)
@@ -603,7 +517,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 		IsCompileTestMode = Community.Runtime?.Config?.Compiler?.CompileTestMode ?? false;
 
-		PrewarmInternalHookGenerator();
 		references = GetSharedReferences(Path.GetFileNameWithoutExtension(InitialSource.FilePath));
 
 		foreach (var require in Requires)
