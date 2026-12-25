@@ -23,6 +23,7 @@
     <file src="..\release\.tmp\Release\carbon\managed\Carbon.Profiler.dll" target="lib\net48\Carbon.Profiler.dll" />
     <file src="..\release\.tmp\Release\carbon\managed\Carbon.Test.dll" target="lib\net48\Carbon.Test.dll" />
     <file src="..\release\.tmp\Release\carbon\managed\packages\Carbon.Oxide.dll" target="lib\net48\Carbon.Oxide.dll" />
+    <file src="..\release\.tmp\Release\carbon\managed\packages\Carbon.Map.dll" target="lib\net48\Carbon.Map.dll" />
     <file src="..\release\.tmp\Release\carbon\managed\packages\Carbon.WebPanel.dll" target="lib\net48\Carbon.WebPanel.dll" />
     <file src="..\NuGet-ICON.png" target="NuGet-ICON.png" />
     <file src="..\NuGet-README.md" target="NuGet-README.md" />

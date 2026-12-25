@@ -31,6 +31,10 @@
 			<Platform Project="x64" />
 			<Platform Solution="*|Ferrite" Project="Ferrite" />
 		</Project>
+		<Project Path="Carbon.Components/Carbon.Map/Carbon.Map.csproj">
+			<Platform Project="x64" />
+			<Platform Solution="*|Ferrite" Project="Ferrite" />
+		</Project>
 		<Project Path="Carbon.Components/Carbon.Modules/Carbon.Modules.csproj">
 			<Platform Project="x64" />
 			<Platform Solution="*|Ferrite" Project="Ferrite" />

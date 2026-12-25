@@ -167,7 +167,21 @@ public static partial class WebControlPanel
 		{
 			var password = GetPassword(socket);
 			// When nobody has a password anymore, the one that sent it gets told.
-			return password.Length == 0 || !HasPasswords || FindPasswordAccount(password) != null;
+			if (password.Length == 0 || !HasPasswords)
+			{
+				return true;
+			}
+			var group = BridgeRelay.GroupOf(socket.ConnectionInfo.ClientIpAddress);
+			if (HasGuessedTooMuch(group))
+			{
+				return false;
+			}
+			if (FindPasswordAccount(password) != null)
+			{
+				return true;
+			}
+			CountWrongPassword(group);
+			return false;
 		}
 
 		/// <summary>Passwords come in the path. They are from before connections to the port were encrypted, and so are the panels that send them.</summary>
@@ -190,8 +204,25 @@ public static partial class WebControlPanel
 
 		public override void OnBridgeDisconnection(BridgeConnection connection)
 		{
+			ForgetCalls(connection);
 			connectionDevices.Remove(connection.Id);
-			codeDocuments.Remove(connection.Id);
+			CloseCode(connection.Id);
+		}
+
+		/// <summary>Stopping drops the connections without <see cref="OnBridgeDisconnection"/>.</summary>
+		public override void OnServerDisconnected()
+		{
+			base.OnServerDisconnected();
+			while (reads.Count > 0)
+			{
+				var read = reads.Dequeue();
+				BridgeRead.Return(ref read);
+			}
+			connectionDevices.Clear();
+			foreach (var connection in codeDocuments.Keys.ToArray())
+			{
+				CloseCode(connection);
+			}
 		}
 	}
 
@@ -201,12 +232,12 @@ public static partial class WebControlPanel
 
 		protected override void OnCommand(BridgeRead read)
 		{
-
+			BridgeRead.Return(ref read);
 		}
 
 		protected override void OnCustom(BridgeRead read)
 		{
-
+			BridgeRead.Return(ref read);
 		}
 
 		protected override void OnRpc(BridgeRead read)
@@ -216,7 +247,7 @@ public static partial class WebControlPanel
 
 		protected override void OnUnhandled(BridgeRead read)
 		{
-
+			BridgeRead.Return(ref read);
 		}
 	}
 }

@@ -6,6 +6,8 @@ namespace Oxide.Compatibility;
 /// <summary>Web control panel calls managing permissions.</summary>
 public static class PermissionsWebPanel
 {
+	private const int MaxFoundUsers = 1000;
+
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.PermissionsView)]
 	private static void RPC_GetPermissionsMetadata(BridgeRead read)
@@ -156,9 +158,17 @@ public static class PermissionsWebPanel
 		using var users = Pool.Get<PooledList<UserInfo>>();
 		foreach (var user in permission.userdata)
 		{
-			if (search == user.Key || search == user.Value.LastSeenNickname || user.Value.LastSeenNickname.Contains(search, System.StringComparison.CurrentCultureIgnoreCase))
+			if (user.Value == null)
+			{
+				continue;
+			}
+			if (search == user.Key || (user.Value.LastSeenNickname ?? string.Empty).IndexOf(search, System.StringComparison.OrdinalIgnoreCase) >= 0)
 			{
 				users.Add(UserInfo.Get(user.Key, user.Value));
+			}
+			if (users.Count >= MaxFoundUsers)
+			{
+				break;
 			}
 		}
 
@@ -187,11 +197,11 @@ public static class PermissionsWebPanel
 
 		if (user.Value.Groups.Contains(group))
 		{
-			user.Value.Groups.Remove(group);
+			permission.RemoveUserGroup(user.Key, group);
 		}
 		else
 		{
-			user.Value.Groups.Add(group);
+			permission.AddUserGroup(user.Key, group);
 		}
 	}
 
@@ -211,11 +221,11 @@ public static class PermissionsWebPanel
 
 		if (user.Value.Perms.Contains(permissionName))
 		{
-			user.Value.Perms.Remove(permissionName);
+			permission.RevokeUserPermission(user.Key, permissionName);
 		}
 		else
 		{
-			user.Value.Perms.Add(permissionName);
+			permission.GrantUserPermission(user.Key, permissionName, null);
 		}
 	}
 

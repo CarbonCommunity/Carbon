@@ -32,6 +32,7 @@ keep working) and **Carbon Vanilla** (standalone, no Oxide code). See `docs/CARB
 | `src/Carbon.Components/Carbon.Modules` | Optional modules expanding functionality / QoL. |
 | `src/Carbon.Components/Carbon.Compat` | HarmonyMod conversion (Rust HarmonyMods loadable under Carbon). |
 | `src/Carbon.Components/Carbon.Oxide` | Oxide compatibility package (left out of "Carbon Vanilla"), loaded from `carbon/managed/packages`. |
+| `src/Carbon.Components/Carbon.Map` | What maps made for Carbon can do (`WorldExtras`, `MapZones`), a package in both flavors, loaded from `carbon/managed/packages`. |
 | `src/Carbon.Components/Carbon.WebPanel` | Web control panel package, in both flavors, loaded from `carbon/managed/packages`. |
 | `src/Carbon.Components/Carbon.Test` | Automated testing rules and events infrastructure. |
 | `src/Carbon.Hooks/Carbon.Hooks.Base` | Ground-level dynamic & static patches for Carbon's own runtime. |

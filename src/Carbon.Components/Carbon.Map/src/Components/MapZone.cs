@@ -173,7 +173,16 @@ public class MapZone
 				break;
 
 			case MapZoneShape.Outline:
-				Area = Rect.MinMaxRect(Outline.Min(x => x.x), Outline.Min(x => x.y), Outline.Max(x => x.x), Outline.Max(x => x.y));
+				var min = Outline[0];
+				var max = Outline[0];
+
+				foreach (var corner in Outline)
+				{
+					min = Vector2.Min(min, corner);
+					max = Vector2.Max(max, corner);
+				}
+
+				Area = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
 				break;
 		}
 	}

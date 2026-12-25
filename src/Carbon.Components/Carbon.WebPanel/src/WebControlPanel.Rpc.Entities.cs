@@ -13,8 +13,7 @@ public static partial class WebControlPanel
 		var filter = read.String();
 		var range = EntitySearchRange.Parse(filter);
 
-		const CompareOptions comparison = CompareOptions.OrdinalIgnoreCase;
-		var isNumber = IsNumber(range.isValid ? range.filter : filter);
+		using var matcher = new EntityMatcher(range.isValid ? range.filter : filter);
 		using var entities = Pool.Get<PooledList<BaseEntity>>();
 
 		switch (range.isValid)
@@ -31,14 +30,7 @@ public static partial class WebControlPanel
 						continue;
 					}
 
-					if (string.IsNullOrEmpty(range.filter))
-					{
-						continue;
-					}
-
-					if (!entity.GetType().Name.Contains(range.filter, comparison) &&
-					    !entity.PrefabName.Contains(range.filter, comparison) &&
-					    !(isNumber && entity.net.ID.Value.ToString().Contains(range.filter, comparison)))
+					if (!matcher.Matches(entity))
 					{
 						entities.RemoveAt(i);
 					}
@@ -53,23 +45,12 @@ public static partial class WebControlPanel
 			}
 			case false:
 			{
-				foreach (var entity in BaseNetworkable.serverEntities.OfType<BaseEntity>())
+				var values = BaseNetworkable.serverEntities.entityList.Values;
+				for (int i = 0; i < values.Count && entities.Count < maxCount; i++)
 				{
-					if (!entity.IsValid() || entity.IsDestroyed)
-					{
-						continue;
-					}
-
-					if (entity.GetType().Name.Contains(filter, comparison) ||
-					    entity.PrefabName.Contains(filter, comparison) ||
-					    (isNumber && entity.net.ID.Value.ToString().Contains(filter, comparison)))
+					if (values[i] is BaseEntity entity && entity.IsValid() && !entity.IsDestroyed && matcher.Matches(entity))
 					{
 						entities.Add(entity);
-					}
-
-					if (entities.Count >= maxCount)
-					{
-						break;
 					}
 				}
 
@@ -86,10 +67,61 @@ public static partial class WebControlPanel
 		SendRpcResponse(read.Connection, write);
 	}
 
-	/// <summary>Only then a net ID can have it in it. Making text of every one takes a lot of memory.</summary>
-	private static bool IsNumber(string filter)
+	/// <summary>
+	/// Finds entities whose class, prefab or net ID contains a text. There are many entities but few prefabs, so it looks at the names of each prefab once.
+	/// </summary>
+	private readonly struct EntityMatcher(string filter) : IDisposable
 	{
-		return !string.IsNullOrEmpty(filter) && filter.All(char.IsDigit);
+		private const int MaxDigits = 20;
+
+		private readonly bool _isNumber = !string.IsNullOrEmpty(filter) && filter.All(x => x is >= '0' and <= '9');
+		private readonly HashSet<uint> _matching = Pool.Get<HashSet<uint>>();
+		private readonly HashSet<uint> _others = Pool.Get<HashSet<uint>>();
+
+		public bool Matches(BaseEntity entity)
+		{
+			return string.IsNullOrEmpty(filter) || MatchesPrefab(entity) || (_isNumber && HasDigits(entity.net.ID.Value));
+		}
+
+		public void Dispose()
+		{
+			var matching = _matching;
+			var others = _others;
+			Pool.FreeUnmanaged(ref matching);
+			Pool.FreeUnmanaged(ref others);
+		}
+
+		/// <summary>Entities without a prefab have 0, and nothing in common.</summary>
+		private bool MatchesPrefab(BaseEntity entity)
+		{
+			var prefab = entity.prefabID;
+			if (prefab != 0 && _matching.Contains(prefab))
+			{
+				return true;
+			}
+			if (prefab != 0 && _others.Contains(prefab))
+			{
+				return false;
+			}
+			const CompareOptions comparison = CompareOptions.OrdinalIgnoreCase;
+			var isMatch = entity.GetType().Name.Contains(filter, comparison) || (entity.PrefabName ?? string.Empty).Contains(filter, comparison);
+			(isMatch ? _matching : _others).Add(prefab);
+			return isMatch;
+		}
+
+		/// <summary>Like looking in the text of the number, without making one.</summary>
+		private bool HasDigits(ulong value)
+		{
+			Span<char> digits = stackalloc char[MaxDigits];
+			var start = MaxDigits;
+			do
+			{
+				digits[--start] = (char)('0' + (value % 10));
+				value /= 10;
+			}
+			while (value > 0);
+			return digits[start..].IndexOf(filter.AsSpan()) >= 0;
+		}
 	}
 
 	private const int MaxEntityPlaces = 10000;
@@ -134,7 +166,7 @@ public static partial class WebControlPanel
 		var maxCount = read.Int32().Clamp(1, MaxEntityPlaces);
 		var prefabCount = read.Int32();
 		using var prefabs = Pool.Get<PooledHashSet<uint>>();
-		for (int i = 0; i < prefabCount; i++)
+		for (int i = 0; i < prefabCount && read.Unread >= sizeof(uint); i++)
 		{
 			prefabs.Add(read.UInt32());
 		}
@@ -197,28 +229,31 @@ public static partial class WebControlPanel
 			return;
 		}
 
+		var position = new Vector3(ReadNumber(details["PosX"]), ReadNumber(details["PosY"]), ReadNumber(details["PosZ"]));
+		var rotation = new Vector3(ReadNumber(details["RotX"]), ReadNumber(details["RotY"]), ReadNumber(details["RotZ"]));
+
 		entity.OwnerID = details["Owner"].ToObject<ulong>();
 		entity.skinID = details["Skin"].ToObject<ulong>();
-		entity.ServerPosition = new Vector3(details["PosX"].ToObject<float>(), details["PosY"].ToObject<float>(), details["PosZ"].ToObject<float>());
-		entity.ServerRotation = Quaternion.Euler(new Vector3(details["RotX"].ToObject<float>(), details["RotY"].ToObject<float>(), details["RotZ"].ToObject<float>()));
+		entity.ServerPosition = position;
+		entity.ServerRotation = Quaternion.Euler(rotation);
 
 		if (entity is BasePlayer playerEntity)
 		{
 			var playerData = details["PlayerEntity"];
-			playerEntity.metabolism.hydration.max = playerData["MaxThirst"].ToObject<float>();
-			playerEntity.metabolism.hydration.value = playerData["Thirst"].ToObject<float>();
-			playerEntity.metabolism.calories.max = playerData["MaxHunger"].ToObject<float>();
-			playerEntity.metabolism.calories.value = playerData["Hunger"].ToObject<float>();
-			playerEntity.metabolism.radiation_poison.max = playerData["MaxRads"].ToObject<float>();
-			playerEntity.metabolism.radiation_poison.value = playerData["Rads"].ToObject<float>();
-			playerEntity.metabolism.bleeding.max = playerData["MaxBleed"].ToObject<float>();
-			playerEntity.metabolism.bleeding.value = playerData["Bleed"].ToObject<float>();
+			playerEntity.metabolism.hydration.max = ReadNumber(playerData["MaxThirst"]);
+			playerEntity.metabolism.hydration.value = ReadNumber(playerData["Thirst"]);
+			playerEntity.metabolism.calories.max = ReadNumber(playerData["MaxHunger"]);
+			playerEntity.metabolism.calories.value = ReadNumber(playerData["Hunger"]);
+			playerEntity.metabolism.radiation_poison.max = ReadNumber(playerData["MaxRads"]);
+			playerEntity.metabolism.radiation_poison.value = ReadNumber(playerData["Rads"]);
+			playerEntity.metabolism.bleeding.max = ReadNumber(playerData["MaxBleed"]);
+			playerEntity.metabolism.bleeding.value = ReadNumber(playerData["Bleed"]);
 		}
 		if (entity is BaseCombatEntity combatEntity)
 		{
 			var combatData = details["CombatEntity"];
-			combatEntity.SetMaxHealth(combatData["MaxHealth"].ToObject<float>());
-			combatEntity.SetHealth(combatData["Health"].ToObject<float>());
+			combatEntity.SetMaxHealth(ReadNumber(combatData["MaxHealth"]));
+			combatEntity.SetHealth(ReadNumber(combatData["Health"]));
 		}
 		entity.SendNetworkUpdate();
 	}
@@ -240,6 +275,18 @@ public static partial class WebControlPanel
 		{
 			entity.AdminKill();
 		}
+	}
+
+	/// <summary>JSON can have NaN and infinity in it, which break the physics and the health of an entity.</summary>
+	private static float ReadNumber(JToken token)
+	{
+		var value = token.ToObject<float>();
+		return IsFinite(value) ? value : throw new FormatException($"{token.Path} isn't a number");
+	}
+
+	private static bool IsFinite(float value)
+	{
+		return !float.IsNaN(value) && !float.IsInfinity(value);
 	}
 
 	public struct EntityInfo(BaseEntity entity)
@@ -318,10 +365,18 @@ public static partial class WebControlPanel
 			{
 				new DetailedEntityInfo(parent).Serialize(write);
 			}
-			write.WriteObject(children.Count);
+			using var alive = Pool.Get<PooledList<BaseEntity>>();
 			for (int i = 0; i < children.Count; i++)
 			{
-				new DetailedEntityInfo(children[i]).Serialize(write, true);
+				if (children[i].IsValid())
+				{
+					alive.Add(children[i]);
+				}
+			}
+			write.WriteObject(alive.Count);
+			for (int i = 0; i < alive.Count; i++)
+			{
+				new DetailedEntityInfo(alive[i]).Serialize(write, true);
 			}
 			write.WriteObject(combatEntity != null);
 			if (combatEntity != null)
@@ -398,9 +453,14 @@ public static partial class WebControlPanel
 			}
 			var split = value.Split(':');
 			var coordinates = split[0].Split(' ');
+			if (coordinates.Length < 3 || !float.TryParse(coordinates[0], out var x) || !float.TryParse(coordinates[1], out var y) ||
+			    !float.TryParse(coordinates[2], out var z) || !float.TryParse(split[1], out var radius) || !IsFinite(x + y + z))
+			{
+				return default;
+			}
 			EntitySearchRange range = default;
-			range.position = new Vector3(float.Parse(coordinates[0]), float.Parse(coordinates[1]), float.Parse(coordinates[2]));
-			range.range = float.Parse(split[1]);
+			range.position = new Vector3(x, y, z);
+			range.range = Math.Min(radius, World.Size);
 			range.filter = split.Length >= 3 ? split[2] : null;
 			return range;
 		}

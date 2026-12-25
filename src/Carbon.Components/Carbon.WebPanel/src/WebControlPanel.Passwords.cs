@@ -27,6 +27,37 @@ public static partial class WebControlPanel
 		return config.AllowPasswords && !string.IsNullOrEmpty(password) ? Array.Find(config.WebAccounts, x => x.Password == password) : null;
 	}
 
+	private const int MaxWrongPasswords = 10;
+	private static readonly TimeSpan _wrongPasswordsLast = TimeSpan.FromMinutes(10);
+	/// <summary>By address. Sockets get checked on threads of their own, so only with a lock on it.</summary>
+	private static readonly Dictionary<string, (int count, DateTime until)> wrongPasswords = [];
+
+	private static bool HasGuessedTooMuch(string address)
+	{
+		lock (wrongPasswords)
+		{
+			return wrongPasswords.TryGetValue(address, out var tries) && tries.count >= MaxWrongPasswords && tries.until > DateTime.UtcNow;
+		}
+	}
+
+	private static void CountWrongPassword(string address)
+	{
+		lock (wrongPasswords)
+		{
+			var now = DateTime.UtcNow;
+			if (wrongPasswords.Count > 10_000)
+			{
+				wrongPasswords.Clear();
+			}
+			var count = wrongPasswords.TryGetValue(address, out var tries) && tries.until > now ? tries.count + 1 : 1;
+			wrongPasswords[address] = (count, now + _wrongPasswordsLast);
+			if (count == MaxWrongPasswords)
+			{
+				Logger.Warn($"{MaxWrongPasswords} wrong passwords for the Control Panel came from {address}. It has to wait {_wrongPasswordsLast.TotalMinutes:0} minutes");
+			}
+		}
+	}
+
 	private static void LoadPasswords()
 	{
 		config.WebAccounts = [.. (config.WebAccounts ?? []).Where(x => x != null)];

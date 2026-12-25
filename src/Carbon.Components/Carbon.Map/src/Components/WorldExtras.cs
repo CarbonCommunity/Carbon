@@ -1,15 +1,16 @@
-﻿using Newtonsoft.Json;
+﻿using Facepunch;
+using Newtonsoft.Json;
 
 namespace Carbon.Components;
 
 /// <summary>
 /// What a map holds besides what Rust reads: the cargo ship's route, Bradley patrols, connections between IO entities, loot,
-/// shops, what comes back after it's gone, zones, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
+/// shops, what comes back after it's gone, NPCs, zones, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
 /// </summary>
 public static partial class WorldExtras
 {
 	public const string MapName = "carbon";
-	public const int Version = 2;
+	public const int Version = 3;
 
 	/// <summary>The meters an entity may be from where the map has it. Rust moves some of them a little as they spawn.</summary>
 	public static float EntityDistance = 1f;
@@ -32,6 +33,9 @@ public static partial class WorldExtras
 	}
 
 	private static bool _isSubscribed;
+
+	/// <summary>The pictures of the map that a sign needed so far.</summary>
+	private static byte[][] _pictures = [];
 
 	/// <summary>Reads the map while Rust still has its file in memory, right before it's let go.</summary>
 	public static void Read(WorldSerialization serialization)
@@ -63,6 +67,7 @@ public static partial class WorldExtras
 			Logger.Warn("The map was made for a newer Carbon. Some of what it holds may not work until you update.");
 		}
 
+		_pictures = new byte[Data.Pictures?.Length ?? 0][];
 		ApplyCargoPath();
 		ReadPlaced(serialization);
 
@@ -98,7 +103,7 @@ public static partial class WorldExtras
 		// Options first: a power source has to be on before what it feeds gets connected.
 		foreach (var options in data.Entities ?? [])
 		{
-			if (Find(entities, options.Entity) is { } entity && Try(() => ApplyOptions(entity, options, isNew), options.Entity))
+			if (Find(entities, options.Entity) is { } entity && Try((entity, options, isNew), static x => ApplyOptions(x.entity, x.options, x.isNew), options.Entity.Prefab, options.Entity.Position.ToVector3()))
 			{
 				optionCount++;
 			}
@@ -107,7 +112,7 @@ public static partial class WorldExtras
 		foreach (var connection in data.Connections ?? [])
 		{
 			if (Find(entities, connection.From) is IOEntity from && Find(entities, connection.To) is IOEntity to &&
-				Try(() => Connect(from, to, connection), connection.From))
+				Try((from, to, connection), static x => Connect(x.from, x.to, x.connection), connection.From.Prefab, connection.From.Position.ToVector3()))
 			{
 				connectionCount++;
 			}
@@ -121,6 +126,7 @@ public static partial class WorldExtras
 			}
 		}
 
+		Pool.FreeUnmanaged(ref entities);
 		StartRespawns();
 		var zoneCount = MapZones.Load(data.Zones);
 
@@ -128,16 +134,17 @@ public static partial class WorldExtras
 			$"{connectionCount:n0} of {data.Connections?.Length ?? 0:n0} connections, {optionCount:n0} of {data.Entities?.Length ?? 0:n0} entities, {_slots.Count:n0} that come back, {_spawnPoints.Count:n0} spawn points, {zoneCount:n0} of {data.Zones?.Length ?? 0:n0} zones");
 	}
 
-	private static bool Try(Action action, EntityRef entity)
+	/// <summary>Takes what the action needs separately, so that it doesn't have to be made anew each time.</summary>
+	private static bool Try<T>(T state, Action<T> action, uint prefab, Vector3 position)
 	{
 		try
 		{
-			action();
+			action(state);
 			return true;
 		}
 		catch (Exception ex)
 		{
-			Logger.Error($"Couldn't set up {StringPool.Get(entity.Prefab)} at {entity.Position.ToVector3()}", ex);
+			Logger.Error($"Couldn't set up {StringPool.Get(prefab)} at {position}", ex);
 			return false;
 		}
 	}
@@ -150,7 +157,14 @@ public static partial class WorldExtras
 		}
 
 		// The ship goes through the list backwards. Points close to each other also let it leave the route near a harbor.
-		var nodes = Divide(cargo.Select(x => x.ToVector3()).Reverse().ToList(), isLoop: true, distance: 60f);
+		using var points = Pool.Get<PooledList<Vector3>>();
+
+		for (var i = cargo.Length - 1; i >= 0; i--)
+		{
+			points.Add(cargo[i].ToVector3());
+		}
+
+		var nodes = Divide(points, isLoop: true, distance: 60f);
 
 		for (var i = 0; i < nodes.Count; i++)
 		{
@@ -186,55 +200,71 @@ public static partial class WorldExtras
 		return result;
 	}
 
+	private static int GetSquare(float value) => Mathf.FloorToInt(value / 4f);
+
 	/// <summary>The entities the map's extras are about. They go by prefab and place, which also finds them after a restart.</summary>
+	/// <returns>A dictionary of the pool, by the place of the entity in the map's list of prefabs.</returns>
 	private static Dictionary<int, BaseEntity> FindEntities(MapData data)
 	{
 		// By prefab and place: a map can have thousands of the same thing.
-		var wanted = new Dictionary<(uint, int, int), List<EntityRef>>();
-
-		static int Cell(float value) => Mathf.FloorToInt(value / 4f);
-
-		void Want(EntityRef entity)
-		{
-			if (entity?.Position is not { Length: 3 })
-			{
-				return;
-			}
-
-			var key = (entity.Prefab, Cell(entity.Position[0]), Cell(entity.Position[2]));
-
-			if (!wanted.TryGetValue(key, out var list))
-			{
-				wanted[key] = list = [];
-			}
-
-			list.Add(entity);
-		}
+		var wanted = Pool.Get<Dictionary<(uint, int, int), List<(int Index, Vector3 Position)>>>();
 
 		foreach (var connection in data.Connections ?? [])
 		{
-			Want(connection.From);
-			Want(connection.To);
+			Want(wanted, connection.From);
+			Want(wanted, connection.To);
 		}
 
 		foreach (var options in data.Entities ?? [])
 		{
-			Want(options.Entity);
+			Want(wanted, options.Entity);
 		}
 
 		foreach (var placed in _placed)
 		{
-			Want(placed.Entity);
+			Want(wanted, placed.Index, placed.Prefab, placed.Position);
 		}
 
-		var found = new Dictionary<int, BaseEntity>();
+		var found = Pool.Get<Dictionary<int, BaseEntity>>();
 
-		if (wanted.Count == 0)
+		if (wanted.Count != 0)
 		{
-			return found;
+			FindWanted(wanted, found);
 		}
 
-		var distances = new Dictionary<int, float>();
+		foreach (var list in wanted.Values)
+		{
+			var places = list;
+			Pool.FreeUnmanaged(ref places);
+		}
+
+		Pool.FreeUnmanaged(ref wanted);
+		return found;
+	}
+
+	private static void Want(Dictionary<(uint, int, int), List<(int Index, Vector3 Position)>> wanted, EntityRef entity)
+	{
+		if (entity?.Position is { Length: 3 })
+		{
+			Want(wanted, entity.Index, entity.Prefab, entity.Position.ToVector3());
+		}
+	}
+
+	private static void Want(Dictionary<(uint, int, int), List<(int Index, Vector3 Position)>> wanted, int index, uint prefab, Vector3 position)
+	{
+		var key = (prefab, GetSquare(position.x), GetSquare(position.z));
+
+		if (!wanted.TryGetValue(key, out var list))
+		{
+			wanted[key] = list = Pool.Get<List<(int Index, Vector3 Position)>>();
+		}
+
+		list.Add((index, position));
+	}
+
+	private static void FindWanted(Dictionary<(uint, int, int), List<(int Index, Vector3 Position)>> wanted, Dictionary<int, BaseEntity> found)
+	{
+		var distances = Pool.Get<Dictionary<int, float>>();
 
 		foreach (var networkable in BaseNetworkable.serverEntities)
 		{
@@ -245,40 +275,40 @@ public static partial class WorldExtras
 
 			var position = entity.transform.position;
 
-			for (var x = Cell(position.x - EntityDistance); x <= Cell(position.x + EntityDistance); x++)
+			for (var x = GetSquare(position.x - EntityDistance); x <= GetSquare(position.x + EntityDistance); x++)
 			{
-				for (var z = Cell(position.z - EntityDistance); z <= Cell(position.z + EntityDistance); z++)
+				for (var z = GetSquare(position.z - EntityDistance); z <= GetSquare(position.z + EntityDistance); z++)
 				{
 					if (!wanted.TryGetValue((entity.prefabID, x, z), out var list))
 					{
 						continue;
 					}
 
-					foreach (var reference in list)
+					foreach (var (index, place) in list)
 					{
-						var distance = Vector3.Distance(position, reference.Position.ToVector3());
+						var distance = Vector3.Distance(position, place);
 
-						if (distance <= EntityDistance && (!distances.TryGetValue(reference.Index, out var best) || distance < best))
+						if (distance <= EntityDistance && (!distances.TryGetValue(index, out var best) || distance < best))
 						{
-							distances[reference.Index] = distance;
-							found[reference.Index] = entity;
+							distances[index] = distance;
+							found[index] = entity;
 						}
 					}
 				}
 			}
 		}
 
+		Pool.FreeUnmanaged(ref distances);
+
 		// What was saved knows better: a car isn't where the map has it anymore.
 		foreach (var (index, id) in _state.Ids)
 		{
 			if (BaseNetworkable.serverEntities.Find(new NetworkableId(id)) is BaseEntity entity && _placedByIndex.TryGetValue(index, out var placed) &&
-				placed.Entity.Prefab == entity.prefabID)
+				placed.Prefab == entity.prefabID)
 			{
 				found[index] = entity;
 			}
 		}
-
-		return found;
 	}
 
 	private static BaseEntity Find(Dictionary<int, BaseEntity> entities, EntityRef reference)
@@ -321,11 +351,13 @@ public static partial class WorldExtras
 		}
 
 		// Lines run from the input back to the output, as seen from the entity with the output.
-		var points = new List<Vector3> { to.transform.TransformPoint(input.handlePosition) };
+		using var points = Pool.Get<PooledList<Vector3>>();
+		using var slack = Pool.Get<PooledList<float>>();
+		points.Add(to.transform.TransformPoint(input.handlePosition));
 
-		if (connection.Points != null)
+		for (var i = (connection.Points?.Length ?? 0) - 1; i >= 0; i--)
 		{
-			points.AddRange(connection.Points.Select(x => x.ToVector3()).Reverse());
+			points.Add(connection.Points[i].ToVector3());
 		}
 
 		points.Add(from.transform.TransformPoint(output.handlePosition));
@@ -333,6 +365,7 @@ public static partial class WorldExtras
 		for (var i = 0; i < points.Count; i++)
 		{
 			points[i] = from.transform.InverseTransformPoint(points[i]);
+			slack.Add(0f);
 		}
 
 		if (!Enum.TryParse<WireTool.WireColour>(connection.Color, out var color))
@@ -340,7 +373,7 @@ public static partial class WorldExtras
 			color = WireTool.WireColour.Gray;
 		}
 
-		from.ConnectTo(to, connection.Output, connection.Input, points, points.Select(_ => 0f).ToList(), [], color);
+		from.ConnectTo(to, connection.Output, connection.Input, points, slack, [], color);
 	}
 
 	/// <summary>Keeps an entity from being damaged, decaying, falling apart and being picked up.</summary>
@@ -407,6 +440,12 @@ public static partial class WorldExtras
 			return;
 		}
 
+		if (options.Health is > 0f && entity is BaseCombatEntity { IsNpc: false } target)
+		{
+			target.OverrideMaxHealth(options.Health.Value);
+			target.SetHealth(options.Health.Value);
+		}
+
 		if (ulong.TryParse(options.Skin, out var skin) && skin != entity.skinID)
 		{
 			entity.skinID = skin;
@@ -455,12 +494,10 @@ public static partial class WorldExtras
 
 		for (var i = 0; i < options.Pictures.Length && i < sign.TextureCount; i++)
 		{
-			if (Data?.Pictures?.ElementAtOrDefault(options.Pictures[i]) is not { Length: > 0 } picture)
+			if (GetPicture(options.Pictures[i]) is not { } bytes)
 			{
 				continue;
 			}
-
-			var bytes = Convert.FromBase64String(picture);
 
 			if (!ImageProcessing.IsValidPNG(bytes, MaxPictureSize))
 			{
@@ -484,6 +521,23 @@ public static partial class WorldExtras
 		}
 
 		sign.RefreshFileCrcs();
+	}
+
+	/// <summary>Several signs can show the same one. The text of it isn't needed anymore afterwards.</summary>
+	private static byte[] GetPicture(int index)
+	{
+		if (index < 0 || index >= _pictures.Length)
+		{
+			return null;
+		}
+
+		if (_pictures[index] == null && Data.Pictures[index] is { Length: > 0 } text)
+		{
+			_pictures[index] = Convert.FromBase64String(text);
+			Data.Pictures[index] = null;
+		}
+
+		return _pictures[index];
 	}
 
 	/// <summary>Puts a locked code lock on an entity that takes locks and has none.</summary>
@@ -513,6 +567,18 @@ public static partial class WorldExtras
 		}
 	}
 
+	private static Vector3[] ToVectors(this float[][] values)
+	{
+		var result = new Vector3[values.Length];
+
+		for (var i = 0; i < values.Length; i++)
+		{
+			result[i] = values[i].ToVector3();
+		}
+
+		return result;
+	}
+
 	private static Vector3 ToVector3(this float[] value)
 	{
 		return value is { Length: 3 } ? new Vector3(value[0], value[1], value[2]) : Vector3.zero;
@@ -535,8 +601,20 @@ public static partial class WorldExtras
 		{
 			Route = route;
 
-			var points = route.Nodes.Select(x => x.ToVector3()).ToList();
-			var nodes = Divide(points, route.Loop, distance: 10f).Select(x => new RuntimePathNode(x)).ToArray();
+			using var points = Pool.Get<PooledList<Vector3>>();
+
+			foreach (var node in route.Nodes)
+			{
+				points.Add(node.ToVector3());
+			}
+
+			var places = Divide(points, route.Loop, distance: 10f);
+			var nodes = new IAIPathNode[places.Count];
+
+			for (var i = 0; i < nodes.Length; i++)
+			{
+				nodes[i] = new RuntimePathNode(places[i]);
+			}
 
 			for (var i = 0; i < nodes.Length; i++)
 			{
@@ -550,7 +628,7 @@ public static partial class WorldExtras
 				next.AddLink(nodes[i]);
 			}
 
-			_path = new RuntimePath { Nodes = nodes.Cast<IAIPathNode>().ToArray() };
+			_path = new RuntimePath { Nodes = nodes };
 
 			foreach (var point in points)
 			{
@@ -619,10 +697,15 @@ public static partial class WorldExtras
 		[JsonProperty("rules")] public RulesData Rules { get; set; }
 		[JsonProperty("loot")] public LootData[] Loot { get; set; }
 		[JsonProperty("shops")] public ShopData[] Shops { get; set; }
+		[JsonProperty("npcs")] public NpcData[] Npcs { get; set; }
+		[JsonProperty("routes")] public RouteData[] Routes { get; set; }
 		[JsonProperty("zones")] public MapZone[] Zones { get; set; }
 
 		/// <summary>PNG files in Base64, each only once however many signs show it.</summary>
 		[JsonProperty("pictures")] public string[] Pictures { get; set; }
+
+		/// <summary>Places in the map's list of prefabs of what was scaled on purpose. Others may have a scale that players never saw.</summary>
+		[JsonProperty("scaled")] public int[] Scaled { get; set; }
 		[JsonIgnore] internal bool IsApplied { get; set; }
 	}
 
@@ -662,6 +745,15 @@ public static partial class WorldExtras
 
 		/// <summary>The name of the shop it is.</summary>
 		[JsonProperty("shop")] public string Shop { get; set; }
+
+		/// <summary>How much damage it takes, null for as much as the game has it. NPCs have theirs from their settings.</summary>
+		[JsonProperty("health")] public float? Health { get; set; }
+
+		/// <summary>The name of the settings an NPC has.</summary>
+		[JsonProperty("npc")] public string Npc { get; set; }
+
+		/// <summary>The name of the route an NPC walks.</summary>
+		[JsonProperty("route")] public string Route { get; set; }
 
 		/// <summary>Settings only some devices have, null when they're as the game has them.</summary>
 		[JsonProperty("device")] public DeviceData Device { get; set; }

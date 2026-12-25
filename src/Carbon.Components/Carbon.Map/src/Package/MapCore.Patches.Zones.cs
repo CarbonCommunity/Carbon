@@ -1,9 +1,9 @@
 ﻿using HarmonyLib;
 
-namespace Carbon.Core;
+namespace Carbon.Components;
 
 /// <summary>The rules of <see cref="MapZones"/>. These are only applied while there are zones.</summary>
-public partial class CorePlugin
+public partial class MapCore
 {
 	[AutoPatch(Silent = true, Order = AutoPatchAttribute.Orders.Delayed), HarmonyPatch(typeof(Planner), nameof(Planner.DoBuild), typeof(Construction.Target), typeof(Construction))]
 	public class Planner_DoBuild_Zones
