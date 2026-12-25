@@ -21,6 +21,7 @@ public static partial class WebControlPanel
 	private const int MaxDevices = 10;
 	private const int MaxFailedLogins = 10;
 	private const int MaxChecksAtOnce = 4;
+	private const int MaxWaitingSignatures = 100;
 	private const int SecondsInDay = 24 * 60 * 60;
 	private const int DeviceDays = 30;
 
@@ -35,6 +36,8 @@ public static partial class WebControlPanel
 	private static readonly Dictionary<int, string> connectionDevices = [];
 	private static readonly Dictionary<string, (int count, DateTime until)> failedLogins = [];
 	private static readonly ConcurrentQueue<Action> steamAnswers = new();
+	/// <summary>Anyone can ask for signatures and send some to check, which takes too long for the server's frame.</summary>
+	private static readonly WorkQueue signatures = new("Carbon.WebPanel.Login", 1, MaxWaitingSignatures);
 	private static int steamChecks;
 	private static DateTime nextLoginSweep;
 
@@ -80,14 +83,20 @@ public static partial class WebControlPanel
 		}
 		var version = read.Int32();
 		var nonce = read.StringRaw(64);
-		if (version != LoginVersion || nonce.Length < 40)
+		if (version != LoginVersion || nonce.Length < 40 || signatures.IsFull)
 		{
 			read.Connection.Socket.Close(CloseTookTooLong);
 			return;
 		}
 		login.PanelNonce = nonce;
 		login.ServerNonce = BridgeRelayKey.CreateNonce();
-		RpcResponse(read, key.PublicKeyText, login.ServerNonce, key.SignText($"carbon-panel-1 hello {login.PanelNonce} {login.ServerNonce}"));
+		var text = $"carbon-panel-1 hello {login.PanelNonce} {login.ServerNonce}";
+		AnswerWhenDone(read, signatures.Run(() => key.SignText(text)), (write, signature) =>
+		{
+			write.WriteObject(key.PublicKeyText);
+			write.WriteObject(login.ServerNonce);
+			write.WriteObject(signature ?? string.Empty);
+		});
 	}
 
 	[WebCall(BeforeLogin = true)]
@@ -104,12 +113,26 @@ public static partial class WebControlPanel
 		var answer = read.StringRaw(8192);
 		var deviceName = read.String(60);
 
-		if (!BridgeRelayKey.VerifyText(deviceKey, $"carbon-panel-1 login {key.Id} {login.PanelNonce} {login.ServerNonce} {deviceKey}", signature))
+		if (signatures.IsFull)
 		{
-			AnswerLogin(connection, LoginResult.Invalid);
+			AnswerLogin(connection, LoginResult.TooManyTries);
 			return;
 		}
+		var text = $"carbon-panel-1 login {key.Id} {login.PanelNonce} {login.ServerNonce} {deviceKey}";
+		WhenDone(connection, signatures.Run(() => BridgeRelayKey.VerifyText(deviceKey, text, signature)), isRight =>
+		{
+			if (isRight)
+			{
+				LogInWithKey(connection, login, key, deviceKey, answer, deviceName);
+				return;
+			}
+			AnswerLogin(connection, LoginResult.Invalid);
+		});
+	}
 
+	/// <summary>After the browser proved that the key is its own.</summary>
+	private static void LogInWithKey(BridgeConnection connection, PendingLogin login, BridgeRelayKey key, string deviceKey, string answer, string deviceName)
+	{
 		if (answer.Length == 0)
 		{
 			if (FindDevice(deviceKey, out var known) is { } steamId && FindAccount(steamId) is { } account)

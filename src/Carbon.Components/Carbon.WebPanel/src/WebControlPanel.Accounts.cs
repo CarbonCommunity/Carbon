@@ -60,8 +60,8 @@ public static partial class WebControlPanel
 		var name = read.String(60).Trim();
 		var permissions = Permissions.Deserialize(read);
 		// An account with a password that this one takes the place of.
-		var isReplacing = read.Bool();
-		var oldName = read.String(60);
+		var isReplacing = read.Unread > 0 && read.Bool();
+		var oldName = isReplacing ? read.String(60) : string.Empty;
 		if (!SteamSignIn.IsSteamId(steamId))
 		{
 			RpcResponse(read, "That isn't a Steam ID. It has 17 digits and starts with 7656119.");

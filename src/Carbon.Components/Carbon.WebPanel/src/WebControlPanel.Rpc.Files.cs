@@ -46,39 +46,101 @@ public static partial class WebControlPanel
 	/// <summary>What is wrong with a path or a file, in words for the person who asked.</summary>
 	private class FileProblem(string message) : Exception(message);
 
+	private const int MaxWaitingFiles = 200;
+
+	/// <summary>Disks can take long, so files are never touched in the server's frame.</summary>
+	private static readonly WorkQueue fileReads = new("Carbon.WebPanel.Files", 2, MaxWaitingFiles);
+	/// <summary>One change after the other, in the order they came in.</summary>
+	private static readonly WorkQueue fileEdits = new("Carbon.WebPanel.FileEdits", 1, MaxWaitingFiles);
+	/// <summary>So nobody reads a file that is half written.</summary>
+	private static readonly object fileContent = new();
+	private static Task lastFileEdit;
+
+	/// <summary>What came out of a call about files. Without a problem it worked.</summary>
+	private sealed class FileAnswer
+	{
+		public string Problem = string.Empty;
+		public long Size;
+		public long Modified;
+		public string Path = string.Empty;
+		public string Version = string.Empty;
+		public bool IsConflict;
+		public bool IsCut;
+		public FileEntry[] Entries = [];
+		public FileText File;
+		public byte[] Text;
+	}
+
+	private struct FileEntry
+	{
+		public string Name;
+		public FileKinds Kind;
+		public long Size;
+		public long Modified;
+	}
+
+	/// <summary>Does something with files on another thread, and answers with what came out.</summary>
+	private static void AnswerFiles(BridgeRead read, WorkQueue queue, Action<FileAnswer> run, Action<BridgeWrite, FileAnswer> writeResult)
+	{
+		if (queue.IsFull)
+		{
+			var write = StartRpcResponse();
+			writeResult(write, new FileAnswer { Problem = "The server still works on other files. Try again in a moment." });
+			SendRpcResponse(read.Connection, write);
+			return;
+		}
+		var task = queue.Run(() =>
+		{
+			var answer = new FileAnswer();
+			answer.Problem = TryFiles(() => run(answer));
+			return answer;
+		});
+		if (queue == fileEdits)
+		{
+			lastFileEdit = task;
+		}
+		AnswerWhenDone(read, task, writeResult);
+	}
+
+	/// <summary>Waits a moment for changes that aren't on the disk yet, before the server stops.</summary>
+	private static void FinishFileEdits()
+	{
+		lastFileEdit?.Wait(TimeSpan.FromSeconds(10));
+	}
+
 	/// <summary>What is in a folder. The path is relative to the server's folder, with slashes. Empty is that folder itself.</summary>
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.FilesView)]
 	private static void RPC_FileList(BridgeRead read)
 	{
 		var path = read.StringRaw(MaxFilePathLength);
-		FileSystemInfo[] entries = [];
-		var isCut = false;
-		var problem = TryFiles(() =>
+		AnswerFiles(read, fileReads, answer =>
 		{
-			if (FindFile(path) is not DirectoryInfo folder)
+			var entries = new List<FileEntry>();
+			foreach (var entry in FindFolder(path).EnumerateFileSystemInfos())
 			{
-				throw new FileProblem("This isn't a folder.");
+				if (entries.Count == MaxFilesListed)
+				{
+					answer.IsCut = true;
+					break;
+				}
+				GetFileFacts(entry, out var size, out var modified);
+				entries.Add(new() { Name = entry.Name, Kind = GetFileKind(entry), Size = size, Modified = modified });
 			}
-			entries = [.. folder.EnumerateFileSystemInfos().Take(MaxFilesListed + 1)];
-			isCut = entries.Length > MaxFilesListed;
-		});
-
-		var write = StartRpcResponse();
-		write.WriteObject(problem);
-		write.WriteObject(isCut);
-		var count = Math.Min(entries.Length, MaxFilesListed);
-		write.WriteObject(count);
-		for (int i = 0; i < count; i++)
+			answer.Entries = [.. entries];
+		}, (write, answer) =>
 		{
-			var entry = entries[i];
-			write.WriteObject(entry.Name);
-			write.WriteObject((int)GetFileKind(entry));
-			GetFileFacts(entry, out var size, out var modified);
-			write.WriteObject(size);
-			write.WriteObject(modified);
-		}
-		SendRpcResponse(read.Connection, write);
+			write.WriteObject(answer.Problem);
+			write.WriteObject(answer.IsCut);
+			write.WriteObject(answer.Entries.Length);
+			foreach (var entry in answer.Entries)
+			{
+				write.WriteObject(entry.Name);
+				write.WriteObject((int)entry.Kind);
+				write.WriteObject(entry.Size);
+				write.WriteObject(entry.Modified);
+			}
+		});
 	}
 
 	/// <summary>Size and time of a file, to notice that it changed.</summary>
@@ -87,9 +149,12 @@ public static partial class WebControlPanel
 	private static void RPC_FileState(BridgeRead read)
 	{
 		var path = read.StringRaw(MaxFilePathLength);
-		long size = 0, modified = 0;
-		var problem = TryFiles(() => GetFileFacts(FindTextFile(path), out size, out modified));
-		RpcResponse(read, problem, size, modified);
+		AnswerFiles(read, fileReads, answer => GetFileFacts(FindTextFile(path), out answer.Size, out answer.Modified), (write, answer) =>
+		{
+			write.WriteObject(answer.Problem);
+			write.WriteObject(answer.Size);
+			write.WriteObject(answer.Modified);
+		});
 	}
 
 	/// <summary>The text of a file. Of one that is too large only the end, which can't be saved.</summary>
@@ -98,31 +163,34 @@ public static partial class WebControlPanel
 	private static void RPC_FileRead(BridgeRead read)
 	{
 		var path = read.StringRaw(MaxFilePathLength);
-		FileText file = null;
-		long size = 0, modified = 0;
-		var problem = TryFiles(() =>
+		AnswerFiles(read, fileReads, answer =>
 		{
 			var info = FindTextFile(path);
-			// Before reading, so a change in between shows as one.
-			GetFileFacts(info, out size, out modified);
-			file = ReadFileText(info);
-		});
-
-		var write = StartRpcResponse();
-		write.WriteObject(problem);
-		if (file != null)
+			lock (fileContent)
+			{
+				info.Refresh();
+				GetFileFacts(info, out answer.Size, out answer.Modified);
+				answer.File = ReadFileText(info);
+			}
+			answer.File.Bytes = null;
+			answer.Text = Encoding.UTF8.GetBytes(answer.File.Text);
+			answer.File.Text = null;
+		}, (write, answer) =>
 		{
-			var text = Encoding.UTF8.GetBytes(file.Text);
-			write.WriteObject(size);
-			write.WriteObject(modified);
-			write.WriteObject(file.Version);
-			write.WriteObject(file.EncodingName);
-			write.WriteObject(file.IsCut);
-			write.WriteObject(file.CanSave);
-			write.WriteObject(text.Length);
-			write.WriteObject(text);
-		}
-		SendRpcResponse(read.Connection, write);
+			write.WriteObject(answer.Problem);
+			if (answer.Text == null)
+			{
+				return;
+			}
+			write.WriteObject(answer.Size);
+			write.WriteObject(answer.Modified);
+			write.WriteObject(answer.File.Version);
+			write.WriteObject(answer.File.EncodingName);
+			write.WriteObject(answer.File.IsCut);
+			write.WriteObject(answer.File.CanSave);
+			write.WriteObject(answer.Text.Length);
+			write.WriteObject(answer.Text);
+		});
 	}
 
 	/// <summary>
@@ -140,11 +208,7 @@ public static partial class WebControlPanel
 		var length = read.Int32();
 		// Without a length Rust reads anything over 4 MB as empty.
 		var text = read.StringRaw(MaxFileTextLength);
-
-		var isConflict = false;
-		var newVersion = string.Empty;
-		long size = 0, modified = 0;
-		var problem = TryFiles(() =>
+		AnswerFiles(read, fileEdits, answer =>
 		{
 			// Text that is too long or that broke off arrives empty, and would wipe the file.
 			if (length is < 0 or > MaxFileTextLength || Encoding.UTF8.GetByteCount(text) != length)
@@ -152,24 +216,33 @@ public static partial class WebControlPanel
 				throw new FileProblem(TooLargeToSave);
 			}
 			var info = FindTextFile(path);
-			var file = ReadFileText(info);
-			if (!file.CanSave)
+			lock (fileContent)
 			{
-				throw new FileProblem("This file is too large to change here.");
+				var file = ReadFileText(info);
+				if (!file.CanSave)
+				{
+					throw new FileProblem("This file is too large to change here.");
+				}
+				if (!isForced && file.Version != version)
+				{
+					answer.IsConflict = true;
+					throw new FileProblem("This file changed on the server since you opened it.");
+				}
+				var bytes = EncodeFileText(file, text);
+				WriteFile(info.FullName, bytes, file.Bytes);
+				info.Refresh();
+				GetFileFacts(info, out answer.Size, out answer.Modified);
+				answer.Version = GetFileVersion(bytes);
 			}
-			if (!isForced && file.Version != version)
-			{
-				isConflict = true;
-				throw new FileProblem("This file changed on the server since you opened it.");
-			}
-			var bytes = EncodeFileText(file, text);
-			WriteFile(info.FullName, bytes, file.Bytes);
-			info.Refresh();
-			GetFileFacts(info, out size, out modified);
-			newVersion = GetFileVersion(bytes);
 			Logger.Log($"{who} changed {path} in the Control Panel");
+		}, (write, answer) =>
+		{
+			write.WriteObject(answer.Problem);
+			write.WriteObject(answer.IsConflict);
+			write.WriteObject(answer.Version);
+			write.WriteObject(answer.Size);
+			write.WriteObject(answer.Modified);
 		});
-		RpcResponse(read, problem, isConflict, newVersion, size, modified);
 	}
 
 	/// <summary>Makes an empty text file or a folder. Answers with its path.</summary>
@@ -181,8 +254,7 @@ public static partial class WebControlPanel
 		var folderPath = read.StringRaw(MaxFilePathLength);
 		var name = read.StringRaw(MaxFilePathLength);
 		var isFolder = read.Bool();
-		var path = string.Empty;
-		var problem = TryFiles(() =>
+		AnswerFiles(read, fileEdits, answer =>
 		{
 			var folder = FindFolder(folderPath);
 			var target = GetFreePath(folder, name);
@@ -199,10 +271,15 @@ public static partial class WebControlPanel
 				// Fails instead of emptying one that came up in between.
 				new FileStream(target, FileMode.CreateNew, FileAccess.Write).Dispose();
 			}
-			path = JoinFilePath(folderPath, name);
-			Logger.Log($"{who} made {path} in the Control Panel");
-		});
-		RpcResponse(read, problem, path);
+			answer.Path = JoinFilePath(folderPath, name);
+			Logger.Log($"{who} made {answer.Path} in the Control Panel");
+		}, WriteFilePath);
+	}
+
+	private static void WriteFilePath(BridgeWrite write, FileAnswer answer)
+	{
+		write.WriteObject(answer.Problem);
+		write.WriteObject(answer.Path);
 	}
 
 	/// <summary>Gives a file or folder another name, another folder or both. Never replaces anything. Answers with its new path.</summary>
@@ -214,8 +291,7 @@ public static partial class WebControlPanel
 		var path = read.StringRaw(MaxFilePathLength);
 		var folderPath = read.StringRaw(MaxFilePathLength);
 		var name = read.StringRaw(MaxFilePathLength);
-		var newPath = string.Empty;
-		var problem = TryFiles(() =>
+		AnswerFiles(read, fileEdits, answer =>
 		{
 			var entry = FindFile(path);
 			CheckMayGo(entry, path);
@@ -224,7 +300,7 @@ public static partial class WebControlPanel
 			{
 				throw new FileProblem("A folder can't go into itself.");
 			}
-			newPath = JoinFilePath(folderPath, name);
+			var newPath = answer.Path = JoinFilePath(folderPath, name);
 			if (newPath == path)
 			{
 				return;
@@ -251,8 +327,7 @@ public static partial class WebControlPanel
 				MoveEntry(entry, from, target);
 			}
 			Logger.Log($"{who} moved {path} to {newPath} in the Control Panel");
-		});
-		RpcResponse(read, problem, newPath);
+		}, WriteFilePath);
 
 		static void MoveEntry(FileSystemInfo entry, string from, string to)
 		{
@@ -274,7 +349,7 @@ public static partial class WebControlPanel
 	{
 		var who = GetAccountText(read.Connection);
 		var path = read.StringRaw(MaxFilePathLength);
-		var problem = TryFiles(() =>
+		AnswerFiles(read, fileEdits, _ =>
 		{
 			var entry = FindFile(path);
 			CheckMayGo(entry, path);
@@ -288,8 +363,7 @@ public static partial class WebControlPanel
 				entry.Delete();
 			}
 			Logger.Log($"{who} deleted {path} in the Control Panel");
-		});
-		RpcResponse(read, problem);
+		}, (write, answer) => write.WriteObject(answer.Problem));
 	}
 
 	/// <summary>Who did something, for the log. Several accounts can have the same name.</summary>
@@ -328,9 +402,9 @@ public static partial class WebControlPanel
 			return;
 		}
 		var start = entry.FullName + Path.DirectorySeparatorChar;
-		foreach (var closed in new[] { Defines.GetWebPanelConfigFile(), Defines.GetWebPanelDevicesFile() })
+		foreach (var closed in closedFiles.Value)
 		{
-			if (Path.GetFullPath(closed).StartsWith(start, StringComparison.OrdinalIgnoreCase))
+			if (closed.StartsWith(start, StringComparison.OrdinalIgnoreCase))
 			{
 				throw new FileProblem("The panel runs from this folder, so it has to stay.");
 			}
@@ -380,7 +454,7 @@ public static partial class WebControlPanel
 		}
 
 		var path = Path.Combine(folder.FullName, name);
-		if (IsClosedFile(path, Defines.GetWebPanelConfigFile()) || IsClosedFile(path, Defines.GetWebPanelDevicesFile()))
+		if (IsClosedFile(path))
 		{
 			throw new FileProblem("The panel keeps this name for its keys.");
 		}
@@ -412,6 +486,11 @@ public static partial class WebControlPanel
 		catch (Exception ex) when (ex is IOException or System.Security.SecurityException)
 		{
 			return ex.Message;
+		}
+		catch (Exception ex)
+		{
+			Logger.Error("Failed to work with files in the Control Panel", ex);
+			return "Something went wrong. The console of the server says what.";
 		}
 	}
 
@@ -460,16 +539,19 @@ public static partial class WebControlPanel
 		{
 			return FileKinds.Folder;
 		}
-		if (IsClosedFile(entry.FullName, Defines.GetWebPanelConfigFile()) || IsClosedFile(entry.FullName, Defines.GetWebPanelDevicesFile()))
+		if (IsClosedFile(entry.FullName))
 		{
 			return FileKinds.Closed;
 		}
 		return BinaryExtensions.Contains(entry.Extension) ? FileKinds.Binary : FileKinds.Text;
 	}
 
-	private static bool IsClosedFile(string path, string closed)
+	/// <summary>The files with the panel's keys.</summary>
+	private static readonly Lazy<string[]> closedFiles = new(() => [Path.GetFullPath(Defines.GetWebPanelConfigFile()), Path.GetFullPath(Defines.GetWebPanelDevicesFile())]);
+
+	private static bool IsClosedFile(string path)
 	{
-		return string.Equals(path, Path.GetFullPath(closed), StringComparison.OrdinalIgnoreCase);
+		return Array.Exists(closedFiles.Value, x => string.Equals(path, x, StringComparison.OrdinalIgnoreCase));
 	}
 
 	/// <summary>The time is in Unix milliseconds. Zeros for a file that went away just now.</summary>

@@ -11,6 +11,7 @@ public static partial class WebControlPanel
 	/// <summary>The most the game returns.</summary>
 	private const int MaxRankedClans = 100;
 	private const int MaxClanEvents = 100;
+	private const double ClansMsPerFrame = 4;
 
 	/// <summary>The ones with the highest score, and every other one that has a player on the map.</summary>
 	[WebCall]
@@ -35,8 +36,14 @@ public static partial class WebControlPanel
 				}
 				AddClansOf(BasePlayer.activePlayerList, ids);
 				AddClansOf(BasePlayer.sleepingPlayerList, ids);
+				var budget = new FrameBudget(ClansMsPerFrame);
 				foreach (var id in ids)
 				{
+					if (budget.IsSpent)
+					{
+						await NextFrame();
+						budget.Restart();
+					}
 					var clan = await backend.Get(id);
 					if (clan.IsSuccess)
 					{
@@ -78,9 +85,9 @@ public static partial class WebControlPanel
 	{
 		var connection = new PendingConnection(read.Connection);
 		var canSeeChat = Account.HasPermission(read.Connection, PermissionTypes.ChatView);
-		var clanId = read.Int64();
 		try
 		{
+			var clanId = read.Int64();
 			var clan = await FindClan(clanId);
 			List<ClanLogEntry> logs = null;
 			List<ClanScoreEvent> scores = null;
@@ -133,9 +140,9 @@ public static partial class WebControlPanel
 	private static async void RPC_ClanLogo(BridgeRead read)
 	{
 		var connection = new PendingConnection(read.Connection);
-		var clanId = read.Int64();
 		try
 		{
+			var clanId = read.Int64();
 			var logo = (await FindClan(clanId))?.Logo ?? [];
 			var write = StartRpcResponse(nameof(RPC_ClanLogo));
 			write.WriteObject(logo.Length);
@@ -311,10 +318,11 @@ public static partial class WebControlPanel
 	{
 		private readonly Server owner = server;
 		private readonly int id = connection.Id;
+		private readonly object account = connection.Reference;
 
 		public void Send(BridgeWrite write)
 		{
-			if (owner != null && owner == server && owner.Connections.TryGetValue(id, out var current))
+			if (owner != null && owner == server && owner.Connections.TryGetValue(id, out var current) && current.Reference == account)
 			{
 				SendRpcResponse(current, write);
 				return;

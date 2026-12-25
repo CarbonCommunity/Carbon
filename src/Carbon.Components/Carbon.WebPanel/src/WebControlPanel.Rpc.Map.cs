@@ -7,6 +7,8 @@ public static partial class WebControlPanel
 {
 	public static MapInfo MAPINFO_CACHE;
 
+	private const int MaxMapEntityTypes = 16;
+
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.MapView)]
 	private static void RPC_LoadMapInfo(BridgeRead read)
@@ -28,35 +30,23 @@ public static partial class WebControlPanel
 		{
 			return;
 		}
-		var typeCount = read.Int32();
+		var typeCount = Math.Min(read.Int32(), MaxMapEntityTypes);
 		using var entities = Pool.Get<PooledList<MapEntity>>();
-		var allEntities = BaseNetworkable.serverEntities;
-		var values = allEntities.entityList.Values;
 		var hasPlayerViewAccess = Account.HasPermission(read.Connection, PermissionTypes.PlayersView);
+		var hasActive = false;
+		var hasSleeping = false;
 		for (int i = 0; i < typeCount; i++)
 		{
-			var type = (MapEntity.Types)read.Int32();
-			for (int e = 0; e < values.Count; e++)
+			switch ((MapEntity.Types)read.Int32())
 			{
-				switch (type)
-				{
-					case MapEntity.Types.ActivePlayers:
-					{
-						if (hasPlayerViewAccess && values[e] is BasePlayer player && player.IsConnected && player.userID.IsSteamId())
-						{
-							entities.Add(new MapEntity(player, type));
-						}
-						break;
-					}
-					case MapEntity.Types.SleepingPlayers:
-					{
-						if (hasPlayerViewAccess && values[e] is BasePlayer player && !player.IsConnected && player.userID.IsSteamId())
-						{
-							entities.Add(new MapEntity(player, type));
-						}
-						break;
-					}
-				}
+				case MapEntity.Types.ActivePlayers when hasPlayerViewAccess && !hasActive:
+					hasActive = true;
+					AddMapPlayers(entities, BasePlayer.activePlayerList, MapEntity.Types.ActivePlayers);
+					break;
+				case MapEntity.Types.SleepingPlayers when hasPlayerViewAccess && !hasSleeping:
+					hasSleeping = true;
+					AddMapPlayers(entities, BasePlayer.sleepingPlayerList, MapEntity.Types.SleepingPlayers);
+					break;
 			}
 		}
 
@@ -66,39 +56,69 @@ public static partial class WebControlPanel
 		{
 			entities[i].Serialize(write);
 		}
-		write.WriteObject(TOD_Sky.Instance.Cycle.Hour);
+		write.WriteObject(TOD_Sky.Instance != null ? TOD_Sky.Instance.Cycle.Hour : 0f);
 		SendRpcResponse(read.Connection, write);
+	}
+
+	/// <summary>Whoever is still asleep after connecting is in both lists, and counts as active.</summary>
+	private static void AddMapPlayers(List<MapEntity> entities, ListHashSet<BasePlayer> players, MapEntity.Types type)
+	{
+		var isActive = type == MapEntity.Types.ActivePlayers;
+		for (int i = 0; i < players.Count; i++)
+		{
+			var player = players[i];
+			if (player.IsValid() && player.IsConnected == isActive && player.userID.IsSteamId())
+			{
+				entities.Add(new MapEntity(player, type));
+			}
+		}
 	}
 
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.MapTerrain)]
 	private static void RPC_LoadTerrain(BridgeRead read)
 	{
-		var heightMap = TerrainMeta.HeightMap.ToByteArray();
-		var write = StartRpcResponse();
-
-		write.WriteObject(TerrainMeta.HeightMap.res);
-		write.WriteObject((int)World.Size);
-		write.WriteObject(TerrainMeta.Position.y);
-		write.WriteObject(TerrainMeta.Size.y);
-		write.WriteObject(heightMap.Length);
-		write.WriteObject(heightMap);
-
-		SendRpcResponse(read.Connection, write);
+		var heights = GetTerrainMap(TerrainMapKinds.Height).ContinueWith(x => DecompressBytes(x.GetAwaiter().GetResult()), TaskScheduler.Default);
+		AnswerWhenDone(read, heights, (write, heightMap) =>
+		{
+			write.WriteObject(TerrainMeta.HeightMap.res);
+			write.WriteObject((int)World.Size);
+			write.WriteObject(TerrainMeta.Position.y);
+			write.WriteObject(TerrainMeta.Size.y);
+			WriteBlob(write, heightMap);
+		});
 	}
 
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.MapData)]
 	private static void RPC_LoadMap(BridgeRead read)
 	{
-		var write = StartRpcResponse();
+		AnswerWhenDone(read, PackWorldPrefabs(), (write, data) => write.WriteObject(data ?? [0, 0, 0, 0]));
+	}
 
-		using var mapInfo = MapData.Parse(World.Serialization.world);
-		mapInfo.Serialize(write);
-
-		Debug.Log($"Sending {mapInfo.prefabs.Count} prefabs");
-
-		SendRpcResponse(read.Connection, write);
+	/// <summary>In the layout of <see cref="MapData.Serialize"/>.</summary>
+	private static Task<byte[]> PackWorldPrefabs()
+	{
+		var map = MapData.Parse(World.Serialization.world);
+		return Task.Run(() =>
+		{
+			using (map)
+			{
+				using var output = new MemoryStream(map.prefabs.Count * 128);
+				using var writer = new BinaryWriter(output);
+				writer.Write(map.prefabs.Count);
+				foreach (var prefab in map.prefabs)
+				{
+					WriteText(writer, prefab.category);
+					writer.Write(prefab.id);
+					WriteText(writer, prefab.path);
+					WriteVector(writer, prefab.position);
+					WriteVector(writer, prefab.rotation);
+					WriteVector(writer, prefab.scale);
+				}
+				return output.ToArray();
+			}
+		});
 	}
 
 	public struct MapInfo

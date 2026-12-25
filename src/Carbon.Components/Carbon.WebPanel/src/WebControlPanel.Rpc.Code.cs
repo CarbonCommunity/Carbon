@@ -22,6 +22,11 @@ public static partial class WebControlPanel
 	/// <summary>Seconds after the last question until the memory is given back.</summary>
 	private const float CodeLasts = 300f;
 
+	private const int MaxWaitingCode = 100;
+
+	/// <summary>Typing fast asks faster than there are answers, so only a few get worked out at once.</summary>
+	private static readonly WorkQueue codeWork = new("Carbon.WebPanel.Code", Math.Min(3, Math.Max(1, Environment.ProcessorCount / 2)), MaxWaitingCode);
+
 	/// <summary>Only add at the end, the panel knows them by their number.</summary>
 	private enum CodeStatus
 	{
@@ -211,10 +216,10 @@ public static partial class WebControlPanel
 		var decompiler = codeDecompiler ??= new ScriptDecompiler(GetCodeFolders());
 		var compilation = codeBase;
 		var documentation = codeDocumentation;
-		AnswerCode(read, document, ticket, (analysis, _) =>
+		AnswerCode(read, document, ticket, (analysis, changed) =>
 		{
 			var place = analysis.FindDefinition(position);
-			if (place?.Member != null && FindInPlugin(compilation ?? codeBase, documentation ?? codeDocumentation, place.Member) is { } source)
+			if (place?.Member != null && FindInPlugin(compilation ?? codeBase, documentation ?? codeDocumentation, place.Member, changed) is { } source)
 			{
 				place = source;
 			}
@@ -345,7 +350,9 @@ public static partial class WebControlPanel
 			}
 			if (documents.Count >= MaxCodeDocuments)
 			{
-				documents.Remove(documents.OrderBy(x => x.Value.LastUsed).First().Key);
+				var oldest = documents.OrderBy(x => x.Value.LastUsed).First();
+				oldest.Value.Changed.Cancel();
+				documents.Remove(oldest.Key);
 			}
 			documents[path] = document = new CodeDocument { File = file, Text = string.Empty };
 		}
@@ -371,11 +378,25 @@ public static partial class WebControlPanel
 		{
 			return true;
 		}
-		document.Text = $"{document.Text.Substring(0, from)}{insert}{document.Text.Substring(to)}";
+		document.Text = from == 0 && to == document.Text.Length ? insert : document.Text.Remove(from, to - from).Insert(from, insert);
 		document.Analysis = null;
 		document.Changed.Cancel();
 		document.Changed = new CancellationTokenSource();
 		return true;
+	}
+
+	/// <summary>Forgets what a connection had open, and stops working on it.</summary>
+	private static void CloseCode(int connection)
+	{
+		if (!codeDocuments.TryGetValue(connection, out var documents))
+		{
+			return;
+		}
+		foreach (var document in documents.Values)
+		{
+			document.Changed.Cancel();
+		}
+		codeDocuments.Remove(connection);
 	}
 
 	private static void RefuseCode(BridgeRead read, int ticket, CodeStatus status, string problem = "")
@@ -386,24 +407,34 @@ public static partial class WebControlPanel
 	/// <summary>Finds something out on another thread, and answers with it.</summary>
 	private static void AnswerCode<T>(BridgeRead read, CodeDocument document, int ticket, Func<ScriptAnalysis, CancellationToken, T> find, Action<BridgeWrite, T> writeResult)
 	{
-		var analysis = document.Analysis ??= StartAnalysis(document);
+		if (codeWork.IsFull)
+		{
+			RefuseCode(read, ticket, CodeStatus.Outdated);
+			return;
+		}
 		var changed = document.Changed.Token;
-		AnswerWhenDone(read, RunCode(() =>
+		document.Analysis ??= StartAnalysis(document, changed);
+		AnswerWhenDone(read, document.Analysis.ContinueWith(analysis =>
 		{
 			try
 			{
+				changed.ThrowIfCancellationRequested();
 				return new CodeAnswer<T> { Value = find(analysis.GetAwaiter().GetResult(), changed) };
 			}
 			catch (OperationCanceledException)
 			{
 				return new CodeAnswer<T> { Status = CodeStatus.Outdated };
 			}
+			catch (InsufficientExecutionStackException)
+			{
+				return new CodeAnswer<T> { Status = CodeStatus.Failed, Problem = "This file is nested too deeply to help with." };
+			}
 			catch (Exception ex)
 			{
 				Logger.Error("Failed to understand a file in the Control Panel", ex);
 				return new CodeAnswer<T> { Status = CodeStatus.Failed, Problem = ex.Message };
 			}
-		}), (write, answer) =>
+		}, CancellationToken.None, TaskContinuationOptions.DenyChildAttach, codeWork), (write, answer) =>
 		{
 			write.WriteObject(ticket);
 			write.WriteObject((int)answer.Status);
@@ -415,30 +446,21 @@ public static partial class WebControlPanel
 		});
 	}
 
-	/// <summary>A thread of its own, which the game goes before.</summary>
-	private static Task<T> RunCode<T>(Func<T> run)
-	{
-		return Task.Factory.StartNew(() =>
-		{
-			System.Threading.Thread.CurrentThread.Priority = System.Threading.ThreadPriority.BelowNormal;
-			return run();
-		}, CancellationToken.None, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
-	}
-
 	// ---------- Understanding it ----------
 
-	private static Task<ScriptAnalysis> StartAnalysis(CodeDocument document)
+	private static Task<ScriptAnalysis> StartAnalysis(CodeDocument document, CancellationToken changed)
 	{
 		var compilation = GetCodeBase(document);
 		var documentation = codeDocumentation ??= new ScriptDocumentation(GetCodeFolders());
 		var file = document.File;
 		var text = document.Text;
-		return RunCode(() => Analyze(compilation, documentation, file, text));
+		return codeWork.Run(() => Analyze(compilation, documentation, file, text, changed));
 	}
 
 	/// <summary>The same steps a plugin goes through in ScriptCompilationThread, without making anything of it.</summary>
-	private static ScriptAnalysis Analyze(CSharpCompilation compilation, ScriptDocumentation documentation, string file, string text)
+	private static ScriptAnalysis Analyze(CSharpCompilation compilation, ScriptDocumentation documentation, string file, string text, CancellationToken changed)
 	{
+		changed.ThrowIfCancellationRequested();
 		// In cszip_dev all files of a folder are one plugin.
 		var plugin = file;
 		var sources = new List<SourceFile>();
@@ -452,6 +474,10 @@ public static partial class WebControlPanel
 			}
 		}
 		sources.Add(SourceFile.FromFile(file, plugin, text));
+		if (sources.Exists(x => CodeDepth.IsTooDeep(x.Content ?? string.Empty)))
+		{
+			throw new InsufficientExecutionStackException();
+		}
 
 		var conditionals = new List<string>();
 		ScriptCompilationThread.AddConditionals(conditionals, plugin);
@@ -462,8 +488,14 @@ public static partial class WebControlPanel
 		}
 		options = options.WithPreprocessorSymbols(conditionals);
 
+		changed.ThrowIfCancellationRequested();
 		var trees = sources.ConvertAll(x => CSharpSyntaxTree.ParseText(x.Content ?? string.Empty, options, x.FilePath, Encoding.UTF8));
 		var tree = trees[trees.Count - 1];
+		changed.ThrowIfCancellationRequested();
+		if (trees.Exists(CodeDepth.IsTooDeep))
+		{
+			throw new InsufficientExecutionStackException();
+		}
 		ScriptCompilerPolyfills.InjectMissingPolyfills(trees, [.. compilation.References], options);
 		return new ScriptAnalysis(compilation.AddSyntaxTrees(trees), tree, text, documentation.Find);
 	}
@@ -560,14 +592,14 @@ public static partial class WebControlPanel
 	}
 
 	/// <summary>Something from another plugin is better to read in its file. Null when it isn't from one, or that has no file to open.</summary>
-	private static ScriptAnalysis.Definition FindInPlugin(CSharpCompilation compilation, ScriptDocumentation documentation, ScriptAnalysis.MetadataMember member)
+	private static ScriptAnalysis.Definition FindInPlugin(CSharpCompilation compilation, ScriptDocumentation documentation, ScriptAnalysis.MetadataMember member, CancellationToken changed)
 	{
 		if (compilation == null || documentation == null || codePlugins.Values.FirstOrDefault(x => x.assembly == member.Assembly).file is not { } file
 		    || !file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(file))
 		{
 			return null;
 		}
-		return Analyze(compilation, documentation, Path.GetFullPath(file), File.ReadAllText(file)).FindDeclaration(member);
+		return Analyze(compilation, documentation, Path.GetFullPath(file), File.ReadAllText(file), changed).FindDeclaration(member);
 	}
 
 	private static string[] GetCodeFolders()

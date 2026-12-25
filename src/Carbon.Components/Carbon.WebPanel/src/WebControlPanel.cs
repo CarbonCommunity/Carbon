@@ -22,6 +22,13 @@ public static partial class WebControlPanel
 	private static uint currentRpcId;
 	private static object[] args = [1];
 	private static Queue<BridgeRead> reads = new();
+	private static WebBehaviour behaviour;
+
+	/// <summary>How long calls may take in one frame before the others wait for the next one.</summary>
+	private const double MaxCallMsPerFrame = 8;
+	/// <summary>Calls of one connection that can wait. Panels never have that many.</summary>
+	private const int MaxWaitingCalls = 500;
+	private const ushort CloseTooMuch = 4031;
 
 	public static void Init()
 	{
@@ -36,8 +43,8 @@ public static partial class WebControlPanel
 		Community.Runtime.Events.Subscribe(CarbonEvent.PluginLoadFailed, _ => SendPluginsToAllConnections());
 		Community.Runtime.Events.Subscribe(CarbonEvent.PluginUnloaded, _ => RegisterMissingRpcs());
 
-		var webObject = new GameObject(nameof(WebControlPanel)).AddComponent<WebBehaviour>();
-		Object.DontDestroyOnLoad(webObject.gameObject);
+		behaviour = new GameObject(nameof(WebControlPanel)).AddComponent<WebBehaviour>();
+		Object.DontDestroyOnLoad(behaviour.gameObject);
 	}
 
 	/// <summary>
@@ -86,6 +93,7 @@ public static partial class WebControlPanel
 	public static void Shutdown()
 	{
 		Output.OnPostMessage -= OnLog;
+		FinishFileEdits();
 		if (server == null)
 		{
 			return;
@@ -96,20 +104,31 @@ public static partial class WebControlPanel
 
 	public static void Frame()
 	{
-		while (reads.Count > 0)
+		var budget = new FrameBudget(MaxCallMsPerFrame);
+		while (reads.Count > 0 && !budget.IsSpent)
 		{
 			var read = reads.Dequeue();
-			if (read == null)
+			try
 			{
-				continue;
+				RunRpc(read);
 			}
-			RunRpc(read);
-			BridgeRead.Return(ref read);
+			catch (Exception ex)
+			{
+				Logger.Error("Failed WebControlPanel.Frame", ex);
+			}
+			finally
+			{
+				BridgeRead.Return(ref read);
+			}
 		}
 	}
 
 	private static void RunRpc(BridgeRead read)
 	{
+		if (read.Connection?.Reference == null || read.Unread < sizeof(uint))
+		{
+			return;
+		}
 		currentRpcId = read.UInt32();
 		if(!rpcs.TryGetValue(currentRpcId, out WebCall rpc))
 		{
@@ -141,15 +160,45 @@ public static partial class WebControlPanel
 			args[0] = read;
 			rpc.Method.Invoke(null, args);
 		}
+		catch (Exception) when (rpc.BeforeLogin)
+		{
+			read.Connection.Reference = null;
+			read.Connection.Socket?.Close(CloseTookTooLong);
+		}
 		catch(Exception ex)
 		{
-			Logger.Error($"Failed WebControlPanel.RunRpc", ex.InnerException);
+			Logger.Error($"Failed WebControlPanel.RunRpc ({rpc.Method.Name})", ex.InnerException ?? ex);
 		}
 	}
 
 	private static void EnqueueRpc(BridgeRead read)
 	{
+		var connection = read.Connection;
+		if (connection?.Reference == null)
+		{
+			BridgeRead.Return(ref read);
+			return;
+		}
+		if (reads.Count >= MaxWaitingCalls && reads.Count(x => x.Connection == connection) >= MaxWaitingCalls)
+		{
+			BridgeRead.Return(ref read);
+			connection.Reference = null;
+			connection.Socket?.Close(CloseTooMuch);
+			return;
+		}
 		reads.Enqueue(read);
+	}
+
+	/// <summary>Connections get used again, so what one still asked for must not run as someone else.</summary>
+	private static void ForgetCalls(BridgeConnection connection)
+	{
+		foreach (var read in reads)
+		{
+			if (read.Connection == connection)
+			{
+				read.Connection = null;
+			}
+		}
 	}
 
 	[AttributeUsage(AttributeTargets.Method)]

@@ -88,11 +88,10 @@ public static partial class WebControlPanel
 	{
 		var fileName = Path.GetFileNameWithoutExtension(read.String());
 		var plugin = ModLoader.FindPlugin(fileName);
-		if (plugin == null)
+		if (plugin is null or { IsCorePlugin: true })
 		{
 			return;
 		}
-		CorePlugin.ProcessableFilesLookup();
 		var path = CorePlugin.GetPluginFile(fileName);
 		if (path.IsValid)
 		{
@@ -106,7 +105,6 @@ public static partial class WebControlPanel
 	private static void RPC_PluginsLoad(BridgeRead read)
 	{
 		var fileName = read.String();
-		CorePlugin.ProcessableFilesLookup();
 		var path = CorePlugin.GetPluginFile(fileName);
 		if (path.IsValid)
 		{
