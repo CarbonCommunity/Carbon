@@ -110,6 +110,15 @@ public partial class CorePlugin
 		}
 	}
 
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(CardReader), nameof(CardReader.GrantCard))]
+	public class CardReader_GrantCard
+	{
+		public static void Postfix(CardReader __instance)
+		{
+			WorldExtras.CloseReader(__instance);
+		}
+	}
+
 	[AutoPatch(Silent = true), HarmonyPatch(typeof(LootContainer), nameof(LootContainer.PopulateLoot))]
 	public class LootContainer_PopulateLoot
 	{

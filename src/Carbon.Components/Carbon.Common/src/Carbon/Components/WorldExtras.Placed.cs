@@ -78,6 +78,7 @@ public static partial class WorldExtras
 		_spawnPoints.Clear();
 		_excavators.Clear();
 		_spawners.Clear();
+		_cardReaders.Clear();
 
 		if (Data.Rules == null || serialization.world?.prefabs == null)
 		{
@@ -322,6 +323,17 @@ public static partial class WorldExtras
 		if (entity is StabilityEntity stabilityEntity)
 		{
 			stabilityEntity.grounded = true;
+		}
+
+		if (entity is CardReader cardReader)
+		{
+			_cardReaders.Add(cardReader.net.ID.Value);
+
+			// Somebody had it open when the server went down.
+			if (cardReader.IsOn())
+			{
+				CloseReader(cardReader);
+			}
 		}
 	}
 
