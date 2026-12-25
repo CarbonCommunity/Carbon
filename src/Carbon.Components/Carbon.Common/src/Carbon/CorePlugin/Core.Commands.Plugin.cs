@@ -197,10 +197,10 @@ public partial class CorePlugin
 				// Ignored or previously failed units get a clean recompile
 				static bool ProcessSource(ProcessableFile file, PluginSource source)
 				{
-					if (source.IgnoreList.Contains(file.Path) || ModLoader.GetCompilationResult(file.Path).HasFailed())
+					if (source.IgnoreList.Contains(file.Path) || ModLoader.GetCompilationResult(file.Path).HasFailed() ||
+					    source.Get(file.Id)?.Loader is { HasFinished: true, HasReplaced: false })
 					{
 						source.ClearIgnore(file.Path);
-						source.Get(file.Id)?.Unload();
 						source.Prepare(file.Id, file.Path);
 						return true;
 					}
@@ -227,10 +227,14 @@ public partial class CorePlugin
 								return;
 							}
 
+							if (plugin.Source is { IsReplacing: true })
+							{
+								return;
+							}
+
 							if (!Community.Runtime.Config.Watchers.ScriptWatchers)
 							{
 								source.ClearIgnore(file.Path);
-								source.Get(file.Id)?.Unload();
 								source.Prepare(file.Id, file.Path);
 								return;
 							}

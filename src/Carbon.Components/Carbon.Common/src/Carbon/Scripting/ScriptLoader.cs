@@ -1,4 +1,4 @@
-﻿﻿using Carbon.Jobs;
+﻿using Carbon.Jobs;
 using Facepunch;
 
 namespace Carbon.Core;
@@ -29,6 +29,8 @@ public class ScriptLoader : IDisposable
 	public ModLoader.Package Package { get; set; }
 	public ScriptCompilationThread AsyncLoader { get; set; } = new();
 
+	internal bool HasReplaced { get; private set; }
+
 	private IEnumerator _compileRoutine;
 	private PluginSource.Entry _waitsFor;
 
@@ -56,11 +58,49 @@ public class ScriptLoader : IDisposable
 		catch (Exception exception)
 		{
 			Logger.Error($"Failed loading script '{InitialSource.FilePath}':", exception);
+			UnloadFailed();
 			HasFinished = true;
 		}
 	}
 
+	internal void Replace(ScriptLoader previous)
+	{
+		if (previous == null)
+		{
+			return;
+		}
+
+		if (previous.Scripts != null)
+		{
+			Scripts.AddRange(previous.Scripts);
+			previous.Scripts = null;
+		}
+
+		previous.Dispose();
+	}
+
+	/// <summary>Drops what it compiles. What it loaded stays.</summary>
+	internal void Stop()
+	{
+		if (_compileRoutine != null)
+		{
+			Community.Runtime.PluginSources.StopCoroutine(_compileRoutine);
+			_compileRoutine = null;
+		}
+
+		HasFinished = true;
+
+		AsyncLoader?.Abort();
+		AsyncLoader = null;
+	}
+
 	public void Clear()
+	{
+		UnloadPlugins();
+		Dispose();
+	}
+
+	private void UnloadPlugins()
 	{
 		if (Scripts != null)
 		{
@@ -95,8 +135,14 @@ public class ScriptLoader : IDisposable
 				Scripts.RemoveAll(x => !x.IsCore);
 			}
 		}
+	}
 
-		Dispose();
+	internal void UnloadFailed()
+	{
+		if (Community.Runtime.Config.Compiler.UnloadOnFailure)
+		{
+			UnloadPlugins();
+		}
 	}
 
 	IEnumerator ReadFileAsync(string filePath, Action<string> onRead)
@@ -182,7 +228,9 @@ public class ScriptLoader : IDisposable
 			catch (Exception ex)
 			{
 				Logger.Error($"Failed loading '{Entry.File}'", ex.InnerException ?? ex);
+				UnloadFailed();
 				HasFinished = true;
+				_compileRoutine = null;
 
 				if (Community.Runtime.PluginSources.AllComplete)
 				{
@@ -200,6 +248,8 @@ public class ScriptLoader : IDisposable
 
 			yield return routines.Peek().Current;
 		}
+
+		_compileRoutine = null;
 	}
 
 	public IEnumerator Compile()
@@ -208,7 +258,7 @@ public class ScriptLoader : IDisposable
 		{
 			yield return ReadFileAsync(InitialSource.FilePath, content =>
 			{
-				if(InitialSource == null || string.IsNullOrEmpty(content))
+				if (InitialSource == null || content == null)
 				{
 					return;
 				}
@@ -284,7 +334,7 @@ public class ScriptLoader : IDisposable
 			foreach (var require in AsyncLoader.Requires)
 			{
 				var plugin = ModLoader.FindPlugin(require);
-				if (plugin == null)
+				if (plugin == null || plugin.Source == Entry)
 				{
 					missingRequires.Add(require);
 				}
@@ -295,8 +345,6 @@ public class ScriptLoader : IDisposable
 			}
 		}
 
-		yield return null;
-
 		if (missingRequires.Count > 0)
 		{
 			foreach (var require in missingRequires)
@@ -305,6 +353,8 @@ public class ScriptLoader : IDisposable
 			}
 
 			ModLoader.AddPostBatchFailedRequiree(InitialSource.ContextFilePath);
+			UnloadFailed();
+			ReleaseContent();
 			HasFinished = true;
 			Pool.FreeUnmanaged(ref requires);
 			Pool.FreeUnmanaged(ref missingRequires);
@@ -386,21 +436,7 @@ public class ScriptLoader : IDisposable
 				// OnCompilationFail
 				HookCaller.CallStaticHook(2719094727, InitialSource.ContextFilePath, compilationFailure);
 
-				if (Community.Runtime.Config.Compiler.UnloadOnFailure)
-				{
-					var rollbackTypeName = compilationFailure.GetRollbackTypeName();
-
-					if (!string.IsNullOrEmpty(rollbackTypeName))
-					{
-						var existentPlugin = ModLoader.FindPlugin(rollbackTypeName);
-
-						if (existentPlugin != null)
-						{
-							ModLoader.UninitializePlugin(existentPlugin);
-						}
-					}
-				}
-
+				UnloadFailed();
 				ModLoader.OnPluginLoadFailed(InitialSource.ContextFilePath);
 
 #if DEBUG
@@ -424,6 +460,11 @@ public class ScriptLoader : IDisposable
 				{
 					Logger.Error($"Compilation of '{name}' failed (compile-test mode)");
 				}
+			}
+			else
+			{
+				UnloadFailed();
+				ModLoader.OnPluginLoadFailed(InitialSource.ContextFilePath);
 			}
 
 			AsyncLoader.Exceptions?.Clear();
@@ -455,13 +496,24 @@ public class ScriptLoader : IDisposable
 			yield return null;
 		}
 
-		var staleRequire = FindStaleRequire(requiresResult);
-		if (staleRequire != null)
+		// Unloaded while it was compiling
+		if (Entry.Source.IgnoreList.Contains(Entry.File))
 		{
-			Logger.Warn($" Required plugin '{staleRequire.Name}' of '{(!string.IsNullOrEmpty(InitialSource.ContextFilePath) ? Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath) : "<unknown>")}' reloaded during compilation, recompiling..");
-
+			AsyncLoader.Dispose();
+			ReleaseContent();
+			HasFinished = true;
 			Pool.FreeUnmanaged(ref requires);
-			Entry.MarkDirty();
+
+			if (Community.Runtime.PluginSources.AllComplete)
+			{
+				ModLoader.OnPluginProcessFinished();
+			}
+			yield break;
+		}
+
+		if (RecompileIfStale(requiresResult))
+		{
+			Pool.FreeUnmanaged(ref requires);
 			yield break;
 		}
 
@@ -482,7 +534,21 @@ public class ScriptLoader : IDisposable
 					}
 				}
 
-				firstPlugin = false;
+				if (firstPlugin)
+				{
+					firstPlugin = false;
+					UnloadPlugins();
+
+					// The old version can take a plugin with it that the new one requires
+					if (RecompileIfStale(requiresResult))
+					{
+						Pool.FreeUnmanaged(ref requires);
+						yield break;
+					}
+
+					AsyncLoader.Publish();
+					HasReplaced = true;
+				}
 
 				if (requires.Any(x => x.Name == info.Title)) continue;
 
@@ -546,7 +612,6 @@ public class ScriptLoader : IDisposable
 			catch (Exception exception)
 			{
 				hasFailed = true;
-				HasFinished = true;
 				if (InitialSource != null)
 				{
 					// OnPluginCompileFailure
@@ -565,6 +630,7 @@ public class ScriptLoader : IDisposable
 		{
 			Logger.Error($"Invalid plugin format in '{AsyncLoader.InitialSource.ContextFileName}'. Namespace must be one of [{string.Join(", ", ModLoader.PluginNamespaces)}] and the class must inherit from one of [{string.Join(", ", ModLoader.PluginBaseTypes.Select(x => x.Name))}].");
 			hasFailed = true;
+			UnloadFailed();
 		}
 
 		if (hasFailed && !string.IsNullOrEmpty(InitialSource?.ContextFilePath))
@@ -604,7 +670,7 @@ public class ScriptLoader : IDisposable
 
 		foreach (var require in AsyncLoader.Requires)
 		{
-			if ((ModLoader.FindPlugin(require)?.Source ?? Community.Runtime.PluginSources.Find(require)) is not { Loader.HasFinished: false } changing)
+			if ((ModLoader.FindPlugin(require)?.Source ?? Community.Runtime.PluginSources.Find(require)) is not { IsChanging: true } changing)
 			{
 				continue;
 			}
@@ -628,6 +694,18 @@ public class ScriptLoader : IDisposable
 		return false;
 	}
 
+	private bool RecompileIfStale(Plugin[] requires)
+	{
+		if (FindStaleRequire(requires) is not { } stale)
+		{
+			return false;
+		}
+
+		Logger.Warn($" Required plugin '{stale.Name}' of '{(!string.IsNullOrEmpty(InitialSource.ContextFilePath) ? Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath) : "<unknown>")}' reloaded during compilation, recompiling..");
+		Entry.Recompile();
+		return true;
+	}
+
 	private static Plugin FindStaleRequire(Plugin[] requires)
 	{
 		for (int i = 0; i < requires.Length; i++)
@@ -645,16 +723,7 @@ public class ScriptLoader : IDisposable
 
 	public void Dispose()
 	{
-		if (_compileRoutine != null)
-		{
-			Community.Runtime.PluginSources.StopCoroutine(_compileRoutine);
-			_compileRoutine = null;
-		}
-
-		HasFinished = true;
-
-		AsyncLoader?.Abort();
-		AsyncLoader = null;
+		Stop();
 
 		if (Scripts != null)
 		{

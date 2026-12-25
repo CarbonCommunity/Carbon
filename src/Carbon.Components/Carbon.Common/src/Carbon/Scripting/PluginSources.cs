@@ -369,6 +369,11 @@ public class ZipFileSource : PluginSource
 				Content = stream.ReadToEnd()
 			});
 		}
+
+		if (loader.Sources.Count == 0)
+		{
+			throw new InvalidDataException("The archive is empty");
+		}
 	}
 }
 

@@ -254,11 +254,15 @@ public abstract class PluginSource : IDisposable
 			return;
 		}
 
-		Remove(key);
+		_pending.RemoveAll(x => GetKey(x) == key);
 
-		var entry = new Entry(this, key, file);
-		Entries.Add(key, entry);
-		entry.Execute();
+		if (!Entries.TryGetValue(key, out var entry))
+		{
+			Entries.Add(key, entry = new Entry(this, key, file));
+		}
+
+		entry.File = file;
+		entry.Recompile();
 	}
 
 	/// <summary>Unloads a unit and forgets about it.</summary>
@@ -511,8 +515,18 @@ public abstract class PluginSource : IDisposable
 		public bool IsDirty { get; private set; }
 		public bool IsRemoved { get; private set; }
 
+		/// <summary>The change of an unloaded plugin stays until it gets loaded again.</summary>
+		private bool IsQueued => IsDirty && !Source.IgnoreList.Contains(File);
+
+		internal bool IsChanging => IsQueued || Loader is { HasFinished: false };
+
+		/// <summary>What the file holds now is already on the way, so asking for it again would only start over.</summary>
+		public bool IsReplacing => IsQueued || (Loader is { HasFinished: false, HasReplaced: false } && (Source.WatcherEnabled || _fileTime == System.IO.File.GetLastWriteTimeUtc(File)));
+
+		private DateTime _fileTime;
+
 		/// <summary>If it's waiting to compile, compiling or has a loaded plugin.</summary>
-		public bool IsActive => IsDirty || Loader is { HasFinished: false } || ModLoader.Packages.Exists(x => x.Plugins.Exists(y => y.Source == this && y.IsLoaded));
+		public bool IsActive => IsChanging || ModLoader.Packages.Exists(x => x.Plugins.Exists(y => y.Source == this && y.IsLoaded));
 
 		public Entry(PluginSource source, string key, string file)
 		{
@@ -531,28 +545,28 @@ public abstract class PluginSource : IDisposable
 			IsRemoved = true;
 		}
 
-		/// <summary>Kicks off compilation.</summary>
-		public void Execute()
+		/// <summary>Recompiles in place. Loaded plugins get swapped once the new build is ready.</summary>
+		public void Recompile()
 		{
 			IsDirty = false;
+			IsRemoved = false;
+			Loader?.Stop();
 
 			try
 			{
+				_fileTime = System.IO.File.GetLastWriteTimeUtc(File);
 				ModLoader.GetCompilationResult(File, true);
+
+				var previous = Loader;
 				Loader = Source.CreateLoader(this);
+				Loader.Replace(previous);
 				Loader.Load();
 			}
 			catch (Exception ex)
 			{
 				Logger.Warn($"Failed processing {Path.GetFileNameWithoutExtension(File)}:\n{ex}");
+				Loader?.UnloadFailed();
 			}
-		}
-
-		/// <summary>Recompiles in place. Loaded plugins get swapped once the new build initializes.</summary>
-		public void Recompile()
-		{
-			Loader?.Dispose();
-			Execute();
 		}
 
 		/// <summary>Unloads plugins compiled by this entry and stops any pending compilation.</summary>

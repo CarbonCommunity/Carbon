@@ -463,6 +463,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 	private List<MetadataReference> references;
 	private bool _isBoot;
 	private bool _hasMessages;
+	private CachedAssembly _compiled;
 
 	public override void Start()
 	{
@@ -517,9 +518,15 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 	public override void ThreadFunction()
 	{
-		if (IsAborted || Sources.TrueForAll(x => string.IsNullOrEmpty(x.Content)))
+		if (IsAborted || Sources.TrueForAll(x => x.Content == null))
 		{
 			Dispose();
+			return;
+		}
+
+		if (Sources.TrueForAll(x => string.IsNullOrEmpty(x.Content)))
+		{
+			Exceptions.Add(new CompilerException(InitialSource.FilePath, new CompilerError(InitialSource.FileName, 1, 1, "CS2008", "The file is empty")));
 			return;
 		}
 
@@ -577,6 +584,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		}
 		catch (Exception ex)
 		{
+			Assembly = null;
 			Logger.Error($"Threading compilation failed for '{InitialSource?.ContextFilePath}'", ex);
 			var source = InitialSource;
 			Community.Runtime.Scheduler.NextFrame(() => Analytics.plugin_native_compile_fail(source, ex));
@@ -785,25 +793,14 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 	private void LoadAssembly(byte[] assembly)
 	{
-		if (IsAborted)
+		// Compile-test mode: the emitted IL must never reach the AppDomain, so no Assembly.Load,
+		// no profiler attachment and no registration in Carbon's assembly database.
+		if (IsAborted || IsCompileTestMode)
 		{
 			return;
 		}
 
-		var compiled = new CachedAssembly { Name = Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath) };
-
-		if (IsCompileTestMode)
-		{
-			compiled.Raw = assembly;
-			Publish(compiled);
-
-			// Compile-test mode: the emitted IL must never reach the AppDomain, so no Assembly.Load,
-			// no profiler attachment and no registration in Carbon's assembly database. The bytes cached
-			// above are exclusively consumed as Roslyn metadata references (for '// Requires:' chains),
-			// and reading metadata never executes any of the compiled code.
-			Assembly = null;
-			return;
-		}
+		_compiled = new CachedAssembly { Name = Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath) };
 
 #if FERRITE
 		var profiledName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(InitialSource.ContextFileName)
@@ -811,13 +808,20 @@ public class ScriptCompilationThread : BaseThreadedJob
 			: InitialSource.ContextFileName);
 		Assembly = AssemblyContexts.LoadPlugin(MonoProfiler.Instrument(MonoProfilerConfig.ProfileTypes.Plugin, profiledName, assembly),
 			Path.GetFileNameWithoutExtension(InitialSource.FileName));
-		compiled.Raw = assembly;
+		_compiled.Raw = assembly;
 #else
 		Assembly = Assembly.Load(assembly);
-		compiled.Assembly = Assembly;
+		_compiled.Assembly = Assembly;
 #endif
+	}
 
-		Publish(compiled);
+	/// <summary>
+	/// Makes this build the one other plugins compile and bind to. Only when it starts to run,
+	/// because a build that gets rejected leaves the old version running.
+	/// </summary>
+	internal void Publish()
+	{
+		_compilationCache[_compiled.Name.Replace(" ", string.Empty)] = _compiled;
 
 		try
 		{
@@ -827,28 +831,11 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 			var isProfiled = MonoProfiler.TryStartProfileFor(MonoProfilerConfig.ProfileTypes.Plugin, Assembly, name, true);
 
-			lock (_abortHandle)
-			{
-				if (!IsAborted)
-				{
-					Assemblies.Plugins.Update(name, Assembly, string.IsNullOrEmpty(InitialSource.ContextFilePath) ? InitialSource.FilePath : InitialSource.ContextFilePath, isProfiled);
-				}
-			}
+			Assemblies.Plugins.Update(name, Assembly, string.IsNullOrEmpty(InitialSource.ContextFilePath) ? InitialSource.FilePath : InitialSource.ContextFilePath, isProfiled);
 		}
 		catch (Exception ex)
 		{
 			Logger.Error($"Couldn't cache assembly in Carbon's global database", ex);
-		}
-	}
-
-	private void Publish(CachedAssembly compiled)
-	{
-		lock (_abortHandle)
-		{
-			if (!IsAborted)
-			{
-				_compilationCache[compiled.Name.Replace(" ", string.Empty)] = compiled;
-			}
 		}
 	}
 
@@ -917,5 +904,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		Exceptions = null;
 		Warnings = null;
 		InternalCallHookSource = null;
+		Assembly = null;
+		_compiled = null;
 	}
 }

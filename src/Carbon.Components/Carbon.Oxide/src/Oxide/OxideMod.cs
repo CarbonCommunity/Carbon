@@ -108,7 +108,12 @@ public partial class OxideMod
 			return false;
 		}
 
-		path.Source.Prepare(path.Id, path.Path);
+		// Some plugins ask again until they are gone
+		if (path.Source.Get(path.Id) is not { IsReplacing: true })
+		{
+			path.Source.Prepare(path.Id, path.Path);
+		}
+
 		return true;
 	}
 
