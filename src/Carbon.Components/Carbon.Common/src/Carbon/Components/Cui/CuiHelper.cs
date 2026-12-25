@@ -1,4 +1,5 @@
 ﻿using Facepunch;
+using Network;
 using Newtonsoft.Json;
 using ProtoBuf;
 using Formatting = Newtonsoft.Json.Formatting;
@@ -59,8 +60,7 @@ public static class CuiHelper
 		StringEscapeHandling = StringEscapeHandling.Default
 	};
 
-	private static readonly JsonSerializer _serializer = JsonSerializer.Create(_settings);
-	private static readonly ThreadLocal<JsonContext> _jsonContext = new(() => new JsonContext());
+	internal static readonly JsonSerializer Serializer = JsonSerializer.Create(_settings);
 	private static readonly ThreadLocal<StringBuilder> _colorSb = new(() => new StringBuilder(32));
 
 	public static HashSet<string> GetActivePanelList(BasePlayer player)
@@ -92,20 +92,19 @@ public static class CuiHelper
 
 	public static string ToJson(IReadOnlyList<CuiElement> elements, bool format = false)
 	{
-		var ctx = _jsonContext.Value;
-		ctx.sb.Clear();
-
-		var writer = format ? ctx.jwFormatted : ctx.jw;
-		_serializer.Serialize(writer, elements);
-		writer.Flush();
-
-		var json = ctx.sb.Replace("\\n", "\n").ToString();
-		return json;
+		return format ? Serialize(elements, Formatting.Indented) : CuiWriter.Write(elements).ToJson();
 	}
 
 	public static string ToJson(CuiElement element, bool format = false)
 	{
 		return JsonConvert.SerializeObject(element, format ? Formatting.Indented : Formatting.None, _settings).Replace("\\n", "\n");
+	}
+
+	internal static string Serialize(object value, Formatting formatting = Formatting.None)
+	{
+		using var text = new StringWriter(CultureInfo.InvariantCulture);
+		Serializer.Serialize(new JsonTextWriter(text) { Formatting = formatting }, value);
+		return text.ToString().Replace("\\n", "\n");
 	}
 
 	public static List<CuiElement> FromJson(string json) => JsonConvert.DeserializeObject<List<CuiElement>>(json);
@@ -122,7 +121,7 @@ public static class CuiHelper
 		// CanUseUI
 		if (HookCaller.CallStaticHook(1307002116, player, json) != null) return false;
 
-		CommunityEntity.ServerInstance.ClientRPC(RpcTarget.Player("AddUI", player), json);
+		SendUi(player, CuiWriter.Write(json));
 		return true;
 	}
 
@@ -133,10 +132,12 @@ public static class CuiHelper
 			return false;
 		}
 
-		var json = ToJson(elements);
+		string json = null;
 
 		// CanUseUI
-		if (HookCaller.CallStaticHook(1307002116, player, json) != null) return false;
+		if (HookSubscriberIndex.Get(1307002116).Length != 0 && HookCaller.CallStaticHook(1307002116, player, json = ToJson(elements)) != null) return false;
+
+		var written = json == null ? CuiWriter.Write(elements) : CuiWriter.Write(json);
 
 		if (elements != null && elements.Count > 0)
 		{
@@ -145,8 +146,20 @@ public static class CuiHelper
 			if (!panelList.Contains(element)) panelList.Add(element);
 		}
 
-		CommunityEntity.ServerInstance.ClientRPC(RpcTarget.Player("AddUI", player), json);
+		SendUi(player, written);
 		return true;
+	}
+
+	private static void SendUi(BasePlayer player, CuiWriter written)
+	{
+		if (!Net.sv.IsConnected() || CommunityEntity.ServerInstance.net == null)
+		{
+			return;
+		}
+
+		var write = CommunityEntity.ServerInstance.ClientRPCStart("AddUI");
+		written.CopyTo(write);
+		CommunityEntity.ServerInstance.ClientRPCSend(write, new SendInfo(player.Connection));
 	}
 
 	public static bool DestroyUi(BasePlayer player, string name)
