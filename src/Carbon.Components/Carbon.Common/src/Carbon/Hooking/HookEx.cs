@@ -231,7 +231,13 @@ public class HookEx : IDisposable
 			{
 				return true;
 			}
-			_runtime.HarmonyHandler.UnpatchAll(Identifier);
+
+			// UnpatchAll reads the patches of every patched method
+			foreach (MethodBase method in TargetMethods)
+			{
+				_runtime.HarmonyHandler.Unpatch(method, HarmonyPatchType.All, Identifier);
+			}
+
 			_runtime.Status = HookState.Inactive;
 			return true;
 		}
