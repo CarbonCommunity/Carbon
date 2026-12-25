@@ -168,6 +168,8 @@ public abstract class PluginSource : IDisposable
 				if (entry.IsRemoved)
 				{
 					Remove(entry.Key);
+					// It might have failed compiling since the file got deleted
+					ModLoader.ForgetCompilationResult(entry.File);
 					yieldAfter = true;
 				}
 				else if (entry.IsDirty)
@@ -421,6 +423,11 @@ public abstract class PluginSource : IDisposable
 		if (string.IsNullOrEmpty(key)) return;
 
 		var exists = Exists(sourcePath);
+
+		if (!exists)
+		{
+			ModLoader.ForgetCompilationResult(sourcePath);
+		}
 
 		if (Entries.TryGetValue(key, out var entry))
 		{

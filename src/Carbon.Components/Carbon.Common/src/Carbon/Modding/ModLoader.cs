@@ -48,6 +48,19 @@ public static partial class ModLoader
 
 		return result;
 	}
+	/// <summary>Drops the errors and warnings of a file that is no longer there.</summary>
+	internal static void ForgetCompilationResult(string file)
+	{
+		file = PathEx.CleanPath(file);
+
+		// File events can come with other slashes than the path the file was compiled from
+		var key = FailedCompilations.Keys.FirstOrDefault(x => PathEx.Equals(PathEx.CleanPath(x), file));
+
+		if (key != null)
+		{
+			FailedCompilations.Remove(key);
+		}
+	}
 	/// <summary>Announces that the plugin in this file didn't compile or start. Its errors, if any, are in the payload.</summary>
 	internal static void OnPluginLoadFailed(string file)
 	{
