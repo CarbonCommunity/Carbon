@@ -77,6 +77,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 	private static ConcurrentDictionary<string, byte[]> _compilationCache = new();
 	private static ConcurrentDictionary<string, byte[]> _extensionCompilationCache = new();
 	private static Dictionary<string, PortableExecutableReference> _referenceCache = new();
+	private static readonly HashSet<string> _missingBootReferences = new();
 	private static readonly Dictionary<string, PortableExecutableReference> _extensionReferenceCache = new(
 		PathEx.PathComparison == StringComparison.OrdinalIgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 	private static readonly Dictionary<string, (byte[] raw, PortableExecutableReference reference)> _moduleReferenceCache = new();
@@ -165,7 +166,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		{
 			references.Add(reference);
 		}
-		else
+		else if (Community.IsServerInitialized || !_missingBootReferences.Contains(name))
 		{
 			var raw = (byte[])null;
 
@@ -193,7 +194,11 @@ public class ScriptCompilationThread : BaseThreadedJob
 				raw = Community.Runtime.AssemblyEx.Read(name, directories);
 			}
 
-			if (raw == null) return;
+			if (raw == null)
+			{
+				_missingBootReferences.Add(name);
+				return;
+			}
 
 			using var mem = new MemoryStream(raw);
 			var processedReference = MetadataReference.CreateFromStream(mem);
