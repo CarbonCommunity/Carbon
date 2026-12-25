@@ -133,7 +133,7 @@ public class ScriptLoader : IDisposable
 			if (success && !inUse)
 			{
 				using var reader = new StreamReader(filePath, detectEncodingFromByteOrderMarks: true);
-				return await reader.ReadToEndAsync();
+				return reader.ReadToEnd();
 			}
 			else
 			{
@@ -429,6 +429,7 @@ public class ScriptLoader : IDisposable
 			AsyncLoader.Exceptions?.Clear();
 			AsyncLoader.Warnings?.Clear();
 			AsyncLoader.Exceptions = AsyncLoader.Warnings = null;
+			ReleaseContent();
 			HasFinished = true;
 			Pool.FreeUnmanaged(ref requires);
 
@@ -572,6 +573,7 @@ public class ScriptLoader : IDisposable
 		}
 
 		AsyncLoader?.Dispose();
+		ReleaseContent();
 
 		HasFinished = true;
 
@@ -582,6 +584,15 @@ public class ScriptLoader : IDisposable
 
 		Pool.FreeUnmanaged(ref requires);
 		yield return null;
+	}
+
+	/// <summary>The loader lives as long as its plugin, the source code isn't needed for that.</summary>
+	private void ReleaseContent()
+	{
+		for (int i = 0; i < Sources?.Count; i++)
+		{
+			Sources[i].Content = null;
+		}
 	}
 
 	internal bool IsWaiting()
