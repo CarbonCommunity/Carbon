@@ -18,6 +18,7 @@ Carbon 3.0 is a restructure of the whole project. The headline changes:
 | `Carbon` | The boot component (`Initializer`) creating `Community.Runtime`. |
 | `Carbon.Compat` | HarmonyMod conversion. |
 | `Carbon.Oxide` | The Oxide compatibility package (left out of Carbon Vanilla). |
+| `Carbon.Map` | What maps made for Carbon can do (`WorldExtras`, `MapZones`), a package shipped in both flavors. |
 | `Carbon.WebPanel` | The web control panel, a package shipped in both flavors. |
 | `Carbon.Hooks.Base` / `.Community` | Carbon's own hooks, shipped in both flavors. |
 | `Carbon.Hooks.Oxide` | Generated Oxide hooks (left out of Carbon Vanilla). |

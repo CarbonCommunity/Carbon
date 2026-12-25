@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using Facepunch;
+using Newtonsoft.Json;
 using Rust.Ai.Gen2;
 
 namespace Carbon.Components;
@@ -7,18 +8,44 @@ namespace Carbon.Components;
 public static partial class WorldExtras
 {
 	private static readonly Dictionary<ulong, LootData> _npcLoot = [];
-	private static readonly Dictionary<(NpcData, PlayerInventoryProperties), PlayerInventoryProperties> _loadouts = [];
+	private static readonly Dictionary<(NpcData, PlayerInventoryProperties), PlayerInventoryProperties[]> _loadouts = [];
 	private static readonly List<Walk> _walks = [];
 	private static Walker _walker;
 
 	private static NpcData FindNpc(string name)
 	{
-		return string.IsNullOrEmpty(name) ? null : Data?.Npcs?.FirstOrDefault(x => x.Name == name);
+		if (string.IsNullOrEmpty(name) || Data?.Npcs == null)
+		{
+			return null;
+		}
+
+		foreach (var npc in Data.Npcs)
+		{
+			if (npc.Name == name)
+			{
+				return npc;
+			}
+		}
+
+		return null;
 	}
 
 	private static RouteData FindRoute(string name)
 	{
-		return string.IsNullOrEmpty(name) ? null : Data?.Routes?.FirstOrDefault(x => x.Name == name && x.Nodes is { Length: > 1 });
+		if (string.IsNullOrEmpty(name) || Data?.Routes == null)
+		{
+			return null;
+		}
+
+		foreach (var route in Data.Routes)
+		{
+			if (route.Name == name && route.Nodes is { Length: > 1 })
+			{
+				return route;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>Whether an NPC is anything else than the game has it.</summary>
@@ -115,7 +142,7 @@ public static partial class WorldExtras
 			return new MapPatrol
 			{
 				speed = patrol.speed,
-				Nodes = route?.Nodes.Select(x => x.ToVector3()).ToArray() ?? [],
+				Nodes = route?.Points ?? [],
 				IsLoop = route is { Loop: true }
 			};
 		}
@@ -146,24 +173,33 @@ public static partial class WorldExtras
 		}
 
 		var weapon = FindWeapon(npc, entity, x => x is AttackEntity);
-		var outfit = (npc.Outfit ?? []).Where(x => ItemManager.FindItemDefinition(x.Item) != null).ToArray();
 
-		if (weapon != null || outfit.Length != 0)
+		if (weapon != null || HasOutfit(npc))
 		{
 			var own = entity.loadouts is { Length: > 0 } ? entity.loadouts[Engine.Random.Range(0, entity.loadouts.Length)] : null;
 
-			if (!_loadouts.TryGetValue((npc, own), out var loadout))
+			if (!_loadouts.TryGetValue((npc, own), out var loadouts))
 			{
-				_loadouts[(npc, own)] = loadout = ScriptableObject.CreateInstance<PlayerInventoryProperties>();
+				var loadout = ScriptableObject.CreateInstance<PlayerInventoryProperties>();
 				loadout.niceName = npc.Name;
 				loadout.giveBase = own;
 				loadout.DeathIconPrefab = new GameObjectRef();
 				loadout.belt = weapon != null ? [GetItem(weapon, npc.WeaponSkin)] : [];
 				loadout.main = [];
-				loadout.wear = outfit.Select(x => GetItem(ItemManager.FindItemDefinition(x.Item), x.Skin)).ToList();
+				loadout.wear = [];
+
+				foreach (var item in npc.Outfit ?? [])
+				{
+					if (ItemManager.FindItemDefinition(item.Item) is { } definition)
+					{
+						loadout.wear.Add(GetItem(definition, item.Skin));
+					}
+				}
+
+				_loadouts[(npc, own)] = loadouts = [loadout];
 			}
 
-			entity.loadouts = [loadout];
+			entity.loadouts = loadouts;
 		}
 
 		if (!entity.TryGetComponent<BaseAIBrain>(out var brain))
@@ -185,6 +221,19 @@ public static partial class WorldExtras
 		{
 			brain.TargetLostRange = npc.Loses.Value;
 		}
+	}
+
+	private static bool HasOutfit(NpcData npc)
+	{
+		foreach (var item in npc.Outfit ?? [])
+		{
+			if (ItemManager.FindItemDefinition(item.Item) != null)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static PlayerInventoryProperties.ItemAmountSkinned GetItem(ItemDefinition definition, string skin)
@@ -228,17 +277,16 @@ public static partial class WorldExtras
 			return;
 		}
 
-		_walks.Add(new Walk
-		{
-			Entity = entity,
-			Id = entity.net.ID.Value,
-			Home = entity.transform.position,
-			Forward = placed.Rotation * Vector3.forward,
-			Nodes = route?.Nodes.Select(x => x.ToVector3()).ToArray() ?? [],
-			IsLoop = route is { Loop: true },
-			Roams = npc?.Roams ?? 0f,
-			Loses = npc?.Loses ?? 0f
-		});
+		var walk = Pool.Get<Walk>();
+		walk.Entity = entity;
+		walk.Id = entity.net.ID.Value;
+		walk.Home = entity.transform.position;
+		walk.Forward = placed.Rotation * Vector3.forward;
+		walk.Nodes = route?.Points ?? [];
+		walk.IsLoop = route is { Loop: true };
+		walk.Roams = npc?.Roams ?? 0f;
+		walk.Loses = npc?.Loses ?? 0f;
+		_walks.Add(walk);
 
 		if (_walker == null)
 		{
@@ -371,7 +419,7 @@ public static partial class WorldExtras
 	}
 
 	/// <summary>Where an NPC walks, and how far it goes after somebody.</summary>
-	private class Walk
+	private class Walk : Pool.IPooled
 	{
 		public BaseEntity Entity;
 		public ulong Id;
@@ -386,6 +434,22 @@ public static partial class WorldExtras
 		public float NextAt;
 		public bool IsReady;
 		public bool IsFacing;
+
+		public void EnterPool()
+		{
+			Entity = null;
+			Id = 0;
+			Nodes = null;
+			Node = -1;
+			Step = 1;
+			NextAt = 0f;
+			IsReady = false;
+			IsFacing = false;
+		}
+
+		public void LeavePool()
+		{
+		}
 	}
 
 	/// <summary>Leaves the walking to the map while an older NPC has nothing better to do.</summary>
@@ -407,6 +471,7 @@ public static partial class WorldExtras
 				if (walk.Entity == null || walk.Entity.IsDestroyed || walk.Entity.net == null || walk.Entity.net.ID.Value != walk.Id)
 				{
 					_walks.RemoveAt(i);
+					Pool.Free(ref walk);
 					continue;
 				}
 
@@ -418,6 +483,7 @@ public static partial class WorldExtras
 				{
 					Logger.Error($"Couldn't walk {walk.Entity.ShortPrefabName} at {walk.Home}", ex);
 					_walks.RemoveAt(i);
+					Pool.Free(ref walk);
 				}
 			}
 		}
@@ -576,5 +642,10 @@ public static partial class WorldExtras
 		[JsonProperty("name")] public string Name { get; set; }
 		[JsonProperty("loop")] public bool Loop { get; set; }
 		[JsonProperty("nodes")] public float[][] Nodes { get; set; }
+
+		/// <summary>The same as vectors, for everything that walks it.</summary>
+		[JsonIgnore] internal Vector3[] Points => _points ??= Nodes.ToVectors();
+
+		private Vector3[] _points;
 	}
 }
