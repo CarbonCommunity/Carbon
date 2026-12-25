@@ -13,6 +13,7 @@ public abstract class AddonManager : FacepunchBehaviour
 {
 	internal class Item
 	{
+		/// <summary>What plugins compile against. Only modules have it, they get another name when they load.</summary>
 		public byte[] PostProcessedRaw { get; internal set; }
 		public ICarbonAddon Addon { get; internal set; }
 		public IReadOnlyList<Type> Types { get; internal set; }
