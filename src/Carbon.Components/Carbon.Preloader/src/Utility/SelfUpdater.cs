@@ -58,7 +58,7 @@ public static class SelfUpdater
 	{
 		ReleaseType.Edge => $"edge{TagSuffix}_build",
 		ReleaseType.Experimental => $"experimental{TagSuffix}_build",
-		ReleaseType.RustRelease => $"rustbeta_release{TagSuffix}_build",
+		ReleaseType.RustRelease => $"release{TagSuffix}_build",
 		ReleaseType.RustStaging => $"rustbeta_staging{TagSuffix}_build",
 		ReleaseType.RustAux01 => $"rustbeta_aux01{TagSuffix}_build",
 		ReleaseType.RustAux02 => $"rustbeta_aux02{TagSuffix}_build",

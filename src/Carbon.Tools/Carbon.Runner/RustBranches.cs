@@ -13,7 +13,7 @@ public static class RustBranches
 		["main"] = new("release", "EDGE", "edge_build"),
 		["experimental"] = new("release", "EXPERIMENTAL", "experimental_build"),
 		["production"] = new("release", "PROD", "production_build"),
-		["rust_beta/release"] = new("release", "RUST_RELEASE", "rustbeta_release_build"),
+		["release"] = new("release", "RUST_RELEASE", "release_build"),
 		["rust_beta/staging"] = new("staging", "RUST_STAGING", "rustbeta_staging_build"),
 		["rust_beta/aux01"] = new("aux01", "RUST_AUX01", "rustbeta_aux01_build"),
 		["rust_beta/aux02"] = new("aux02", "RUST_AUX02", "rustbeta_aux02_build"),
