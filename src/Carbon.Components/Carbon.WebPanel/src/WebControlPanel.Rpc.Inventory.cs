@@ -84,7 +84,7 @@ public static partial class WebControlPanel
 				{
 					return;
 				}
-				fromItem.MoveToContainer(toContainer, read.Int32());
+				fromItem.MoveToContainer(toContainer, Math.Max(read.Int32(), -1));
 				break;
 		}
 	}

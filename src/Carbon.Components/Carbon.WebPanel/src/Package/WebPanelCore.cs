@@ -12,6 +12,7 @@ public partial class WebPanelCore : VanillaPlugin
 	private void OnServerInitialized()
 	{
 		WebControlPanel.ServerInit();
+		InstallMapReports();
 	}
 
 	private void OnPlayerChat(BasePlayer player, string message, ConVar.Chat.ChatChannel channel)

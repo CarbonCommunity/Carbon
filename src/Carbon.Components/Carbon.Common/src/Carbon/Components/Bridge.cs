@@ -206,27 +206,25 @@ public abstract class BridgeServer
 			return false;
 		}
 
-		var bridgeConnection = Pool.Get<BridgeConnection>().Init(Interlocked.Increment(ref _nextConnectionId), socket, Messages);
+		var id = Interlocked.Increment(ref _nextConnectionId);
+		var bridgeConnection = Pool.Get<BridgeConnection>().Init(id, socket, Messages);
 		socket.OnOpen = () =>
 		{
 			_bridgeEvents.Enqueue(() => OnOpenSocket(socket, bridgeConnection));
 		};
 		socket.OnClose = () =>
 		{
-			_bridgeEvents.Enqueue(() => OnCloseSocket(socket, bridgeConnection));
+			_bridgeEvents.Enqueue(() => OnCloseSocket(id, bridgeConnection));
 		};
 		socket.OnBinary += data =>
 		{
 			var stream = Pool.Get<BufferStream>().Initialize();
 			stream._buffer = BufferStream.RentBuffer(data.Length);
-			stream._length = stream._buffer.Length;
+			stream._length = data.Length;
 			stream._isBufferOwned = true;
-			for (var i = 0; i < data.Length; i++)
-			{
-				stream._buffer[i] = data[i];
-			}
+			data.CopyTo(stream._buffer);
 
-			_bridgeEvents.Enqueue(() => OnBinarySocket(socket, bridgeConnection, stream));
+			_bridgeEvents.Enqueue(() => OnBinarySocket(id, bridgeConnection, stream));
 		};
 		socket.OnError = e =>
 		{
@@ -334,10 +332,16 @@ public abstract class BridgeServer
 		OnNewConnection?.Invoke(bridgeConnection);
 		OnBridgeConnection(bridgeConnection);
 	}
-	private void OnCloseSocket(IWebSocketConnection socket, BridgeConnection bridgeConnection)
+	/// <summary>Connections are pooled, so one that closed can be someone else's by the time a message of the old one arrives here.</summary>
+	private bool IsCurrent(int id, BridgeConnection bridgeConnection)
 	{
-		Listener?.clients.Remove(bridgeConnection.Id);
-		if (Connections.ContainsKey(bridgeConnection.Id))
+		return Connections.TryGetValue(id, out var current) && current == bridgeConnection && bridgeConnection.Id == id;
+	}
+
+	private void OnCloseSocket(int id, BridgeConnection bridgeConnection)
+	{
+		Listener?.clients.Remove(id);
+		if (IsCurrent(id, bridgeConnection))
 		{
 			OnBridgeDisconnection(bridgeConnection);
 			OnClosedConnection?.Invoke(bridgeConnection);
@@ -346,8 +350,13 @@ public abstract class BridgeServer
 			Pool.Free(ref bridgeConnection);
 		}
 	}
-	private void OnBinarySocket(IWebSocketConnection socket, BridgeConnection bridgeConnection, BufferStream buffer)
+	private void OnBinarySocket(int id, BridgeConnection bridgeConnection, BufferStream buffer)
 	{
+		if (!IsCurrent(id, bridgeConnection) || buffer.Length < sizeof(BridgeMessages.Channels))
+		{
+			Pool.Free(ref buffer);
+			return;
+		}
 		var read = BridgeRead.Rent(buffer, bridgeConnection);
 		try
 		{

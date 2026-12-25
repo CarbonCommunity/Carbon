@@ -18,16 +18,19 @@ public static partial class WebControlPanel
 		var count = read.Int32().Clamp(1, 200);
 
 		using var found = Pool.Get<PooledList<BaseEntity>>();
-		foreach (var networkable in BaseNetworkable.serverEntities)
+		var editors = Pool.Get<Dictionary<ulong, bool>>();
+		var values = BaseNetworkable.serverEntities.entityList.Values;
+		for (int i = 0; i < values.Count; i++)
 		{
-			if (networkable is BaseEntity entity and IUGCBrowserEntity content &&
+			if (values[i] is IUGCBrowserEntity content && values[i] is BaseEntity entity &&
 			    entity.IsValid() && !entity.IsDestroyed &&
 			    (kinds & (1 << (int)content.ContentType)) != 0 &&
-			    HasContent(content) && MatchesContent(entity, content, filter))
+			    HasContent(content) && MatchesContent(entity, content, filter, editors))
 			{
 				found.Add(entity);
 			}
 		}
+		Pool.FreeUnmanaged(ref editors);
 		found.Sort(static (x, y) => y.net.ID.Value.CompareTo(x.net.ID.Value));
 
 		var write = StartRpcResponse();
@@ -99,28 +102,46 @@ public static partial class WebControlPanel
 		RpcResponse(read, content != null);
 	}
 
+	private const double ClearContentMsPerFrame = 4;
+
 	/// <summary>Everything a player had a hand in. Answers with how many there were.</summary>
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.ContentEdit)]
 	private static void RPC_ClearPlayerContent(BridgeRead read)
 	{
-		var steamId = read.UInt64();
-		using var found = Pool.Get<PooledList<IUGCBrowserEntity>>();
-		if (steamId != 0)
+		AnswerWhenDone(read, ClearContentOf(read.UInt64()), (write, count) => write.WriteObject(count));
+	}
+
+	/// <summary>Each one changes the database, so it takes several frames.</summary>
+	private static async Task<int> ClearContentOf(ulong steamId)
+	{
+		if (steamId == 0)
 		{
-			foreach (var entity in BaseNetworkable.serverEntities)
+			return 0;
+		}
+		using var found = Pool.Get<PooledList<BaseNetworkable>>();
+		var values = BaseNetworkable.serverEntities.entityList.Values;
+		for (int i = 0; i < values.Count; i++)
+		{
+			if (values[i] is IUGCBrowserEntity content && values[i].IsValid() && HasContent(content) && content.EditingHistory.Contains(steamId))
 			{
-				if (entity is IUGCBrowserEntity content && entity.IsValid() && HasContent(content) && content.EditingHistory.Contains(steamId))
-				{
-					found.Add(content);
-				}
+				found.Add(values[i]);
 			}
 		}
+		var budget = new FrameBudget(ClearContentMsPerFrame);
 		for (int i = 0; i < found.Count; i++)
 		{
-			found[i].ClearContent();
+			if (budget.IsSpent)
+			{
+				await NextFrame();
+				budget.Restart();
+			}
+			if (found[i].IsValid() && !found[i].IsDestroyed)
+			{
+				((IUGCBrowserEntity)found[i]).ClearContent();
+			}
 		}
-		RpcResponse(read, found.Count);
+		return found.Count;
 	}
 
 	private static bool HasContent(IUGCBrowserEntity content)
@@ -130,22 +151,27 @@ public static partial class WebControlPanel
 			// The game's own shops and the name every new machine has aren't by players
 			return content is not NPCVendingMachine && content.ContentString is not (null or "" or "A Shop");
 		}
-		return content.GetContentCRCs is { } crcs && crcs.Any(x => x != 0);
+		return content.GetContentCRCs is { } crcs && Array.Exists(crcs, static x => x != 0);
 	}
 
-	private static bool MatchesContent(BaseEntity entity, IUGCBrowserEntity content, string filter)
+	/// <param name="editors">Which players match, for those it looked at already. Their names can come from the database.</param>
+	private static bool MatchesContent(BaseEntity entity, IUGCBrowserEntity content, string filter, Dictionary<ulong, bool> editors)
 	{
 		const CompareOptions comparison = CompareOptions.OrdinalIgnoreCase;
 		if (filter.Length == 0 ||
 		    entity.ShortPrefabName.Contains(filter, comparison) ||
-		    entity.net.ID.Value.ToString() == filter ||
+		    (ulong.TryParse(filter, out var id) && entity.net.ID.Value == id) ||
 		    (content.ContentString ?? "").Contains(filter, comparison))
 		{
 			return true;
 		}
 		foreach (var editor in content.EditingHistory)
 		{
-			if (editor.ToString() == filter || GetPlayerName(editor).Contains(filter, comparison))
+			if (!editors.TryGetValue(editor, out var isMatch))
+			{
+				editors[editor] = isMatch = editor.ToString() == filter || GetPlayerName(editor).Contains(filter, comparison);
+			}
+			if (isMatch)
 			{
 				return true;
 			}

@@ -12,6 +12,7 @@ public static partial class WorldExtras
 	private const int TurretAmmo = 200;
 
 	private static readonly List<AutoTurret> _turrets = [];
+	private static readonly HashSet<ulong> _cardReaders = [];
 
 	/// <summary>Gives a device more outputs than it comes with. Players' games go by how many the server says there are.</summary>
 	private static void GrowOutputs(IOEntity entity, int count)
@@ -46,6 +47,18 @@ public static partial class WorldExtras
 		}
 
 		entity.outputs = outputs;
+	}
+
+	/// <summary>
+	/// Rust leaves a card reader open until the puzzle of its monument starts over. One that was put on the map by hand
+	/// has no puzzle, so it would stay open for good.
+	/// </summary>
+	internal static void CloseReader(CardReader cardReader)
+	{
+		if (_cardReaders.Contains(cardReader.net.ID.Value))
+		{
+			cardReader.Invoke(cardReader.CancelAccess, cardReader.accessDuration);
+		}
 	}
 
 	private static void ApplyDevice(BaseEntity entity, DeviceData device, bool isNew)

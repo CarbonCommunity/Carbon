@@ -13,6 +13,17 @@ public static partial class WebControlPanel
 	{
 		var rpc = currentRpcId;
 		var connection = read.Connection;
+		WhenDone(connection, task, result =>
+		{
+			var write = StartRpcResponse(rpc);
+			writeResult(write, result);
+			SendRpcResponse(connection, write);
+		});
+	}
+
+	/// <summary>Goes on with the result of a task on the main thread, or the default one if it failed. Not when the connection is gone or signed out by then.</summary>
+	private static void WhenDone<T>(BridgeConnection connection, Task<T> task, Action<T> finish)
+	{
 		var number = connection.Id;
 		var account = connection.Reference;
 		task.ContinueWith(done => Community.Runtime.Scheduler.NextFrame(() =>
@@ -26,10 +37,16 @@ public static partial class WebControlPanel
 			{
 				Logger.Error("Failed to prepare an answer of the Control Panel", done.Exception?.InnerException);
 			}
-			var write = StartRpcResponse(rpc);
-			writeResult(write, done.IsFaulted ? default : done.Result);
-			SendRpcResponse(connection, write);
-		}));
+			finish(done is { IsFaulted: false, IsCanceled: false } ? done.Result : default);
+		}), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+	}
+
+	/// <summary>Done in the next frame, on the main thread.</summary>
+	private static Task NextFrame()
+	{
+		var next = new TaskCompletionSource<bool>();
+		Community.Runtime.Scheduler.NextFrame(() => next.TrySetResult(true));
+		return next.Task;
 	}
 
 	private static ItemContainer FindContainer(int id, BasePlayer player)

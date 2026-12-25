@@ -15,6 +15,8 @@ public static partial class WebControlPanel
 	private const int Map3DVersion = 1;
 	private const float MapResourcesLast = 60f;
 	private const float MapPathRadiusStep = 2f;
+	/// <summary>Of the frames that collect the trees.</summary>
+	private const double MapResourcesMsPerFrame = 2;
 
 	private static readonly Dictionary<TerrainMapKinds, Task<CompressedTerrainMap>> terrainMaps = [];
 	private static Task<byte[]> mapPrefabs;
@@ -131,7 +133,11 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.MapData)]
 	private static void RPC_MapPrefabs(BridgeRead read)
 	{
-		AnswerWhenDone(read, mapPrefabs ??= PackMapPrefabs(), WriteBlob);
+		if (mapPrefabs is null or { IsFaulted: true })
+		{
+			mapPrefabs = PackMapPrefabs();
+		}
+		AnswerWhenDone(read, mapPrefabs, WriteBlob);
 	}
 
 	/// <summary>Trees and bushes. Those are entities, so they aren't with the prefabs of the world.</summary>
@@ -139,7 +145,7 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.MapData)]
 	private static void RPC_MapResources(BridgeRead read)
 	{
-		if (mapResources == null || Time.realtimeSinceStartup - mapResourcesTime > MapResourcesLast)
+		if (mapResources is null or { IsFaulted: true } || mapResources.IsCompleted && Time.realtimeSinceStartup - mapResourcesTime > MapResourcesLast)
 		{
 			mapResources = PackMapResources();
 			mapResourcesTime = Time.realtimeSinceStartup;
@@ -152,7 +158,11 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.MapView)]
 	private static void RPC_MapPaths(BridgeRead read)
 	{
-		AnswerWhenDone(read, mapPaths ??= PackMapPaths(), WriteBlob);
+		if (mapPaths is null or { IsFaulted: true })
+		{
+			mapPaths = PackMapPaths();
+		}
+		AnswerWhenDone(read, mapPaths, WriteBlob);
 	}
 
 	/// <summary>Time of day, and where the sun and the moon are. The panel asks for it again and again.</summary>
@@ -167,7 +177,7 @@ public static partial class WebControlPanel
 
 	private static Task<CompressedTerrainMap> GetTerrainMap(TerrainMapKinds kind)
 	{
-		if (terrainMaps.TryGetValue(kind, out var known))
+		if (terrainMaps.TryGetValue(kind, out var known) && !known.IsFaulted)
 		{
 			return known;
 		}
@@ -244,21 +254,38 @@ public static partial class WebControlPanel
 		});
 	}
 
-	private static Task<byte[]> PackMapResources()
+	/// <summary>There can be a hundred thousand, so it collects them over several frames.</summary>
+	private static async Task<byte[]> PackMapResources()
 	{
-		var paths = new MapPrefabPaths();
-		var entries = new List<(int path, Vector3 position, Quaternion rotation, Vector3 scale)>();
-		foreach (var networkable in BaseNetworkable.serverEntities)
+		var plants = new List<BaseNetworkable>();
+		var values = BaseNetworkable.serverEntities.entityList.Values;
+		for (int i = 0; i < values.Count; i++)
 		{
-			if (networkable is not (TreeEntity or BushEntity) || networkable.IsDestroyed)
+			if (values[i] is TreeEntity or BushEntity)
+			{
+				plants.Add(values[i]);
+			}
+		}
+
+		var paths = new MapPrefabPaths();
+		var entries = new List<(int path, Vector3 position, Quaternion rotation, Vector3 scale)>(plants.Count);
+		var budget = new FrameBudget(MapResourcesMsPerFrame);
+		foreach (var plant in plants)
+		{
+			if (budget.IsSpent)
+			{
+				await NextFrame();
+				budget.Restart();
+			}
+			if (plant == null || plant.IsDestroyed)
 			{
 				continue;
 			}
-			var transform = networkable.transform;
-			entries.Add((paths.IndexOf(networkable.prefabID), transform.position, transform.rotation, transform.localScale));
+			var transform = plant.transform;
+			entries.Add((paths.IndexOf(plant.prefabID), transform.position, transform.rotation, transform.localScale));
 		}
 
-		return PackMapData(writer =>
+		return await PackMapData(writer =>
 		{
 			paths.Write(writer);
 			writer.Write(entries.Count);
@@ -380,6 +407,15 @@ public static partial class WebControlPanel
 			gzip.Write(data, 0, data.Length);
 		}
 		return output.ToArray();
+	}
+
+	private static byte[] DecompressBytes(CompressedTerrainMap map)
+	{
+		var data = new byte[map.RawLength];
+		using var gzip = new GZipStream(new MemoryStream(map.Data ?? []), CompressionMode.Decompress);
+		using var output = new MemoryStream(data);
+		gzip.CopyTo(output);
+		return data;
 	}
 
 	private static void WriteBlob(BridgeWrite write, byte[] data)

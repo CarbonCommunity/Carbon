@@ -1,4 +1,5 @@
-﻿using Rust.Ai.Gen2;
+﻿using Facepunch;
+using Rust.Ai.Gen2;
 
 namespace Carbon.Components;
 
@@ -17,7 +18,7 @@ public class MapZoneTracker : FacepunchBehaviour
 	/// <summary>NPCs don't appear closer to a player than this.</summary>
 	private const float NpcDistance = 20f;
 
-	private class Visitor
+	private class Visitor : Pool.IPooled
 	{
 		public BasePlayer Player;
 		public readonly List<MapZone> Zones = [];
@@ -28,9 +29,24 @@ public class MapZoneTracker : FacepunchBehaviour
 		public float LeavesAt;
 		public int Round;
 		public bool IsAwake;
+
+		public void EnterPool()
+		{
+			Player = null;
+			Zones.Clear();
+			Vitals.Clear();
+			Leaving = null;
+			LeavesAt = 0f;
+			Round = 0;
+			IsAwake = false;
+		}
+
+		public void LeavePool()
+		{
+		}
 	}
 
-	private class Camp
+	private class Camp : Pool.IPooled
 	{
 		public MapZone Zone;
 		public string Prefab;
@@ -38,6 +54,18 @@ public class MapZoneTracker : FacepunchBehaviour
 
 		/// <summary>When the next ones come, of those that are missing.</summary>
 		public readonly List<float> DueAt = [];
+
+		public void EnterPool()
+		{
+			Zone = null;
+			Prefab = null;
+			Npcs.Clear();
+			DueAt.Clear();
+		}
+
+		public void LeavePool()
+		{
+		}
 	}
 
 	private readonly Dictionary<ulong, Visitor> _visitors = [];
@@ -46,6 +74,7 @@ public class MapZoneTracker : FacepunchBehaviour
 	private readonly List<(MapZone Zone, MapMarker Marker)> _markers = [];
 	private readonly List<Camp> _camps = [];
 	private readonly HashSet<(MapZone Zone, string Prefab)> _unknown = [];
+	private static readonly Translate.Phrase _message = new(string.Empty, string.Empty);
 	private int _step;
 	private int _round;
 	private bool _areMarkersDue;
@@ -96,18 +125,10 @@ public class MapZoneTracker : FacepunchBehaviour
 	/// <summary>Only what changed is made anew, so that a plugin with a zone of its own doesn't send all the NPCs away.</summary>
 	private void UpdateZones()
 	{
-		var zones = new HashSet<MapZone>(MapZones.All);
+		using var zones = Pool.Get<PooledList<MapZone>>();
+		zones.AddRange(MapZones.List);
 
-		foreach (var visitor in _visitors.Values.ToArray())
-		{
-			for (var i = visitor.Zones.Count - 1; i >= 0; i--)
-			{
-				if (!zones.Contains(visitor.Zones[i]))
-				{
-					Leave(visitor, visitor.Zones[i]);
-				}
-			}
-		}
+		LeaveZones(zones);
 
 		foreach (var (_, marker) in _markers)
 		{
@@ -125,17 +146,62 @@ public class MapZoneTracker : FacepunchBehaviour
 				continue;
 			}
 
-			camp.Npcs.ForEach(Kill);
 			_camps.RemoveAt(i);
+			Remove(camp);
 		}
 
 		foreach (var zone in zones)
 		{
 			AddMarkers(zone);
 
-			if (zone.Npcs is { Count: > 0 } npcs && !_camps.Exists(x => x.Zone == zone))
+			if (zone.Npcs is { Count: > 0 } npcs && !HasCamp(zone))
 			{
 				AddCamp(zone, npcs);
+			}
+		}
+	}
+
+	private bool HasCamp(MapZone zone)
+	{
+		foreach (var camp in _camps)
+		{
+			if (camp.Zone == zone)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static void Remove(Camp camp)
+	{
+		foreach (var npc in camp.Npcs)
+		{
+			Kill(npc);
+		}
+
+		Pool.Free(ref camp);
+	}
+
+	/// <summary>Takes players out of every zone, except for some.</summary>
+	private void LeaveZones(List<MapZone> except)
+	{
+		using var visitors = Pool.Get<PooledList<Visitor>>();
+
+		foreach (var visitor in _visitors.Values)
+		{
+			visitors.Add(visitor);
+		}
+
+		foreach (var visitor in visitors)
+		{
+			for (var i = visitor.Zones.Count - 1; i >= 0; i--)
+			{
+				if (except == null || !except.Contains(visitor.Zones[i]))
+				{
+					Leave(visitor, visitor.Zones[i]);
+				}
 			}
 		}
 	}
@@ -156,13 +222,7 @@ public class MapZoneTracker : FacepunchBehaviour
 			return;
 		}
 
-		foreach (var visitor in _visitors.Values.ToArray())
-		{
-			for (var i = visitor.Zones.Count - 1; i >= 0; i--)
-			{
-				Leave(visitor, visitor.Zones[i]);
-			}
-		}
+		LeaveZones(null);
 
 		foreach (var (_, marker) in _markers)
 		{
@@ -171,7 +231,12 @@ public class MapZoneTracker : FacepunchBehaviour
 
 		foreach (var camp in _camps)
 		{
-			camp.Npcs.ForEach(Kill);
+			Remove(camp);
+		}
+
+		foreach (var visitor in _visitors.Values)
+		{
+			Pool.Free(visitor);
 		}
 
 		_visitors.Clear();
@@ -252,6 +317,8 @@ public class MapZoneTracker : FacepunchBehaviour
 			{
 				Leave(visitor, visitor.Zones[i]);
 			}
+
+			Pool.Free(visitor);
 		}
 
 		_gone.Clear();
@@ -261,7 +328,7 @@ public class MapZoneTracker : FacepunchBehaviour
 	{
 		if (!_visitors.TryGetValue(player.userID, out var visitor))
 		{
-			_visitors[player.userID] = visitor = new Visitor();
+			_visitors[player.userID] = visitor = Pool.Get<Visitor>();
 		}
 
 		visitor.Player = player;
@@ -440,7 +507,8 @@ public class MapZoneTracker : FacepunchBehaviour
 		}
 
 		message = message.Replace("{player}", player.displayName).Replace("{zone}", zone.Name);
-		player.ShowToast(GameTip.Styles.Blue_Long, new Translate.Phrase(string.Empty, message));
+		_message.english = message;
+		player.ShowToast(GameTip.Styles.Blue_Long, _message);
 	}
 
 	private static readonly Translate.Phrase TravelPhrase = new("carbon.zone.travel", "Stay here to get to {0} in {1} seconds.");
@@ -543,7 +611,9 @@ public class MapZoneTracker : FacepunchBehaviour
 			return;
 		}
 
-		var camp = new Camp { Zone = zone, Prefab = npcs.Prefab };
+		var camp = Pool.Get<Camp>();
+		camp.Zone = zone;
+		camp.Prefab = npcs.Prefab;
 
 		for (var i = 0; i < npcs.Count; i++)
 		{

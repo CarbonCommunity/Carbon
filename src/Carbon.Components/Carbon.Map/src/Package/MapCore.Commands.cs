@@ -1,6 +1,8 @@
-﻿namespace Carbon.Core;
+﻿using Facepunch;
 
-public partial class CorePlugin
+namespace Carbon.Components;
+
+public partial class MapCore
 {
 	[ConsoleCommand("mapzones", "Prints the zones of the map, their rules and how many players are in them.")]
 	[AuthLevel(2)]
@@ -13,10 +15,10 @@ public partial class CorePlugin
 		}
 
 		using var body = new StringTable("#", "zone", "shape", "place", "rules", "players");
-		var players = new List<BasePlayer>();
+		using var players = Pool.Get<PooledList<BasePlayer>>();
 		var count = 1;
 
-		foreach (var zone in MapZones.All)
+		foreach (var zone in MapZones.List)
 		{
 			players.Clear();
 			MapZones.GetPlayers(zone, players);

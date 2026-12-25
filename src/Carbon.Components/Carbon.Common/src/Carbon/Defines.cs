@@ -87,6 +87,11 @@ public class Defines
 		_initializeCommandLine();
 		return Path.Combine(GetCarbonConfigFolder(), "config.webpanel.devices.json");
 	}
+	public static string GetMapReportsFile()
+	{
+		_initializeCommandLine();
+		return Path.Combine(GetDataFolder(), "map.reports.json");
+	}
 
 	public static string GetRootFolder()
 	{

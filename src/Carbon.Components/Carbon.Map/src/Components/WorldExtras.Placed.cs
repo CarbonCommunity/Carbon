@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using Facepunch;
+using Newtonsoft.Json;
 using Rust.Ai.Gen2;
 
 namespace Carbon.Components;
@@ -40,11 +41,16 @@ public static partial class WorldExtras
 
 	public class Placed
 	{
-		public EntityRef Entity { get; set; }
+		/// <summary>Its place in the map's list of prefabs.</summary>
+		public int Index { get; set; }
+		public uint Prefab { get; set; }
 		public string Path { get; set; }
 		public Vector3 Position { get; set; }
 		public Quaternion Rotation { get; set; }
 		public Vector3 Scale { get; set; }
+
+		/// <summary>Whether players see it at its scale. Rust shows them everything at full size.</summary>
+		public bool IsScaled { get; set; }
 		public PlacedKind Kind { get; set; }
 		public EntityData Options { get; set; }
 	}
@@ -60,7 +66,7 @@ public static partial class WorldExtras
 		public float DueAt;
 	}
 
-	private class Refill
+	private struct Refill
 	{
 		public ulong Id;
 		public LootData Loot;
@@ -75,6 +81,7 @@ public static partial class WorldExtras
 		_spawnPoints.Clear();
 		_excavators.Clear();
 		_spawners.Clear();
+		_cardReaders.Clear();
 
 		if (Data.Rules == null || serialization.world?.prefabs == null)
 		{
@@ -83,9 +90,11 @@ public static partial class WorldExtras
 
 		var spawnPointId = StringPool.Get(SpawnPointPrefab);
 		var excavatorId = StringPool.Get(ExcavatorPrefab);
-		var kinds = new Dictionary<uint, PlacedKind?>();
-		var spawners = new Dictionary<uint, bool>();
-		var options = new Dictionary<int, EntityData>();
+		var kinds = Pool.Get<Dictionary<uint, PlacedKind?>>();
+		var spawners = Pool.Get<Dictionary<uint, bool>>();
+		var options = Pool.Get<Dictionary<int, EntityData>>();
+		using var scaled = Pool.Get<PooledHashSet<int>>();
+		scaled.UnionWith(Data.Scaled ?? []);
 
 		foreach (var entity in Data.Entities ?? [])
 		{
@@ -136,17 +145,23 @@ public static partial class WorldExtras
 			options.TryGetValue(i, out var own);
 			var placed = new Placed
 			{
-				Entity = new EntityRef { Index = i, Prefab = prefab.id, Position = [position.x, position.y, position.z] },
+				Index = i,
+				Prefab = prefab.id,
 				Path = StringPool.Get(prefab.id),
 				Position = position,
 				Rotation = rotation,
 				Scale = prefab.scale,
+				IsScaled = scaled.Contains(i),
 				Kind = known,
 				Options = own
 			};
 			_placed.Add(placed);
 			_placedByIndex[i] = placed;
 		}
+
+		Pool.FreeUnmanaged(ref kinds);
+		Pool.FreeUnmanaged(ref spawners);
+		Pool.FreeUnmanaged(ref options);
 	}
 
 	/// <summary>Whether a prefab is there to spawn things, like the desks with keycards. Monuments look after theirs themselves.</summary>
@@ -165,15 +180,33 @@ public static partial class WorldExtras
 			return;
 		}
 
-		foreach (var group in handler.SpawnGroups.OfType<SpawnGroup>().ToArray())
-		{
-			var position = group.transform.position;
+		using var groups = Pool.Get<PooledList<SpawnGroup>>();
 
-			if (group.shouldBlockSpawnedEntitySaving && group.currentPopulation == 0 && _spawners.Any(x => Vector3.Distance(x, position) < SpawnerDistance))
+		foreach (var spawner in handler.SpawnGroups)
+		{
+			if (spawner is SpawnGroup { shouldBlockSpawnedEntitySaving: true, currentPopulation: 0 } group && IsNearSpawner(group.transform.position))
 			{
-				group.SpawnInitial();
+				groups.Add(group);
 			}
 		}
+
+		foreach (var group in groups)
+		{
+			group.SpawnInitial();
+		}
+	}
+
+	private static bool IsNearSpawner(Vector3 position)
+	{
+		foreach (var spawner in _spawners)
+		{
+			if (Vector3.Distance(spawner, position) < SpawnerDistance)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private static PlacedKind? GetKind(uint prefab)
@@ -235,11 +268,13 @@ public static partial class WorldExtras
 
 		foreach (var placed in _placed)
 		{
-			entities.TryGetValue(placed.Entity.Index, out var entity);
+			entities.TryGetValue(placed.Index, out var entity);
 
 			var minutes = GetRespawnMinutes(placed);
 
-			if (entity != null && placed.Kind == PlacedKind.Npc && minutes > 0f)
+			var isOwnNpc = IsOwnNpc(placed);
+
+			if (entity != null && placed.Kind == PlacedKind.Npc && (minutes > 0f || isOwnNpc))
 			{
 				// It came with the map, before there was anything to walk on. A new one finds its way.
 				entity.Kill();
@@ -248,10 +283,10 @@ public static partial class WorldExtras
 
 			if (entity != null)
 			{
-				Try(() => SetUp(placed, entity), placed.Entity);
+				Try((placed, entity), static x => SetUp(x.placed, x.entity), placed.Prefab, placed.Position);
 			}
 
-			if (minutes <= 0f)
+			if (minutes <= 0f && (!isOwnNpc || World.LoadedFromSave))
 			{
 				continue;
 			}
@@ -262,7 +297,7 @@ public static partial class WorldExtras
 			{
 				// NPCs aren't in the save, so there is one from the start again.
 				slot.DueAt = Engine.Time.realtimeSinceStartup + (placed.Kind == PlacedKind.Npc ? 1f :
-					_state.Due.TryGetValue(placed.Entity.Index, out var seconds) ? seconds : GetDelay(minutes));
+					_state.Due.TryGetValue(placed.Index, out var seconds) ? seconds : GetDelay(minutes));
 			}
 
 			_slots.Add(slot);
@@ -273,12 +308,37 @@ public static partial class WorldExtras
 		{
 			FillSpawners(handler);
 
-			var places = new HashSet<(uint, Vector3)>(_placed.Where(x => x.Kind != PlacedKind.Fixture).Select(x => (x.Entity.Prefab, x.Position)));
-			handler.SpawnIndividuals.RemoveAll(x => places.Contains((x.PrefabID, x.Position)));
+			using var places = Pool.Get<PooledHashSet<(uint, Vector3)>>();
+
+			foreach (var placed in _placed)
+			{
+				if (placed.Kind != PlacedKind.Fixture)
+				{
+					places.Add((placed.Prefab, placed.Position));
+				}
+			}
+
+			for (var i = handler.SpawnIndividuals.Count - 1; i >= 0; i--)
+			{
+				if (places.Contains((handler.SpawnIndividuals[i].PrefabID, handler.SpawnIndividuals[i].Position)))
+				{
+					handler.SpawnIndividuals.RemoveAt(i);
+				}
+			}
 		}
 
-		foreach (var arm in BaseNetworkable.serverEntities.OfType<ExcavatorArm>())
+		if (_excavators.Count == 0)
 		{
+			return;
+		}
+
+		foreach (var networkable in BaseNetworkable.serverEntities)
+		{
+			if (networkable is not ExcavatorArm arm)
+			{
+				continue;
+			}
+
 			// It swings between two directions of the world, also when the rest of the monument is turned.
 			foreach (var (position, yaw) in _excavators)
 			{
@@ -306,9 +366,28 @@ public static partial class WorldExtras
 			entity.EnableSaving(false);
 		}
 
+		// One from the save that has a scale already keeps it.
+		if (placed.IsScaled && !entity.networkEntityScale)
+		{
+			entity.transform.localScale = placed.Scale;
+			entity.networkEntityScale = true;
+			entity.SendNetworkUpdate();
+		}
+
 		if (entity is StabilityEntity stabilityEntity)
 		{
 			stabilityEntity.grounded = true;
+		}
+
+		if (entity is CardReader cardReader)
+		{
+			_cardReaders.Add(cardReader.net.ID.Value);
+
+			// Somebody had it open when the server went down.
+			if (cardReader.IsOn())
+			{
+				CloseReader(cardReader);
+			}
 		}
 	}
 
@@ -335,10 +414,10 @@ public static partial class WorldExtras
 				{
 					if (BaseNetworkable.serverEntities.Find(new NetworkableId(slot.Id)) == null)
 					{
-						slot.DueAt = now + GetDelay(slot.Minutes);
+						slot.DueAt = slot.Minutes > 0f ? now + GetDelay(slot.Minutes) : float.MaxValue;
 					}
 				}
-				else if (now >= slot.DueAt && Try(() => Respawn(slot), slot.Placed.Entity) && slot.DueAt != 0f)
+				else if (now >= slot.DueAt && Try(slot, static x => Respawn(x), slot.Placed.Prefab, slot.Placed.Position) && slot.DueAt != 0f)
 				{
 					// Something is in the way.
 					slot.DueAt = now + 30f;
@@ -363,6 +442,7 @@ public static partial class WorldExtras
 				}
 
 				refill.DueAt = now + GetDelay(refill.Loot.RefreshMinutes);
+				_refills[i] = refill;
 
 				if (!container.IsOpen())
 				{
@@ -382,7 +462,7 @@ public static partial class WorldExtras
 		}
 
 		// Whatever goes wrong from here would go wrong again right away.
-		slot.DueAt = Engine.Time.realtimeSinceStartup + GetDelay(slot.Minutes);
+		slot.DueAt = slot.Minutes > 0f ? Engine.Time.realtimeSinceStartup + GetDelay(slot.Minutes) : float.MaxValue;
 
 		var position = placed.Position;
 
@@ -399,13 +479,23 @@ public static partial class WorldExtras
 		if (placed.Scale != Vector3.one)
 		{
 			entity.transform.localScale = placed.Scale;
-			entity.networkEntityScale = true;
+			entity.networkEntityScale = placed.IsScaled;
+		}
+
+		if (IsOwnNpc(placed))
+		{
+			PrepareNpc(entity, FindNpc(placed.Options.Npc), FindRoute(placed.Options.Route));
 		}
 
 		entity.Spawn();
 		slot.Id = entity.net.ID.Value;
 		slot.DueAt = 0f;
 		SetUp(placed, entity);
+
+		if (IsOwnNpc(placed))
+		{
+			FollowNpc(placed, entity);
+		}
 
 		if (placed.Options != null)
 		{
@@ -421,11 +511,18 @@ public static partial class WorldExtras
 			return false;
 		}
 
-		var entities = Facepunch.Pool.Get<List<DecayEntity>>();
+		using var entities = Pool.Get<PooledList<DecayEntity>>();
 		Vis.Entities(placed.Position, 1.5f, entities);
-		var isBuiltOver = entities.Any(x => x.OwnerID != 0);
-		Facepunch.Pool.FreeUnmanaged(ref entities);
-		return !isBuiltOver;
+
+		foreach (var entity in entities)
+		{
+			if (entity.OwnerID != 0)
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/// <summary>Whether an entity stays although Rust finds nothing below it.</summary>
@@ -437,7 +534,20 @@ public static partial class WorldExtras
 		}
 
 		// While the server starts, nobody knows yet which ones it's about, and nothing else is there.
-		return Data is { IsApplied: false } || Has(Invincible, entity) || (entity.net != null && _slots.Any(x => x.Id == entity.net.ID.Value));
+		return Data is { IsApplied: false } || Has(Invincible, entity) || (entity.net != null && HasSlot(entity.net.ID.Value));
+	}
+
+	private static bool HasSlot(ulong id)
+	{
+		foreach (var slot in _slots)
+		{
+			if (slot.Id == id)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>One of the places the map has for players, null when it leaves that to Rust.</summary>
@@ -454,7 +564,20 @@ public static partial class WorldExtras
 
 	private static LootData FindLoot(string name)
 	{
-		return string.IsNullOrEmpty(name) ? null : Data?.Loot?.FirstOrDefault(x => x.Name == name);
+		if (string.IsNullOrEmpty(name) || Data?.Loot == null)
+		{
+			return null;
+		}
+
+		foreach (var loot in Data.Loot)
+		{
+			if (loot.Name == name)
+			{
+				return loot;
+			}
+		}
+
+		return null;
 	}
 
 	private static void ApplyLoot(BaseEntity entity, EntityData options, bool isNew)
@@ -511,13 +634,24 @@ public static partial class WorldExtras
 		inventory.Clear();
 		ItemManager.DoRemoves();
 
-		var left = (loot.Items ?? []).Where(x => x.Weight > 0f && ItemManager.FindItemDefinition(x.Item) != null).ToList();
+		using var left = Pool.Get<PooledList<LootItemData>>();
+		var weight = 0f;
+
+		foreach (var item in loot.Items ?? [])
+		{
+			if (item.Weight > 0f && ItemManager.FindItemDefinition(item.Item) != null)
+			{
+				left.Add(item);
+				weight += item.Weight;
+			}
+		}
+
 		var count = Mathf.Min(left.Count, Engine.Random.Range(loot.Min, Mathf.Max(loot.Min, loot.Max) + 1));
 		inventory.capacity = Mathf.Max(inventory.capacity, count);
 
 		for (; count > 0; count--)
 		{
-			var pick = Engine.Random.Range(0f, left.Sum(x => x.Weight));
+			var pick = Engine.Random.Range(0f, weight);
 			var index = 0;
 
 			while (index < left.Count - 1 && (pick -= left[index].Weight) > 0f)
@@ -527,6 +661,7 @@ public static partial class WorldExtras
 
 			var picked = left[index];
 			left.RemoveAt(index);
+			weight -= picked.Weight;
 			AddItem(inventory, picked, Engine.Random.Range(picked.Min, Mathf.Max(picked.Min, picked.Max) + 1));
 		}
 	}
@@ -561,9 +696,22 @@ public static partial class WorldExtras
 		}
 	}
 
+	private static ShopData FindShop(string name)
+	{
+		foreach (var shop in Data?.Shops ?? [])
+		{
+			if (shop.Name == name)
+			{
+				return shop;
+			}
+		}
+
+		return null;
+	}
+
 	private static void ApplyShop(BaseEntity entity, EntityData options)
 	{
-		if (entity is not NPCVendingMachine machine || string.IsNullOrEmpty(options.Shop) || Data.Shops?.FirstOrDefault(x => x.Name == options.Shop) is not { } shop)
+		if (entity is not NPCVendingMachine machine || string.IsNullOrEmpty(options.Shop) || FindShop(options.Shop) is not { } shop)
 		{
 			return;
 		}
@@ -625,17 +773,20 @@ public static partial class WorldExtras
 			return;
 		}
 
-		var state = new StateData { Map = GetStateKey() };
+		var state = _state;
+		state.Map = GetStateKey();
+		state.Ids.Clear();
+		state.Due.Clear();
 
 		foreach (var slot in _slots)
 		{
 			if (slot.DueAt != 0f)
 			{
-				state.Due[slot.Placed.Entity.Index] = Mathf.Max(0f, slot.DueAt - Engine.Time.realtimeSinceStartup);
+				state.Due[slot.Placed.Index] = Mathf.Max(0f, slot.DueAt - Engine.Time.realtimeSinceStartup);
 			}
 			else
 			{
-				state.Ids[slot.Placed.Entity.Index] = slot.Id;
+				state.Ids[slot.Placed.Index] = slot.Id;
 			}
 		}
 

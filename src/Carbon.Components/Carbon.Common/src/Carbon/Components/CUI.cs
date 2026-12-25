@@ -555,7 +555,7 @@ public readonly struct CUI : IDisposable
 				element.FadeIn = _defaultImage.FadeIn;
 				element.ItemId = _defaultImage.ItemId;
 				element.SkinId = _defaultImage.SkinId;
-				element.PpuMultiplier = _defaultImage.PpuMultiplier;
+				element.PixelsPerUnitMultiplier = _defaultImage.PixelsPerUnitMultiplier;
 				element.PlaceholderParentId = _defaultImage.PlaceholderParentId;
 				element.BlocksRaycast = _defaultImage.BlocksRaycast;
 				element.Enabled = _defaultImage.Enabled;
@@ -1384,7 +1384,7 @@ public static class CUIStatics
 		simpleImage.FadeIn = fadeIn;
 		simpleImage.Color = ProcessColor(color);
 		simpleImage.Slice = slice;
-		simpleImage.PpuMultiplier = ppuMultiplier;
+		simpleImage.PixelsPerUnitMultiplier = ppuMultiplier;
 		simpleImage.BlocksRaycast = blocksRaycast;
 		if (material != null) simpleImage.Material = material;
 		element.Components.Add(simpleImage);
@@ -1464,7 +1464,7 @@ public static class CUIStatics
 		rawImage.SkinId = skinID;
 		rawImage.FadeIn = fadeIn;
 		rawImage.Color = ProcessColor(color);
-		rawImage.PpuMultiplier = ppuMultiplier;
+		rawImage.PixelsPerUnitMultiplier = ppuMultiplier;
 		rawImage.BlocksRaycast = blocksRaycast;
 		if (material != null) rawImage.Material = material;
 		element.Components.Add(rawImage);

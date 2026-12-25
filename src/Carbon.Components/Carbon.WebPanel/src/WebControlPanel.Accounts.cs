@@ -60,8 +60,8 @@ public static partial class WebControlPanel
 		var name = read.String(60).Trim();
 		var permissions = Permissions.Deserialize(read);
 		// An account with a password that this one takes the place of.
-		var isReplacing = read.Bool();
-		var oldName = read.String(60);
+		var isReplacing = read.Unread > 0 && read.Bool();
+		var oldName = isReplacing ? read.String(60) : string.Empty;
 		if (!SteamSignIn.IsSteamId(steamId))
 		{
 			RpcResponse(read, "That isn't a Steam ID. It has 17 digits and starts with 7656119.");
@@ -284,6 +284,7 @@ public static partial class WebControlPanel
 				PermissionTypes.ContentEdit => account.Rights.content_edit,
 				PermissionTypes.FilesView => account.Rights.files_view,
 				PermissionTypes.FilesEdit => account.Rights.files_edit,
+				PermissionTypes.MapReports => account.Rights.map_reports,
 				_ => false
 			};
 		}
@@ -341,9 +342,11 @@ public static partial class WebControlPanel
 		public bool files_view = enabled;
 		/// <summary>Change, make, move and delete files of the server. Needs files_view.</summary>
 		public bool files_edit = enabled;
+		/// <summary>See what players reported on the map, and mark it as done.</summary>
+		public bool map_reports = enabled;
 
 		/// <summary>How many <see cref="Serialize"/> writes.</summary>
-		internal const int Count = 25;
+		internal const int Count = 26;
 
 		internal void Add(Permissions other)
 		{
@@ -372,6 +375,7 @@ public static partial class WebControlPanel
 			content_edit |= other.content_edit;
 			files_view |= other.files_view;
 			files_edit |= other.files_edit;
+			map_reports |= other.map_reports;
 		}
 
 		internal bool IsSame(Permissions other)
@@ -400,7 +404,8 @@ public static partial class WebControlPanel
 				&& content_view == other.content_view
 				&& content_edit == other.content_edit
 				&& files_view == other.files_view
-				&& files_edit == other.files_edit;
+				&& files_edit == other.files_edit
+				&& map_reports == other.map_reports;
 		}
 
 		public void Serialize(BridgeWrite write)
@@ -431,6 +436,7 @@ public static partial class WebControlPanel
 			write.WriteObject(content_edit);
 			write.WriteObject(files_view);
 			write.WriteObject(files_edit);
+			write.WriteObject(map_reports);
 		}
 
 		/// <summary>Reads how many there are and then each one. What a panel doesn't know yet stays off.</summary>
@@ -463,7 +469,8 @@ public static partial class WebControlPanel
 				content_view = Next(),
 				content_edit = Next(),
 				files_view = Next(),
-				files_edit = Next()
+				files_edit = Next(),
+				map_reports = Next()
 			};
 			// A newer panel can know more. Whatever comes after them has to be read from the right place.
 			for (left = Math.Min(left, 1000); left > 0;)
@@ -506,6 +513,7 @@ public static partial class WebControlPanel
 		ContentView,
 		ContentEdit,
 		FilesView,
-		FilesEdit
+		FilesEdit,
+		MapReports
 	}
 }
