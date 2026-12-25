@@ -245,7 +245,9 @@ public static partial class WorldExtras
 
 			var minutes = GetRespawnMinutes(placed);
 
-			if (entity != null && placed.Kind == PlacedKind.Npc && minutes > 0f)
+			var isOwnNpc = IsOwnNpc(placed);
+
+			if (entity != null && placed.Kind == PlacedKind.Npc && (minutes > 0f || isOwnNpc))
 			{
 				// It came with the map, before there was anything to walk on. A new one finds its way.
 				entity.Kill();
@@ -257,7 +259,7 @@ public static partial class WorldExtras
 				Try(() => SetUp(placed, entity), placed.Entity);
 			}
 
-			if (minutes <= 0f)
+			if (minutes <= 0f && (!isOwnNpc || World.LoadedFromSave))
 			{
 				continue;
 			}
@@ -360,7 +362,7 @@ public static partial class WorldExtras
 				{
 					if (BaseNetworkable.serverEntities.Find(new NetworkableId(slot.Id)) == null)
 					{
-						slot.DueAt = now + GetDelay(slot.Minutes);
+						slot.DueAt = slot.Minutes > 0f ? now + GetDelay(slot.Minutes) : float.MaxValue;
 					}
 				}
 				else if (now >= slot.DueAt && Try(() => Respawn(slot), slot.Placed.Entity) && slot.DueAt != 0f)
@@ -407,7 +409,7 @@ public static partial class WorldExtras
 		}
 
 		// Whatever goes wrong from here would go wrong again right away.
-		slot.DueAt = Engine.Time.realtimeSinceStartup + GetDelay(slot.Minutes);
+		slot.DueAt = slot.Minutes > 0f ? Engine.Time.realtimeSinceStartup + GetDelay(slot.Minutes) : float.MaxValue;
 
 		var position = placed.Position;
 
@@ -427,10 +429,20 @@ public static partial class WorldExtras
 			entity.networkEntityScale = placed.IsScaled;
 		}
 
+		if (IsOwnNpc(placed))
+		{
+			PrepareNpc(entity, FindNpc(placed.Options.Npc), FindRoute(placed.Options.Route));
+		}
+
 		entity.Spawn();
 		slot.Id = entity.net.ID.Value;
 		slot.DueAt = 0f;
 		SetUp(placed, entity);
+
+		if (IsOwnNpc(placed))
+		{
+			FollowNpc(placed, entity);
+		}
 
 		if (placed.Options != null)
 		{

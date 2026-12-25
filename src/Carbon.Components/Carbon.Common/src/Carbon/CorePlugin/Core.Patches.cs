@@ -127,4 +127,35 @@ public partial class CorePlugin
 			return !WorldExtras.FillLoot(__instance);
 		}
 	}
+
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(HumanNPC), nameof(HumanNPC.ApplyLoot))]
+	public class HumanNPC_ApplyLoot
+	{
+		public static bool Prefix(HumanNPC __instance, NPCPlayerCorpse corpse)
+		{
+			return !WorldExtras.FillCorpse(__instance, corpse);
+		}
+	}
+
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(ScarecrowNPC), nameof(ScarecrowNPC.ApplyLoot))]
+	public class ScarecrowNPC_ApplyLoot
+	{
+		public static bool Prefix(ScarecrowNPC __instance, NPCPlayerCorpse corpse)
+		{
+			return !WorldExtras.FillCorpse(__instance, corpse);
+		}
+	}
+
+	/// <summary>The newer NPCs have no inventory, so this is where their corpse gets one.</summary>
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(LootableCorpse), nameof(LootableCorpse.TakeFrom), typeof(BaseEntity), typeof(ItemContainer))]
+	public class LootableCorpse_TakeFrom
+	{
+		public static void Postfix(LootableCorpse __instance, BaseEntity fromEntity)
+		{
+			if (fromEntity is Rust.Ai.Gen2.BaseNPC2)
+			{
+				WorldExtras.FillCorpse(fromEntity, __instance);
+			}
+		}
+	}
 }

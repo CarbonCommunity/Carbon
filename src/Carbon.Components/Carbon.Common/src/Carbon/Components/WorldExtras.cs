@@ -4,12 +4,12 @@ namespace Carbon.Components;
 
 /// <summary>
 /// What a map holds besides what Rust reads: the cargo ship's route, Bradley patrols, connections between IO entities, loot,
-/// shops, what comes back after it's gone, zones, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
+/// shops, what comes back after it's gone, NPCs, zones, and options of entities. The Map Editor on Carbon's website writes it as JSON into the map file, as a map named <c>carbon</c>.
 /// </summary>
 public static partial class WorldExtras
 {
 	public const string MapName = "carbon";
-	public const int Version = 2;
+	public const int Version = 3;
 
 	/// <summary>The meters an entity may be from where the map has it. Rust moves some of them a little as they spawn.</summary>
 	public static float EntityDistance = 1f;
@@ -407,6 +407,12 @@ public static partial class WorldExtras
 			return;
 		}
 
+		if (options.Health is > 0f && entity is BaseCombatEntity { IsNpc: false } target)
+		{
+			target.OverrideMaxHealth(options.Health.Value);
+			target.SetHealth(options.Health.Value);
+		}
+
 		if (ulong.TryParse(options.Skin, out var skin) && skin != entity.skinID)
 		{
 			entity.skinID = skin;
@@ -619,6 +625,8 @@ public static partial class WorldExtras
 		[JsonProperty("rules")] public RulesData Rules { get; set; }
 		[JsonProperty("loot")] public LootData[] Loot { get; set; }
 		[JsonProperty("shops")] public ShopData[] Shops { get; set; }
+		[JsonProperty("npcs")] public NpcData[] Npcs { get; set; }
+		[JsonProperty("routes")] public RouteData[] Routes { get; set; }
 		[JsonProperty("zones")] public MapZone[] Zones { get; set; }
 
 		/// <summary>PNG files in Base64, each only once however many signs show it.</summary>
@@ -665,6 +673,15 @@ public static partial class WorldExtras
 
 		/// <summary>The name of the shop it is.</summary>
 		[JsonProperty("shop")] public string Shop { get; set; }
+
+		/// <summary>How much damage it takes, null for as much as the game has it. NPCs have theirs from their settings.</summary>
+		[JsonProperty("health")] public float? Health { get; set; }
+
+		/// <summary>The name of the settings an NPC has.</summary>
+		[JsonProperty("npc")] public string Npc { get; set; }
+
+		/// <summary>The name of the route an NPC walks.</summary>
+		[JsonProperty("route")] public string Route { get; set; }
 
 		/// <summary>Settings only some devices have, null when they're as the game has them.</summary>
 		[JsonProperty("device")] public DeviceData Device { get; set; }
