@@ -175,6 +175,7 @@ public sealed class Entrypoint
 		}
 
 		Carbon.Publicizer.Patch.InjectedFields.AddRange(PackageManifests.Fields);
+		PackageManifests.Fields.Clear();
 	}
 
 	public static void PerformPatch()
