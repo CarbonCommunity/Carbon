@@ -70,7 +70,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 	public List<CompilerException> Warnings = new();
 
 	private const string _internalCallHookPattern = @"override object InternalCallHook";
-	private const string _partialPattern = @" partial ";
+	private static readonly SyntaxToken _partialKeyword = SyntaxFactory.Token(
+		SyntaxFactory.TriviaList(SyntaxFactory.Space), SyntaxKind.PartialKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space));
 	private Stopwatch _stopwatch;
 	private List<ClassDeclarationSyntax> ClassList = new();
 	private static EmitOptions _emitOptions = new(debugInformationFormat: DebugInformationFormat.Embedded);
@@ -671,7 +672,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 			var parseOptions = PrepareSources(Sources, conditionals, InitialSource.ContextFileName ?? InitialSource.FileName);
 
 			var containsInternalCallHookOverride = Sources.Any(x =>
-				!string.IsNullOrEmpty(x.Content) && x.Content.Contains(_internalCallHookPattern));
+				!string.IsNullOrEmpty(x.Content) && x.Content.IndexOf(_internalCallHookPattern, StringComparison.Ordinal) >= 0);
 
 			var foundPluginClass = false;
 			var sourceTrees = new List<SyntaxTree>(Sources.Count);
@@ -681,21 +682,24 @@ public class ScriptCompilationThread : BaseThreadedJob
 				var tree = CSharpSyntaxTree.ParseText(
 					source.Content, options: parseOptions, source.FilePath, Encoding.UTF8);
 				var root = tree.GetCompilationUnitRoot();
-				var conditionalCount = conditionals.Count;
-
-				HookCaller.HandleVersionConditionals(root, conditionals);
-
-				if (conditionals.Count != conditionalCount)
+				if (HasVersionConditionals(source.Content))
 				{
-					parseOptions = parseOptions.WithPreprocessorSymbols(conditionals);
-					tree = CSharpSyntaxTree.ParseText(
-						source.Content, options: parseOptions, source.FilePath, Encoding.UTF8);
-					root = tree.GetCompilationUnitRoot();
+					var conditionalCount = conditionals.Count;
+
+					HookCaller.HandleVersionConditionals(root, conditionals);
+
+					if (conditionals.Count != conditionalCount)
+					{
+						parseOptions = parseOptions.WithPreprocessorSymbols(conditionals);
+						tree = CSharpSyntaxTree.ParseText(
+							source.Content, options: parseOptions, source.FilePath, Encoding.UTF8);
+						root = tree.GetCompilationUnitRoot();
+					}
 				}
 
 				sourceTrees.Add(tree);
 
-				if (InternalCallHook.FindPluginInfo(root, out var @namespace, out var namespaceIndex, out var classIndex, ClassList))
+				if (InternalCallHook.FindPluginInfo(root, out var @namespace, out _, out _, ClassList))
 				{
 					foundPluginClass = true;
 
@@ -703,13 +707,16 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 					if (!@class.Modifiers.Any(x => x.IsKind(SyntaxKind.PartialKeyword)))
 					{
-						@class = @class.WithModifiers(@class.Modifiers.Add(SyntaxFactory.ParseToken(_partialPattern)));
+						root = root.WithMembers(root.Members.Replace(@namespace, @namespace.WithMembers(
+							@namespace.Members.Replace(@class, @class.AddModifiers(_partialKeyword)))));
+
+						// Syntax errors only come out in the same order and place from a real parse
+						tree = root.ContainsDiagnostics
+							? CSharpSyntaxTree.ParseText(root.ToFullString(), options: parseOptions, source.FilePath, Encoding.UTF8)
+							: CSharpSyntaxTree.Create(root, parseOptions, source.FilePath, Encoding.UTF8);
 					}
 
-					root = root.WithMembers(root.Members.RemoveAt(namespaceIndex).Insert(namespaceIndex,
-						@namespace.WithMembers(@namespace.Members.RemoveAt(classIndex).Insert(classIndex, @class))));
-					trees.Insert(0, CSharpSyntaxTree.ParseText(
-						root.ToFullString(), options: parseOptions, source.FilePath, Encoding.UTF8));
+					trees.Insert(0, tree);
 				}
 				else
 				{
@@ -723,8 +730,10 @@ public class ScriptCompilationThread : BaseThreadedJob
 			{
 				_stopwatch.Start();
 
-				var completeBody = CSharpSyntaxTree.ParseText(
-					Sources.Select(x => x.Content).ToString("\n"), options: parseOptions, pdbFilename, Encoding.UTF8);
+				var completeBody = sourceTrees.Count == 1
+					? sourceTrees[0]
+					: CSharpSyntaxTree.ParseText(
+						Sources.Select(x => x.Content).ToString("\n"), options: parseOptions, pdbFilename, Encoding.UTF8);
 
 				InternalCallHook.GeneratePartial(completeBody.GetCompilationUnitRoot(), out var partialTree, parseOptions,
 					pdbFilename, ClassList, Defines.GetScriptDebugFolder(), Usings, references, sourceTrees);
