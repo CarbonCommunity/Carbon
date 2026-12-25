@@ -358,7 +358,7 @@ public sealed class BridgeRelay : IDisposable
 
 				ours.CancelAfter(Timeout.InfiniteTimeSpan);
 				WasReady = true;
-				Logger.Log($"Connected to the relay. ID for the Control Panel: {relay.Id}");
+				Logger.Log("Connected to the relay");
 
 				var receiving = ReceiveAll(buffer, ours.Token);
 				running = [receiving, SendAll(ours.Token), Watch(ours.Token)];
