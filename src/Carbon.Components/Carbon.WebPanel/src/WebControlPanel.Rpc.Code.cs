@@ -639,9 +639,7 @@ public static partial class WebControlPanel
 
 	private static string GetCodePath(string file)
 	{
-		var root = Path.GetFullPath(Defines.GetRustRootFolder()).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-		file = Path.GetFullPath(file);
-		return (file.StartsWith(root, PathEx.PathComparison) ? file.Substring(root.Length) : file).Replace(Path.DirectorySeparatorChar, '/');
+		return filePlaces.Value.GetPath(file);
 	}
 
 	/// <summary>What it knows about all those assemblies takes a lot of memory, so it goes when nobody is writing code.</summary>
