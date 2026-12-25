@@ -251,20 +251,21 @@ public class BaseHookable : Integrations.ITestable
 				instance = GetHarmonyInstance(order);
 			}
 
-			var count = instance?.GetPatchedMethods()?.Count();
-			if (count > 0)
+			var methods = instance == null ? [] : instance.GetPatchedMethods().ToArray();
+			if (methods.Length > 0 && !string.IsNullOrEmpty(category))
 			{
-				if (!string.IsNullOrEmpty(category))
+				instance.UnpatchCategory(category);
+			}
+			else
+			{
+				// UnpatchAll reads the patches of every patched method again
+				foreach (var method in methods)
 				{
-					instance.UnpatchCategory(category);
-				}
-				else
-				{
-					instance.UnpatchAll(MakeHarmonyId(order));
+					instance.Unpatch(method, HarmonyLib.HarmonyPatchType.All, instance.Id);
 				}
 			}
 			_harmonyInstanceCache.Remove(order);
-			return count.GetValueOrDefault();
+			return methods.Length;
 		}
 
 		return 0;
