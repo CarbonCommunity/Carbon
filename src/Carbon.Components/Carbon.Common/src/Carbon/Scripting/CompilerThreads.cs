@@ -2,6 +2,7 @@ using System.Diagnostics;
 
 namespace Carbon.Jobs;
 
+/// <summary>Its threads end when nothing is left, because the stack of a waiting one can keep its last compile in memory.</summary>
 internal static class CompilerThreads
 {
 	// Deeply nested plugin code overflows the default stack of a thread

@@ -498,12 +498,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 	}
 	protected override void StartThread()
 	{
-		if (Community.IsServerInitialized)
-		{
-			base.StartThread();
-			return;
-		}
-
 		CompilerThreads.Queue(stop =>
 		{
 			using (stop.Register(Abort))
