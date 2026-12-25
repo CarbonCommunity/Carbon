@@ -51,6 +51,8 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 	private static bool InitialOnEnable;
 	private static string _rustAssemblyChecksum;
 
+	// Compiling plugins read it on other threads, so it only gets replaced
+	private volatile HashSet<string> _hookNames = new();
 	private readonly Dictionary<string, HookEx> _hooksById = new();
 	private readonly Dictionary<string, List<HookEx>> _hooksByName = new();
 	private readonly Dictionary<string, List<HookEx>> _hooksByFullName = new();
@@ -199,6 +201,8 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 
 			LoadHooksFromFile(file);
 		}
+
+		_hookNames = GetHookNames();
 
 		if (_patches.Count > 0)
 		{
@@ -479,6 +483,7 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 			.Select(x => x.GetTypeInfo());
 
 		TaskStatus stats = LoadHooks(types);
+		_hookNames = GetHookNames();
 		if (stats.Total == 0) return;
 
 		if (!Community.Runtime.Config.Logging.ReducedLogging)
@@ -587,13 +592,13 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 
 	private IEnumerable<HookEx> Hooks => _patches.Concat(_dynamicHooks).Concat(_staticHooks).Concat(_metadataHooks);
 
+	private HashSet<string> GetHookNames() => new(Hooks.Select(x => x.HookName));
+
 	private IEnumerable<HookEx> GetHookByName(string name) => GetLoadedFromIndex(_hooksByName, name);
 
 	private IEnumerable<HookEx> GetHookByFullName(string name) => GetLoadedFromIndex(_hooksByFullName, name);
 
 	private HookEx GetHookById(string identifier) => identifier != null && _hooksById.TryGetValue(identifier, out var hook) && hook.IsLoaded ? hook : null;
-
-	private IEnumerable<HookEx> GetHookByNameAll(string name) => Hooks.Where(x => x.HookName.Equals(name)) ?? null;
 
 	private IEnumerable<HookEx> GetHookByFullNameAll(string name) => Hooks.Where(x => x.HookFullName.Equals(name)) ?? null;
 
@@ -601,7 +606,7 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 
 	internal bool IsHookLoaded(HookEx hook) => GetHookByFullName(hook.HookFullName).Any(x => x.HookFullName.Equals(hook.HookFullName) && x.TargetType == hook.TargetType && x.TargetMethod == hook.TargetMethod && (x.TargetMethodArgs?.SequenceEqual(hook.TargetMethodArgs) ?? true));
 
-	public bool IsHook(string hookName) => GetHookByNameAll(hookName).Any();
+	public bool IsHook(string hookName) => _hookNames.Contains(hookName);
 
 	public bool IsHookLoaded(string hookName) => GetHookByName(hookName).Any(IsHookLoaded);
 

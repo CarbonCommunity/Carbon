@@ -32,6 +32,18 @@ public static partial class ModLoader
 	/// <summary>Namespaces the compiler looks for plugin classes in.</summary>
 	public static HashSet<string> PluginNamespaces { get; } = ["Carbon.Plugins"];
 
+	/// <summary>Doesn't create the attribute, because one with a broken version throws.</summary>
+	internal static bool IsPluginType(Type type)
+	{
+		return !string.IsNullOrEmpty(type.Namespace) && PluginNamespaces.Contains(type.Namespace) && type.IsDefined(typeof(InfoAttribute), true);
+	}
+
+	internal static bool IsPluginType(Type type, out InfoAttribute info)
+	{
+		info = IsPluginType(type) ? type.GetCustomAttribute<InfoAttribute>(true) : null;
+		return info != null;
+	}
+
 	public static bool IsPluginBaseType(Type type) => type != null && PluginBaseTypes.Contains(type);
 
 	public static CompilationResult GetCompilationResult(string file, bool clear = false)

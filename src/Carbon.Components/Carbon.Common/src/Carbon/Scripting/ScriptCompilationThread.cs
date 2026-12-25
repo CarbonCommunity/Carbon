@@ -817,6 +817,11 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 			foreach (var type in Assembly.GetTypes())
 			{
+				if (!ModLoader.IsPluginType(type))
+				{
+					continue;
+				}
+
 				var hooks = new List<uint>();
 				var hookMethods = new List<HookMethodAttribute>();
 				var pluginReferences = new List<PluginReferenceAttribute>();
@@ -827,21 +832,16 @@ public class ScriptCompilationThread : BaseThreadedJob
 				foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance |
 				                                       BindingFlags.NonPublic))
 				{
-					if (InternalCallHook.HasRefLikeSignature(method))
-					{
-						continue;
-					}
-
 					if (Community.Runtime.HookManager.IsHook(method.Name))
 					{
-						var hash = HookStringPool.GetOrAdd(method.Name);
+						var hash = HookStringPool.Hash(method.Name);
 
-						if (!hooks.Contains(hash)) hooks.Add(hash);
+						if (!hooks.Contains(hash) && !InternalCallHook.HasRefLikeSignature(method)) hooks.Add(hash);
 					}
 					else
 					{
 						var attribute = method.GetCustomAttribute<HookMethodAttribute>();
-						if (attribute == null) continue;
+						if (attribute == null || InternalCallHook.HasRefLikeSignature(method)) continue;
 
 						attribute.Method = method;
 						hookMethods.Add(attribute);
