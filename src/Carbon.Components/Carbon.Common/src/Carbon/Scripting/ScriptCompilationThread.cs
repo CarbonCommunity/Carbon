@@ -79,7 +79,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 	private static EmitOptions _emitOptions = new(debugInformationFormat: DebugInformationFormat.Embedded);
 	private static ConcurrentDictionary<string, CachedAssembly> _compilationCache = new();
 	private static Dictionary<string, PortableExecutableReference> _referenceCache = new();
-	private static readonly HashSet<string> _missingBootReferences = new();
+	private static readonly HashSet<string> _missingReferences = new();
 	private static readonly Dictionary<string, PortableExecutableReference> _extensionReferenceCache = new(
 		PathEx.PathComparison == StringComparison.OrdinalIgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 	private static readonly Dictionary<string, (byte[] raw, PortableExecutableReference reference)> _moduleReferenceCache = new();
@@ -123,19 +123,21 @@ public class ScriptCompilationThread : BaseThreadedJob
 			}
 		}
 	}
+	/// <summary>What wasn't there for the last plugins can be there by now.</summary>
+	internal static void ClearMissingReferences() => _missingReferences.Clear();
 	private static void _injectReference(string id, string name, List<MetadataReference> references, string[] directories, bool allowCache = true)
 	{
 		if (allowCache && _referenceCache.TryGetValue(name, out var reference))
 		{
 			references.Add(reference);
 		}
-		else if (Community.IsServerInitialized || !_missingBootReferences.Contains(name))
+		else if (!_missingReferences.Contains(name))
 		{
 			var assembly = Community.Runtime.AssemblyEx.Find(name, directories);
 
 			if (assembly == null)
 			{
-				_missingBootReferences.Add(name);
+				_missingReferences.Add(name);
 				return;
 			}
 

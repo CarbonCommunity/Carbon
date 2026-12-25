@@ -1,4 +1,5 @@
 ﻿using Carbon.Events;
+using Carbon.Jobs;
 using Carbon.Profiler;
 using Facepunch;
 using Newtonsoft.Json;
@@ -774,6 +775,8 @@ public static partial class ModLoader
 	public static void OnPluginProcessFinished()
 	{
 		var temp = Facepunch.Pool.Get<List<string>>();
+
+		ScriptCompilationThread.ClearMissingReferences();
 
 		if (CanRetryRequirees)
 		{
