@@ -149,7 +149,7 @@ public class Config
 
 	public class AnalyticsConfig
 	{
-		/// <summary>Sends anonymous numbers like the Carbon version, operating system and plugin count to the Carbon team.</summary>
+		/// <summary>Sends anonymous numbers like the Carbon version, operating system and plugin count to the Carbon team, and which plugins fail or are slow.</summary>
 		public bool Enabled = true;
 	}
 

@@ -61,6 +61,8 @@ public partial class CorePlugin
 
 		Logger.Log($"Shutting down Carbon..");
 
+		Community.Runtime.Analytics.SessionEnd();
+
 		ShuttingDown?.Invoke();
 
 		using var plugins = Pool.Get<PooledList<Plugin>>();
