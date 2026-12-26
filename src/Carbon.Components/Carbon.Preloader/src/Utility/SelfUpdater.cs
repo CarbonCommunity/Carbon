@@ -59,11 +59,11 @@ public static class SelfUpdater
 		ReleaseType.Edge => $"edge{TagSuffix}_build",
 		ReleaseType.Experimental => $"experimental{TagSuffix}_build",
 		ReleaseType.RustRelease => $"release{TagSuffix}_build",
-		ReleaseType.RustStaging => $"rustbeta_staging{TagSuffix}_build",
-		ReleaseType.RustAux01 => $"rustbeta_aux01{TagSuffix}_build",
-		ReleaseType.RustAux02 => $"rustbeta_aux02{TagSuffix}_build",
-		ReleaseType.RustAux03 => $"rustbeta_aux03{TagSuffix}_build",
-		ReleaseType.RustAux04 => $"rustbeta_aux04{TagSuffix}_build",
+		ReleaseType.RustStaging => $"staging{TagSuffix}_build",
+		ReleaseType.RustAux01 => $"aux01{TagSuffix}_build",
+		ReleaseType.RustAux02 => $"aux02{TagSuffix}_build",
+		ReleaseType.RustAux03 => $"aux03{TagSuffix}_build",
+		ReleaseType.RustAux04 => $"aux04{TagSuffix}_build",
 		ReleaseType.Production => $"production{TagSuffix}_build",
 		_ => throw new ArgumentOutOfRangeException()
 	};

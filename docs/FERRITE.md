@@ -27,7 +27,7 @@ version, and their notes link to each other. The Ferrite branch follows the Rust
 
 | Carbon branch | Rust branch | Unity release | Ferrite branch | Ferrite release |
 | --- | --- | --- | --- | --- |
-| `rust_beta/staging` | `staging` | `rustbeta_staging_build` | `new-engine-staging` | `rustbeta_staging_ferrite_build` |
+| `staging` | `staging` | `staging_build` | `new-engine-staging` | `staging_ferrite_build` |
 | `release` | `release` | `release_build` | `new-engine-release` | `release_ferrite_build` |
 | `production` | `release` | `production_build` | `new-engine-release` | `production_ferrite_build` |
 | `main` | `release` | `edge_build` | `new-engine-release` | `edge_ferrite_build` |
