@@ -23,7 +23,7 @@ public static partial class WebControlPanel
 	private static void RPC_Accounts(BridgeRead read)
 	{
 		var write = StartRpcResponse();
-		Account[] all = [ownerAccount, .. config.Accounts.Where(x => SteamSignIn.IsSteamId(x.SteamId)), .. config.WebAccounts];
+		Account[] all = [ownerAccount, .. config.Accounts.Where(x => SteamSignIn.IsSteamId(x.SteamId))];
 		write.WriteObject(all.Length);
 		for (int i = 0; i < all.Length; i++)
 		{
@@ -59,9 +59,6 @@ public static partial class WebControlPanel
 		var steamId = read.String().Trim();
 		var name = read.String(60).Trim();
 		var permissions = Permissions.Deserialize(read);
-		// An account with a password that this one takes the place of.
-		var isReplacing = read.Unread > 0 && read.Bool();
-		var oldName = isReplacing ? read.String(60) : string.Empty;
 		if (!SteamSignIn.IsSteamId(steamId))
 		{
 			RpcResponse(read, "That isn't a Steam ID. It has 17 digits and starts with 7656119.");
@@ -90,11 +87,6 @@ public static partial class WebControlPanel
 		Logger.Log($"{ownerAccount.Name} saved the Control Panel account of {name} [{steamId}]");
 
 		RefreshRights();
-		if (isReplacing && FindPasswordAccountByName(oldName) is { } old)
-		{
-			RemovePasswordAccount(old);
-			Logger.Log($"The password of {oldName} doesn't work anymore, {name} [{steamId}] signs in with Steam");
-		}
 		RpcResponse(read, string.Empty);
 	}
 
@@ -103,14 +95,6 @@ public static partial class WebControlPanel
 	private static void RPC_RemoveAccount(BridgeRead read)
 	{
 		var steamId = read.String().Trim();
-		var name = read.String(60);
-		if (steamId.Length == 0 && FindPasswordAccountByName(name) is { } old)
-		{
-			RemovePasswordAccount(old);
-			Logger.Log($"{ownerAccount.Name} removed the Control Panel account of {name}, which had a password");
-			RpcResponse(read, string.Empty);
-			return;
-		}
 		var account = Array.Find(config.Accounts, x => x.SteamId == steamId);
 		if (account == null)
 		{
@@ -239,17 +223,6 @@ public static partial class WebControlPanel
 
 		[JsonIgnore]
 		public bool IsOwner { get; internal set; }
-
-		/// <summary>For Newtonsoft: the ones with a password have none.</summary>
-		public bool ShouldSerializeSteamId()
-		{
-			return this is not PasswordAccount;
-		}
-
-		public bool ShouldSerializeGroups()
-		{
-			return this is not PasswordAccount;
-		}
 
 		public static bool HasPermission(BridgeConnection connection, PermissionTypes permission)
 		{

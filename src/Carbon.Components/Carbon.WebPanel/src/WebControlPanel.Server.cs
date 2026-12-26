@@ -153,7 +153,8 @@ public static partial class WebControlPanel
 			return true;
 		}
 
-		public override bool UsesPassword => HasPasswords;
+		/// <summary>Panels that send one get told that they need Steam.</summary>
+		public override bool UsesPassword => false;
 
 		/// <summary>Everyone may connect. Until they are signed in they can't do anything else, see WebControlPanel.Login.cs</summary>
 		public override bool SignsInLater => true;
@@ -165,26 +166,12 @@ public static partial class WebControlPanel
 
 		public override bool OnSocketValidate(IWebSocketConnection socket)
 		{
-			var password = GetPassword(socket);
-			// When nobody has a password anymore, the one that sent it gets told.
-			if (password.Length == 0 || !HasPasswords)
-			{
-				return true;
-			}
-			var group = BridgeRelay.GroupOf(socket.ConnectionInfo.ClientIpAddress);
-			if (HasGuessedTooMuch(group))
-			{
-				return false;
-			}
-			if (FindPasswordAccount(password) != null)
-			{
-				return true;
-			}
-			CountWrongPassword(group);
-			return false;
+			return true;
 		}
 
-		/// <summary>Passwords come in the path. They are from before connections to the port were encrypted, and so are the panels that send them.</summary>
+		/// <summary>
+		/// Panels sent a password in the path before connections to the port were encrypted. It doesn't get anyone in, but this way they hear that they need Steam.
+		/// </summary>
 		protected override bool MayBePlain(IWebSocketConnection socket)
 		{
 			return GetPassword(socket).Length > 0;
@@ -192,14 +179,7 @@ public static partial class WebControlPanel
 
 		public override void OnBridgeConnection(BridgeConnection connection)
 		{
-			var password = GetPassword(connection.Socket);
-			if (FindPasswordAccount(password) is { } account)
-			{
-				Analytics.webcontrolpanel_clientconnect();
-				connection.Reference = account;
-				return;
-			}
-			connection.Reference = new PendingLogin { HasPassword = password.Length > 0 };
+			connection.Reference = new PendingLogin { HasPassword = GetPassword(connection.Socket).Length > 0 };
 		}
 
 		public override void OnBridgeDisconnection(BridgeConnection connection)
