@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using Carbon.Core;
 using Carbon.Extensions;
 using Mono.Cecil;
+using Newtonsoft.Json;
 
 namespace Doorstop.Utility;
 
@@ -29,12 +30,12 @@ public static class SelfUpdater
 	{
 		ReleaseType.Edge => "edge_build",
 		ReleaseType.Experimental => "experimental_build",
-		ReleaseType.RustRelease => "rustbeta_release_build",
-		ReleaseType.RustStaging => "rustbeta_staging_build",
-		ReleaseType.RustAux01 => "rustbeta_aux01_build",
-		ReleaseType.RustAux02 => "rustbeta_aux02_build",
-		ReleaseType.RustAux03 => "rustbeta_aux03_build",
-		ReleaseType.RustAux04 => "rustbeta_aux04_build",
+		ReleaseType.RustRelease => "release_build",
+		ReleaseType.RustStaging => "staging_build",
+		ReleaseType.RustAux01 => "aux01_build",
+		ReleaseType.RustAux02 => "aux02_build",
+		ReleaseType.RustAux03 => "aux03_build",
+		ReleaseType.RustAux04 => "aux04_build",
 		ReleaseType.Production => "production_build",
 		_ => throw new ArgumentOutOfRangeException()
 	};
@@ -110,7 +111,7 @@ public static class SelfUpdater
 	{
 		var versionOverride = GetVersionOverride();
 		var hasVersionOverride = !string.IsNullOrEmpty(versionOverride);
-		var version = Versions.GetVersion(Tag);
+		var version = GetPublishedVersion();
 
 		if (version == null || string.IsNullOrEmpty(version.Version))
 		{
@@ -304,6 +305,38 @@ public static class SelfUpdater
 		var gotVersions = OsEx.ExecuteProcess("curl", $"-s -H \"Cache-Control: no-store, no-cache, must-revalidate, max-age=0\" -H \"Pragma: no-cache\" -fSL -o \"{tempPath}\" \"{CarbonVersionsEndpoint}\"");
 
 		return gotVersions && Versions.Init(System.IO.File.ReadAllText(tempPath));
+	}
+
+	/// <summary>Latest version of this build's tag, from GitHub's release when Carbon's API is unreachable or doesn't list it.</summary>
+	internal static Versions.VersionValue GetPublishedVersion()
+	{
+		var version = Versions.GetVersion(Tag);
+
+		return string.IsNullOrEmpty(version?.Version) ? GetGithubVersion() : version;
+	}
+
+	internal static Versions.VersionValue GetGithubVersion()
+	{
+		var tempPath = Path.Combine(Defines.GetTempFolder(), "version.info");
+		var url = $"https://github.com/{Repository}/releases/download/{Tag}/Carbon.{Platform}.{Target}.info";
+
+		try
+		{
+			System.IO.File.Delete(tempPath);
+
+			if (!OsEx.ExecuteProcess("curl", $"-s -fSL -o \"{tempPath}\" \"{url}\"") || !System.IO.File.Exists(tempPath))
+			{
+				return null;
+			}
+
+			var version = JsonConvert.DeserializeObject<Versions.VersionValue>(System.IO.File.ReadAllText(tempPath));
+			return string.IsNullOrEmpty(version?.Version) ? null : version;
+		}
+		catch (Exception ex)
+		{
+			Logger.Error($" Failed reading the Carbon version from '{url}'", ex);
+			return null;
+		}
 	}
 
 	internal static string GithubReleaseUrl()
