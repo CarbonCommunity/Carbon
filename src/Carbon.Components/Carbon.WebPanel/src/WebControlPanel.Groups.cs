@@ -182,7 +182,7 @@ public static partial class WebControlPanel
 	/// <summary>Works out again what everyone may do, and tells the open panels of those it changed for.</summary>
 	private static void RefreshRights()
 	{
-		foreach (var account in config.Accounts.Concat(config.WebAccounts))
+		foreach (var account in config.Accounts)
 		{
 			var rights = new Permissions(false);
 			rights.Add(account.Permissions);

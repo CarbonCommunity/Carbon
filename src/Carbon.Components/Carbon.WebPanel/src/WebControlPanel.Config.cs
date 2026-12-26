@@ -1,5 +1,6 @@
 ﻿using Facepunch;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Carbon;
 
@@ -14,7 +15,9 @@ public static partial class WebControlPanel
 			RefreshOwner();
 			return;
 		}
-		config = JsonConvert.DeserializeObject<Config>(File.ReadAllText(configFile)) ?? new();
+		var text = File.ReadAllText(configFile);
+		config = JsonConvert.DeserializeObject<Config>(text) ?? new();
+		WarnAboutOldAccounts(text);
 		config.Accounts = [.. (config.Accounts ?? []).Where(x => x != null)];
 		foreach (var account in config.Accounts)
 		{
@@ -26,7 +29,6 @@ public static partial class WebControlPanel
 			}
 		}
 		config.Owner = config.Owner?.Trim() ?? string.Empty;
-		LoadPasswords();
 		LoadGroups();
 		RefreshOwner();
 		RefreshRights();
@@ -35,6 +37,18 @@ public static partial class WebControlPanel
 		// Save the config in case we change the config structure
 		SaveConfig();
 		RestartServer();
+	}
+
+	/// <summary>Accounts had a password once. Saving the config drops them, so this is the only time anyone hears who they were.</summary>
+	private static void WarnAboutOldAccounts(string text)
+	{
+		if (JsonConvert.DeserializeObject<JObject>(text)?["WebAccounts"] is not JArray { Count: > 0 } old)
+		{
+			return;
+		}
+		var names = old.OfType<JObject>().Select(x => x["Name"]?.ToString()).Where(x => !string.IsNullOrEmpty(x));
+		Logger.Warn($"The Control Panel has no passwords anymore, everyone signs in with Steam. These accounts are gone from config.webpanel.json: {string.Join(", ", names)}. "
+			+ "The owner can add them again with a Steam ID in the panel, under Accounts. c.webpanel.setowner makes a Steam ID the owner");
 	}
 
 	public static void SaveConfig()
@@ -66,7 +80,6 @@ public static partial class WebControlPanel
 			{
 				Logger.Warn("The Control Panel has no owner, who signs in with Steam and manages the accounts. Run c.webpanel.setowner with your Steam ID");
 			}
-			WarnAboutPasswords();
 			(server ??= new Server()).Start(serverInfo);
 			if (Community.IsServerInitialized && !MAPINFO_CACHE.IsValid())
 			{
