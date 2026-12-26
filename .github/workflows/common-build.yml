@@ -109,50 +109,50 @@ jobs:
               MAJOR_VER="2.0"
               RELEASE_NAME="Production"
               ;;
-            "rust_beta/aux01")
+            "aux01")
               API_ID="aux01"
               BUILD_DEFINE="RUST_AUX01"
-              TAG_NAME="rustbeta_aux01_build"
+              TAG_NAME="aux01_build"
               UPDATE_ARG="aux01-staging"
               MAJOR_VER="2.5"
               RELEASE_NAME="Rust (Aux01)"
               ;;
-            "rust_beta/aux02")
+            "aux02")
               API_ID="aux02"
               BUILD_DEFINE="RUST_AUX02"
-              TAG_NAME="rustbeta_aux02_build"
+              TAG_NAME="aux02_build"
               UPDATE_ARG="aux02"
               MAJOR_VER="2.6"
               RELEASE_NAME="Rust (Aux02)"
               ;;
-            "rust_beta/aux03")
+            "aux03")
               API_ID="aux03"
               BUILD_DEFINE="RUST_AUX03"
-              TAG_NAME="rustbeta_aux03_build"
+              TAG_NAME="aux03_build"
               UPDATE_ARG="aux03"
               MAJOR_VER="2.7"
               RELEASE_NAME="Rust (Aux03)"
               ;;
-            "rust_beta/aux04")
+            "aux04")
               API_ID="aux04"
               BUILD_DEFINE="RUST_AUX04"
-              TAG_NAME="rustbeta_aux04_build"
+              TAG_NAME="aux04_build"
               UPDATE_ARG="aux04"
               MAJOR_VER="2.8"
               RELEASE_NAME="Rust (Aux04)"
               ;;
-            "rust_beta/staging")
+            "staging")
               API_ID="staging"
               BUILD_DEFINE="RUST_STAGING"
-              TAG_NAME="rustbeta_staging_build"
+              TAG_NAME="staging_build"
               UPDATE_ARG="staging"
               MAJOR_VER="2.3"
               RELEASE_NAME="Rust (Staging)"
               ;;
-            "rust_beta/release")
+            "release")
               API_ID="release"
               BUILD_DEFINE="RUST_RELEASE"
-              TAG_NAME="rustbeta_release_build"
+              TAG_NAME="release_build"
               UPDATE_ARG="release"
               NATIVE_MODE="both"
               CS_MODE="full"

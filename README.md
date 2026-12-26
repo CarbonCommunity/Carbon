@@ -6,10 +6,10 @@
   <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/experimental_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/experimental-build.yml/badge.svg" /></a>
   <a href="https://github.com/CarbonCommunity/Carbon/releases/latest"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/production-build.yml/badge.svg" /></a>
   <br />
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_staging_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-staging-build.yml/badge.svg" /></a>
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_release_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-release-build.yml/badge.svg" /></a>
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux01_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-aux01-build.yml/badge.svg" /></a>
-    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux02_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-aux02-build.yml/badge.svg" /></a>
+    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/staging_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-staging-build.yml/badge.svg" /></a>
+    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/release_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-release-build.yml/badge.svg" /></a>
+    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/aux01_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-aux01-build.yml/badge.svg" /></a>
+    <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/aux02_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/rust-aux02-build.yml/badge.svg" /></a>
   <br />
   <a href="https://github.com/CarbonCommunity/Carbon/releases/tag/profiler_build"><img src="https://github.com/CarbonCommunity/Carbon/actions/workflows/profiler-build.yml/badge.svg" /></a>
   <a href="https://github.com/CarbonCommunity/Carbon/blob/main/LICENSE"><img alt="GitHub" src="https://img.shields.io/github/license/CarbonCommunity/Carbon" /></a>
@@ -52,15 +52,15 @@ The following branches are shared across all Component and Hook projects and syn
 - `production` branch is the primary (live) branch of Carbon and [main release](https://github.com/CarbonCommunity/Carbon/releases/tag/production_build) is built off of.
   - Used against Rust `public` branch or `release` on Rust wipe day.
   - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/production_build), gets updated twice times a month, excluding important hotfix patches.
-- `rust_beta/staging` is often times synced up with `main` and has changes that might come to Rust `release|public` branch in a future update, which can contain mandatory changes to Carbon to address the Rust changes.
+- `staging` is often times synced up with `main` and has changes that might come to Rust `release|public` branch in a future update, which can contain mandatory changes to Carbon to address the Rust changes.
   - Used against Rust `staging` branch.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_staging_build), gets updated a few times a month. Usually only hooks get updated. Mainly merged from `develop`.
-- `rust_beta/aux01` is often times synced up with `rust_beta/staging` and is minimally supported, just enough to be able to run Carbon on AUX01. This Rust branch is extremely unstable and contains things that may or may not ever be merged to the main version of Rust.
+  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/staging_build), gets updated a few times a month. Usually only hooks get updated. Mainly merged from `develop`.
+- `aux01` is often times synced up with `staging` and is minimally supported, just enough to be able to run Carbon on AUX01. This Rust branch is extremely unstable and contains things that may or may not ever be merged to the main version of Rust.
   - Used against Rust `aux01` branch. The staging branch beta client is not always available.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux01_build), gets updated a few times a month. Usually only hooks get updated.
-- `rust_beta/aux02` is often times synced up with `rust_beta/staging` and is minimally supported, just enough to be able to run Carbon on AUX02. This Rust branch is extremely unstable and contains things that may or may not ever be merged to the main version of Rust.
+  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/aux01_build), gets updated a few times a month. Usually only hooks get updated.
+- `aux02` is often times synced up with `staging` and is minimally supported, just enough to be able to run Carbon on AUX02. This Rust branch is extremely unstable and contains things that may or may not ever be merged to the main version of Rust.
   - Used against Rust `aux02` branch. The staging branch beta client is not always available.
-  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_aux02_build), gets updated a few times a month. Usually only hooks get updated.
+  - Public [build](https://github.com/CarbonCommunity/Carbon/releases/tag/aux02_build), gets updated a few times a month. Usually only hooks get updated.
 
 ### Components
 - [Carbon.Preloader](./src/Carbon.Components/Carbon.Preloader): Runtime preloader of dependencies and responsible for the self-updating process. It invokes Carbon.Startup.

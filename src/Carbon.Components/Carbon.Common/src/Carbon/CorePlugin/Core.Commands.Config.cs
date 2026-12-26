@@ -251,7 +251,7 @@ public partial class CorePlugin
 		if (!arg.HasArgs())
 		{
 			arg.ReplyWith($"Version override change syntax:\n" +
-			              $"eg. c.changeversion rustbeta_staging Debug\n" +
+			              $"eg. c.changeversion staging Debug\n" +
 			              $"eg. c.changeversion production Minimal\n"+
 			              $"eg. c.changeversion reset\n" +
 			              $"NOTE: When you've set the version override, self updating will enable itself automatically as it's required for the version change process.");
