@@ -12,10 +12,10 @@ jobs:
       contents: write
     with:
       # noinspection UndefinedParamsPresent
-      GIT_BRANCH: rust_beta/release
+      GIT_BRANCH: release
       # noinspection UndefinedParamsPresent
       RELEASE_BODY: |
-        This is a manually triggered development build of Carbon based on the `rust_beta/release` branch.
+        This is a manually triggered development build of Carbon based on the `release` branch.
         This build might and probably will be very unstable and its sole purpose is for testing and/or exploring Rust's future update features in a modded environment.
 
         This build is targeted at developers or testers.

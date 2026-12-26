@@ -30,11 +30,11 @@ on:
           - main
           - experimental
           - production
-          - rust_beta/release
-          - rust_beta/staging
-          - rust_beta/aux01
-          - rust_beta/aux02
-          - rust_beta/aux03
+          - release
+          - staging
+          - aux01
+          - aux02
+          - aux03
 
 jobs:
   configure:
@@ -64,24 +64,24 @@ jobs:
               DOWNLOAD_ID="production_build"
               BUILD_CONFIG="Release"
               ;;
-            "rust_beta/aux01")
-              DOWNLOAD_ID="rustbeta_aux01_build"
+            "aux01")
+              DOWNLOAD_ID="aux01_build"
               RUST_BRANCH="aux01"
               ;;
-            "rust_beta/aux02")
-              DOWNLOAD_ID="rustbeta_aux02_build"
+            "aux02")
+              DOWNLOAD_ID="aux02_build"
               RUST_BRANCH="aux02"
               ;;
-            "rust_beta/aux03")
-              DOWNLOAD_ID="rustbeta_aux03_build"
+            "aux03")
+              DOWNLOAD_ID="aux03_build"
               RUST_BRANCH="aux03"
               ;;
-            "rust_beta/staging")
-              DOWNLOAD_ID="rustbeta_staging_build"
+            "staging")
+              DOWNLOAD_ID="staging_build"
               RUST_BRANCH="staging"
               ;;
-            "rust_beta/release")
-              DOWNLOAD_ID="rustbeta_release_build"
+            "release")
+              DOWNLOAD_ID="release_build"
               RUST_BRANCH="release"
               ;;
             *)
