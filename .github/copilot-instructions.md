@@ -158,7 +158,7 @@ Carbon tracks specific Rust release channels. Open PRs against the branch matchi
 - `experimental` — experimental features, usually synced with `main`.
 - `production` — live release branch (Rust `public`/`release` on wipe day).
 - `release` — tracks Rust `release`; built on every push.
-- `rust_beta/staging`, `rust_beta/aux01`, `rust_beta/aux02` — track Rust `staging`/`aux*` beta branches.
+- `staging`, `aux01`, `aux02` — track Rust `staging`/`aux*` beta branches.
 
 When unsure, target `main`.
 

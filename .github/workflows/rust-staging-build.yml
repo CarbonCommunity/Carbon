@@ -9,7 +9,7 @@ on:
     - cron: "00 19 * * *"
   push:
     branches:
-      - rust_beta/staging
+      - staging
 
     paths-ignore:
       - ".github/**/*"
@@ -21,16 +21,16 @@ on:
 
 jobs:
   call-common:
-    uses: CarbonCommunity/Carbon/.github/workflows/common-build.yml@rust_beta/staging
+    uses: CarbonCommunity/Carbon/.github/workflows/common-build.yml@staging
     name: Build
     permissions:
       contents: write
     with:
       # noinspection UndefinedParamsPresent
-      GIT_BRANCH: rust_beta/staging
+      GIT_BRANCH: staging
       # noinspection UndefinedParamsPresent
       RELEASE_BODY: |
-        This is a manually triggered development build of Carbon based on the `rust_beta/staging` branch.
+        This is a manually triggered development build of Carbon based on the `staging` branch.
         This build might and probably will be very unstable and its sole purpose is for testing and/or exploring Rust's future update features in a modded environment.
 
         This build is targeted at developers or testers.
@@ -51,4 +51,4 @@ jobs:
     needs: call-common
     name: Tests
     with:
-      build_identifier: 'rust_beta/staging'
+      build_identifier: 'staging'

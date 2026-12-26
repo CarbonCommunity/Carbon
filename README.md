@@ -108,8 +108,8 @@ On Linux, run `./setup.sh` instead. It downloads everything Carbon depends on, i
 | `main` | `release` | [Edge](https://github.com/CarbonCommunity/Carbon/releases/tag/edge_build), updated with every change |
 | `experimental` | `release` | [Experimental](https://github.com/CarbonCommunity/Carbon/releases/tag/experimental_build), features being tried out |
 | `release` | `release` | [Rust (Release)](https://github.com/CarbonCommunity/Carbon/releases/tag/release_build) |
-| `rust_beta/staging` | `staging` | [Rust (Staging)](https://github.com/CarbonCommunity/Carbon/releases/tag/rustbeta_staging_build) |
-| `rust_beta/aux*` | `aux*` | Rust's experimental branches, with limited support |
+| `staging` | `staging` | [Rust (Staging)](https://github.com/CarbonCommunity/Carbon/releases/tag/staging_build) |
+| `aux*` | `aux*` | Rust's experimental branches, with limited support |
 
 ## Contribute
 

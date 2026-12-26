@@ -14,11 +14,11 @@ public static class RustBranches
 		["experimental"] = new("release", "EXPERIMENTAL", "experimental_build"),
 		["production"] = new("release", "PROD", "production_build"),
 		["release"] = new("release", "RUST_RELEASE", "release_build"),
-		["rust_beta/staging"] = new("staging", "RUST_STAGING", "rustbeta_staging_build"),
-		["rust_beta/aux01"] = new("aux01", "RUST_AUX01", "rustbeta_aux01_build"),
-		["rust_beta/aux02"] = new("aux02", "RUST_AUX02", "rustbeta_aux02_build"),
-		["rust_beta/aux03"] = new("aux03", "RUST_AUX03", "rustbeta_aux03_build"),
-		["rust_beta/aux04"] = new("aux04", "RUST_AUX04", "rustbeta_aux04_build")
+		["staging"] = new("staging", "RUST_STAGING", "staging_build"),
+		["aux01"] = new("aux01", "RUST_AUX01", "aux01_build"),
+		["aux02"] = new("aux02", "RUST_AUX02", "aux02_build"),
+		["aux03"] = new("aux03", "RUST_AUX03", "aux03_build"),
+		["aux04"] = new("aux04", "RUST_AUX04", "aux04_build")
 	};
 
 	public static string Unity => Current.Unity;
