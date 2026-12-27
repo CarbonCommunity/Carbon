@@ -65,6 +65,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 	public Dictionary<Type, List<uint>> Hooks = new();
 	public Dictionary<Type, List<HookMethodAttribute>> HookMethods = new();
 	public Dictionary<Type, List<PluginReferenceAttribute>> PluginReferences = new();
+	internal Dictionary<Type, HookableMethod[]> Methods = new();
 	public TimeSpan CompileTime;
 	public TimeSpan InternalCallHookGenTime;
 	public Assembly Assembly;
@@ -855,22 +856,21 @@ public class ScriptCompilationThread : BaseThreadedJob
 			HookMethods.Add(type, hookMethods);
 			PluginReferences.Add(type, pluginReferences);
 
-			foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance |
-			                                       BindingFlags.NonPublic))
+			var methods = HookableMethod.Read(type);
+			Methods.Add(type, methods);
+
+			foreach (var method in methods)
 			{
-				if (Community.Runtime.HookManager.IsHook(method.Name))
+				if (Community.Runtime.HookManager.IsHook(method.Method.Name))
 				{
-					var hash = HookStringPool.Hash(method.Name);
+					var hash = HookStringPool.Hash(method.Method.Name);
 
-					if (!hooks.Contains(hash) && !InternalCallHook.HasRefLikeSignature(method)) hooks.Add(hash);
+					if (!hooks.Contains(hash)) hooks.Add(hash);
 				}
-				else
+				else if (method.Attribute != null)
 				{
-					var attribute = method.GetCustomAttribute<HookMethodAttribute>();
-					if (attribute == null || InternalCallHook.HasRefLikeSignature(method)) continue;
-
-					attribute.Method = method;
-					hookMethods.Add(attribute);
+					method.Attribute.Method = method.Method;
+					hookMethods.Add(method.Attribute);
 				}
 			}
 
@@ -896,11 +896,13 @@ public class ScriptCompilationThread : BaseThreadedJob
 		Hooks?.Clear();
 		HookMethods?.Clear();
 		PluginReferences?.Clear();
+		Methods?.Clear();
 
 		ClassList = null;
 		Hooks = null;
 		HookMethods = null;
 		PluginReferences = null;
+		Methods = null;
 		Exceptions = null;
 		Warnings = null;
 		InternalCallHookSource = null;

@@ -235,6 +235,7 @@ public class Plugin : BaseHookable, IDisposable
 				Hooks = null;
 				HookMethods = null;
 				PluginReferences = null;
+				Methods = null;
 				HookSubscriberIndex.Invalidate();
 			}
 		}

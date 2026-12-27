@@ -579,6 +579,7 @@ public class ScriptLoader : IDisposable
 						p.Hooks = AsyncLoader.Hooks[type];
 						p.HookMethods = AsyncLoader.HookMethods[type];
 						p.PluginReferences = AsyncLoader.PluginReferences[type];
+						p.Methods = AsyncLoader.Methods[type];
 
 						p.Requires = requiresResult;
 						p.Source = Entry;

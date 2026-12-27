@@ -251,6 +251,7 @@ public partial class CorePlugin
 							var pluginReferences = Pool.Get<List<PluginReferenceAttribute>>();
 							var requires = Pool.Get<List<Plugin>>();
 							var pluginSource = plugin.Source;
+							var methods = plugin.Methods;
 							hooks.AddRange(plugin.Hooks);
 							hookMethods.AddRange(plugin.HookMethods);
 							pluginReferences.AddRange(plugin.PluginReferences);
@@ -266,6 +267,7 @@ public partial class CorePlugin
 								p.Hooks = [.. hooks];
 								p.HookMethods = [.. hookMethods];
 								p.PluginReferences = [.. pluginReferences];
+								p.Methods = methods;
 								p.Requires = [.. requires];
 
 								p.Source = pluginSource;
