@@ -113,8 +113,23 @@ public partial class AdminModule
 		/// <summary>Creates the lang editor of a plugin, with the callback closing it. Null hides the button.</summary>
 		public static Func<Carbon.Plugins.Plugin, Action<PlayerSession>, Tab> LangEditorFactory;
 
+		/// <summary>Set when a plugin loads, so the lists match their plugins again only when somebody looks.</summary>
+		internal static bool IsStale;
+
+		private static void RefreshStale()
+		{
+			if (!IsStale) return;
+
+			IsStale = false;
+			CodeflingInstance?.Refresh();
+			ExternalInstance?.Refresh();
+			LocalInstance?.Refresh();
+		}
+
 		public static Vendor GetVendor(VendorTypes vendor)
 		{
+			RefreshStale();
+
 			switch (vendor)
 			{
 				case VendorTypes.Codefling:
@@ -1294,6 +1309,9 @@ public partial class AdminModule
 					}
 
 					plugin.IsBusy = false;
+
+					// The plugin may have loaded again meanwhile
+					RefreshStale();
 
 					try
 					{
