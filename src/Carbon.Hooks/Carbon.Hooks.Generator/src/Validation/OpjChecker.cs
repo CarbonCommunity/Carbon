@@ -23,7 +23,16 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 	private readonly Dictionary<string, int> _hooksPerTarget = new(StringComparer.Ordinal);
 	private readonly Dictionary<string, OpjHookCheck> _checksByName = new(StringComparer.Ordinal);
 	private readonly List<(OpjHookCheck Check, HookDef.Data Hook)> _checkedHooks = [];
-	private readonly Dictionary<OpjHookCheck, string?> _anchoredToBase = [];
+	private readonly Dictionary<OpjHookCheck, BaseAnchors> _anchoredToBase = [];
+	private readonly Dictionary<HookDef.Data, int> _insertedCounts = [];
+	private bool _ferriteLoaded;
+	private readonly Generator _generator = new(new GeneratorOptions(1, ValidationMode.Warn, true));
+
+	/// <summary>Indexes of a hook that point into code one of its base hooks inserts.</summary>
+	private sealed record BaseAnchors(HookDef.Data Hook, IlAlignment? Alignment, string? CurrentHash)
+	{
+		public List<(string Path, int Index, HookDef.Data Anchor)> Indexes { get; } = [];
+	}
 
 	public OpjCheckReport Check(Projects.Oxide.Oxide project)
 	{
@@ -98,6 +107,41 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 		}
 	}
 
+	private static bool HasBrokenIndexes(OpjHookCheck check)
+	{
+		return check.Diagnostics.Any(x => x.Severity == OpjIssueSeverity.NeedsHuman
+			&& x.Kind is OpjIssueKind.InjectionIndexDrift or OpjIssueKind.InjectionIndexOutOfRange or OpjIssueKind.RemoveRangeInvalid);
+	}
+
+	/// <summary>
+	///     How far a hook's injection index moved, following base hooks it is itself anchored into, or
+	///     null when one of them needs human attention.
+	/// </summary>
+	private int? GetReanchorDelta(HookDef.Data hook)
+	{
+		if (!_checksByName.TryGetValue(hook.Name, out var check) || HasBrokenIndexes(check))
+		{
+			return null;
+		}
+
+		if (_anchoredToBase.TryGetValue(check, out var anchors))
+		{
+			foreach (var (path, _, anchor) in anchors.Indexes)
+			{
+				if (path == "InjectionIndex")
+				{
+					return GetReanchorDelta(anchor);
+				}
+			}
+		}
+
+		var fix = check.Diagnostics
+			.Where(x => x.Severity == OpjIssueSeverity.AutoFixable)
+			.SelectMany(x => x.Fixes)
+			.FirstOrDefault(x => x.Path == "InjectionIndex");
+		return fix is { OldValue: int oldIndex, NewValue: int newIndex } ? newIndex - oldIndex : 0;
+	}
+
 	/// <summary>
 	///     Hooks anchored into a base hook's inserted instructions use absolute indexes into the
 	///     base-patched stream, so when the base hook's injection index is re-anchored the child's
@@ -105,51 +149,80 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 	/// </summary>
 	private void FollowBaseReanchors()
 	{
-		foreach (var (check, hook) in _checkedHooks)
+		foreach (var (check, anchors) in _anchoredToBase)
 		{
-			if (!_anchoredToBase.TryGetValue(check, out var currentHash)
-			    || string.IsNullOrEmpty(hook.BaseHookName)
-			    || !_hooksByName.ContainsKey(hook.BaseHookName)
-			    || !_checksByName.TryGetValue(hook.BaseHookName, out var baseCheck))
+			var moved = false;
+			foreach (var (path, index, anchor) in anchors.Indexes)
 			{
-				continue;
+				if (GetReanchorDelta(anchor) is not { } delta)
+				{
+					check.Add(OpjIssueKind.InjectionIndexDrift, OpjIssueSeverity.NeedsHuman,
+						$"{path} {index} anchors into instructions inserted by base hook '{anchor.Name}', which needs human attention; resolve the base hook first");
+					continue;
+				}
+
+				if (path == "InjectionIndex" && !IsRemovalRangeIntact(anchors, index, delta))
+				{
+					check.Add(OpjIssueKind.RemoveRangeInvalid, OpjIssueSeverity.NeedsHuman,
+						$"the {anchors.Hook.RemoveCount} removed instruction(s) at {index} changed in the new build; review the removal range");
+					continue;
+				}
+
+				if (delta == 0)
+				{
+					continue;
+				}
+
+				moved = true;
+				var follow = check.Add(OpjIssueKind.InjectionIndexDrift, OpjIssueSeverity.AutoFixable,
+					$"{path} follows base hook '{anchor.Name}' re-anchor: {index} -> {index + delta}");
+				follow.Fixes.Add(new OpjFixEdit(path, index, index + delta));
 			}
 
-			if (baseCheck.Diagnostics.Any(x => x.Severity == OpjIssueSeverity.NeedsHuman
-				    && x.Kind is OpjIssueKind.InjectionIndexDrift or OpjIssueKind.InjectionIndexOutOfRange
-					    or OpjIssueKind.RemoveRangeInvalid))
+			if (check.Severity == OpjIssueSeverity.NeedsHuman)
 			{
-				check.Add(OpjIssueKind.InjectionIndexDrift, OpjIssueSeverity.NeedsHuman,
-					$"InjectionIndex {hook.InjectionIndex} anchors into instructions inserted by base hook '{hook.BaseHookName}', which needs human attention; resolve the base hook first");
-				continue;
+				DemoteIndexSpaceFixes(check, "the hook still needs human attention; index rewrites only land together with a hash refresh");
 			}
-
-			var baseFix = baseCheck.Diagnostics
-				.Where(x => x.Severity == OpjIssueSeverity.AutoFixable)
-				.SelectMany(x => x.Fixes)
-				.FirstOrDefault(x => x.Path == "InjectionIndex");
-			if (baseFix?.OldValue is not int oldIndex || baseFix.NewValue is not int newIndex || oldIndex == newIndex)
+			else if (moved && anchors.CurrentHash != null)
 			{
-				continue;
-			}
-
-			var delta = newIndex - oldIndex;
-			if (hook.Instructions is { Count: > 0 }
-			    && hook.Instructions.Any(x => x.OpType == HookDef.Data.OpType.Instruction && !x.ReferencesNewInstruction))
-			{
-				check.Add(OpjIssueKind.InjectionIndexDrift, OpjIssueSeverity.NeedsHuman,
-					$"base hook '{hook.BaseHookName}' re-anchors by {delta:+#;-#} and this hook targets original instructions; review its indexes together with the base");
-				continue;
-			}
-
-			var follow = check.Add(OpjIssueKind.InjectionIndexDrift, OpjIssueSeverity.AutoFixable,
-				$"InjectionIndex follows base hook '{hook.BaseHookName}' re-anchor: {hook.InjectionIndex} -> {hook.InjectionIndex + delta}");
-			follow.Fixes.Add(new OpjFixEdit("InjectionIndex", hook.InjectionIndex, hook.InjectionIndex + delta));
-			if (currentHash != null && check.Severity <= OpjIssueSeverity.AutoFixable)
-			{
-				follow.Fixes.Add(new OpjFixEdit("MSILHash", hook.MsilHash, currentHash));
+				var refresh = check.Add(OpjIssueKind.BodyDrift, OpjIssueSeverity.AutoFixable, "recorded MSIL hash refreshed to the current build");
+				refresh.Fixes.Add(new OpjFixEdit("MSILHash", anchors.Hook.MsilHash, anchors.CurrentHash));
 			}
 		}
+	}
+
+	private bool IsRemovalRangeIntact(BaseAnchors anchors, int injectionIndex, int delta)
+	{
+		for (var offset = 0; anchors.Alignment != null && offset < anchors.Hook.RemoveCount; offset++)
+		{
+			var vanilla = ResolveVanillaIndex(anchors.Hook, injectionIndex + offset, out var shift, out var anchor);
+			if (anchor != null ? GetReanchorDelta(anchor) != delta : anchors.Alignment.Map(vanilla) + shift != injectionIndex + offset + delta)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private void AddBaseAnchor(OpjHookCheck check, HookDef.Data hook, IlAlignment? alignment, string path, int index, HookDef.Data anchor)
+	{
+		if (!_anchoredToBase.TryGetValue(check, out var anchors))
+		{
+			_anchoredToBase[check] = anchors = new BaseAnchors(hook, alignment, alignment == null ? null : check.CurrentMsilHash);
+		}
+
+		anchors.Indexes.Add((path, index, anchor));
+	}
+
+	private int GetInsertedCount(HookDef hookDef)
+	{
+		if (!_insertedCounts.TryGetValue(hookDef.Hook, out var count))
+		{
+			_insertedCounts[hookDef.Hook] = count = hookDef.Type == "Simple" ? _generator.CountInsertedInstructions(hookDef) : -1;
+		}
+
+		return count;
 	}
 
 	private IEnumerable<HookDef.Data> EnumerateSameMethodBaseChain(HookDef.Data hook)
@@ -548,21 +621,40 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 		var instructions = current.Instructions;
 		var currentHash = current.MsilHash;
 		var hashMatches = string.Equals(currentHash, hook.MsilHash, StringComparison.Ordinal);
+		check.CurrentMsilHash = currentHash;
 
 		// When the body drifted and the old build is the authoring baseline, an IL alignment can
 		// re-anchor drifted indexes (injection index, Modify branch targets).
 		var old = hashMatches ? null : ResolveOldMethod(hook);
-		var baselineConfirmed = old?.Instructions != null && string.Equals(old.MsilHash, hook.MsilHash, StringComparison.Ordinal);
+		var baselineConfirmed = old?.Instructions != null
+		                        && (options.TrustOldBaseline || string.Equals(old.MsilHash, hook.MsilHash, StringComparison.Ordinal));
 		var alignment = baselineConfirmed ? new IlAlignment(old!.Instructions!, instructions) : null;
+
+		if (alignment != null && alignment.IsIdentity)
+		{
+			hashMatches = true;
+			alignment = null;
+			if (currentHash != null)
+			{
+				var refresh = check.Add(OpjIssueKind.BodyDrift, OpjIssueSeverity.AutoFixable,
+					"same instructions as the old build once names read alike; recorded MSIL hash refreshed");
+				refresh.Fixes.Add(new OpjFixEdit("MSILHash", hook.MsilHash, currentHash));
+			}
+		}
+
+		if (alignment != null)
+		{
+			FollowRenumberedLocals(check, hook, new IlAlignment(old!.Instructions!, instructions, ignoreLocals: true), old.LocalCount);
+		}
 
 		// Hooks stacked on a base hook record their indexes against the base-patched instruction
 		// stream; translate back into the vanilla body where possible. While the body still matches
 		// the recorded hash, an untranslatable index is simply valid as authored.
 		var vanillaIndex = ResolveVanillaIndex(hook, hook.InjectionIndex, out var baseShift, out var anchoredToBase);
-		if (anchoredToBase)
+		if (anchoredToBase != null)
 		{
 			// FollowBaseReanchors picks these up once the base hook's own analysis is complete.
-			_anchoredToBase[check] = hashMatches ? null : currentHash;
+			AddBaseAnchor(check, hook, alignment, "InjectionIndex", hook.InjectionIndex, anchoredToBase);
 
 			if (action == "Modify")
 			{
@@ -720,6 +812,70 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 		}
 	}
 
+	/// <summary>
+	///     Rewrites the local slots a hook reads ("l3", ldloc operands) where the new build numbers
+	///     the same local differently.
+	/// </summary>
+	private static void FollowRenumberedLocals(OpjHookCheck check, HookDef.Data hook, IlAlignment alignment, int localCount)
+	{
+		var fixes = new List<OpjFixEdit>();
+		var unknown = new SortedSet<int>();
+
+		int Follow(int local)
+		{
+			if (local >= localCount)
+			{
+				return local;
+			}
+
+			var mapped = alignment.MapLocal(local);
+			if (mapped < 0)
+			{
+				unknown.Add(local);
+			}
+
+			return mapped < 0 ? local : mapped;
+		}
+
+		if (!string.IsNullOrWhiteSpace(hook.ArgumentString)
+		    && (hook.ArgumentBehavior == ArgumentBehavior.UseArgumentString || hook.ReturnBehavior == ReturnBehavior.UseArgumentString))
+		{
+			var current = GetEffectiveArgumentString(check, hook);
+			var rewritten = LocalTokenRegex().Replace(current, match => $"{match.Groups[1].Value}{Follow(int.Parse(match.Groups[2].Value))}");
+			if (rewritten != current)
+			{
+				fixes.Add(new OpjFixEdit("ArgumentString", hook.ArgumentString, rewritten));
+			}
+		}
+
+		for (var index = 0; index < (hook.Instructions?.Count ?? 0); index++)
+		{
+			var instruction = hook.Instructions![index];
+			if (instruction.OpType is not (HookDef.Data.OpType.Variable or HookDef.Data.OpType.VariableIndex) || !TryReadIndexOperand(instruction, out var local))
+			{
+				continue;
+			}
+
+			var mapped = Follow(local);
+			if (mapped != local)
+			{
+				fixes.Add(new OpjFixEdit($"Instructions[{index}].Operand", local, mapped));
+			}
+		}
+
+		if (unknown.Count > 0)
+		{
+			check.Add(OpjIssueKind.LocalOutOfRange, OpjIssueSeverity.NeedsHuman,
+				$"local slot(s) [{string.Join(", ", unknown)}] could not be followed into the new build");
+		}
+		else if (fixes.Count > 0)
+		{
+			var diagnostic = check.Add(OpjIssueKind.InstructionTargetDrift, OpjIssueSeverity.AutoFixable,
+				$"renumbered locals followed: {string.Join(", ", fixes.Select(x => $"{x.OldValue} -> {x.NewValue}"))}");
+			diagnostic.Fixes.AddRange(fixes);
+		}
+	}
+
 	private void ValidateRemovalRange(OpjHookCheck check, HookDef.Data hook, IlAlignment alignment, int vanillaIndex, int mappedIndex)
 	{
 		if (hook.RemoveCount <= 0 || mappedIndex < 0)
@@ -761,10 +917,12 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 				case HookDef.Data.OpType.Field:
 				case HookDef.Data.OpType.Method:
 				case HookDef.Data.OpType.Generic:
+					FollowRenamedEngineTypes(check, index, instruction);
 					ValidateMemberOperand(check, index, instruction);
 					break;
 
 				case HookDef.Data.OpType.Type:
+					FollowRenamedEngineTypes(check, index, instruction);
 					ValidateTypeOperand(check, index, instruction);
 					break;
 
@@ -813,9 +971,10 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 		// The recorded target lives in the same (possibly base-patched) index space as the
 		// injection index; translate it back into the vanilla body first.
 		var vanillaTarget = ResolveVanillaIndex(hook, target, out var targetShift, out var anchoredToBase);
-		if (anchoredToBase)
+		if (anchoredToBase != null)
 		{
-			// Targets instructions inserted by the base hook; validated through the base hook.
+			// Targets instructions inserted by the base hook; moves together with it.
+			AddBaseAnchor(check, hook, alignment, $"Instructions[{index}].Operand", target, anchoredToBase);
 			return;
 		}
 
@@ -903,6 +1062,58 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 		catch (Exception)
 		{
 			return false;
+		}
+	}
+
+	/// <summary>
+	///     Rewrites "UnityEngine.CoreModule|UnityEngine.Vector3" operands to the "Ferrite" type and its
+	///     assembly where the managed folder only has that one.
+	/// </summary>
+	private void FollowRenamedEngineTypes(OpjHookCheck check, int index, HookDef.Data.InstructionData instruction)
+	{
+		var operand = instruction.Operand?.ToString();
+		if (string.IsNullOrEmpty(operand))
+		{
+			return;
+		}
+
+		var rewritten = EngineTypeRegex().Replace(operand, match =>
+		{
+			if (Tools.TypeByNameEx(match.Groups[1].Value) != null)
+			{
+				return match.Value;
+			}
+
+			LoadFerriteAssemblies();
+			var type = Tools.TypeByNameEx($"Ferrite.{match.Groups[1].Value["UnityEngine.".Length..]}");
+			return type == null ? match.Value : $"{type.Assembly.GetName().Name}|{type.FullName}";
+		});
+
+		if (rewritten != operand)
+		{
+			var diagnostic = check.Add(OpjIssueKind.OperandMissing, OpjIssueSeverity.AutoFixable,
+				$"instruction {index} ({instruction.OpCode}) engine type renamed: '{operand}' -> '{rewritten}'");
+			diagnostic.Fixes.Add(new OpjFixEdit($"Instructions[{index}].Operand", instruction.Operand, rewritten));
+		}
+	}
+
+	private void LoadFerriteAssemblies()
+	{
+		if (_ferriteLoaded)
+		{
+			return;
+		}
+
+		_ferriteLoaded = true;
+		foreach (var file in Directory.GetFiles(options.ManagedFolder, "Ferrite*.dll"))
+		{
+			try
+			{
+				Utility.Program.ResolveAssembly(Path.GetFileNameWithoutExtension(file));
+			}
+			catch (BadImageFormatException)
+			{
+			}
 		}
 	}
 
@@ -995,12 +1206,12 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 	/// <summary>
 	///     Translates an index recorded against a base-patched instruction stream back into the
 	///     vanilla method body. Returns -1 when the chain cannot be resolved;
-	///     <paramref name="anchoredToBase" /> is set when the index points into base-inserted code.
+	///     <paramref name="anchoredToBase" /> is the base hook when the index points into code it inserts.
 	/// </summary>
-	private int ResolveVanillaIndex(HookDef.Data hook, int index, out int baseShift, out bool anchoredToBase)
+	private int ResolveVanillaIndex(HookDef.Data hook, int index, out int baseShift, out HookDef.Data? anchoredToBase)
 	{
 		baseShift = 0;
-		anchoredToBase = false;
+		anchoredToBase = null;
 
 		var visited = new HashSet<string>(StringComparer.Ordinal);
 		var currentHook = hook;
@@ -1035,10 +1246,22 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 					continue;
 				}
 
-				// A Simple base hook inserts a generated, statically unknown number of instructions.
 				if (vanilla > baseHook.InjectionIndex)
 				{
-					return -1;
+					var generated = GetInsertedCount(baseDef);
+					if (generated < 0)
+					{
+						return -1;
+					}
+
+					if (vanilla < baseHook.InjectionIndex + generated)
+					{
+						anchoredToBase = baseHook;
+						return -1;
+					}
+
+					vanilla -= generated;
+					baseShift += generated;
 				}
 
 				currentHook = baseHook;
@@ -1049,7 +1272,7 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 			var removed = baseHook.RemoveCount;
 			if (vanilla >= baseHook.InjectionIndex && vanilla < baseHook.InjectionIndex + inserted)
 			{
-				anchoredToBase = true;
+				anchoredToBase = baseHook;
 				return -1;
 			}
 
@@ -1386,7 +1609,10 @@ internal sealed partial class OpjChecker(OpjCheckOptions options) : IDisposable
 			return null;
 		}
 
-		return _old.Get(hook.AssemblyName)?.FindMethod(hook.TypeName, hook.Signature.Name, hook.Signature.Parameters);
+		var assembly = _old.Get(hook.AssemblyName);
+		return assembly?.FindMethod(hook.TypeName, hook.Signature.Name, hook.Signature.Parameters)
+		       ?? assembly?.FindMethod(hook.TypeName, hook.Signature.Name,
+			       hook.Signature.Parameters?.Select(x => System.Text.RegularExpressions.Regex.Replace(x, @"(?<![\w.])Ferrite\.", "UnityEngine.")).ToArray());
 	}
 
 	private static string DescribeMethod(MethodBase method)
@@ -1405,6 +1631,12 @@ internal sealed partial class OpjChecker
 {
 	[GeneratedRegex(@"(?<=^|[,\s>])([pPaA]\d+)(?=$|[.,\s=])")]
 	private static partial Regex ArgumentTokenRegex();
+
+	[GeneratedRegex(@"(?<=^|[,\s>])([lLvV])(\d+)(?=$|[.,\s=])")]
+	private static partial Regex LocalTokenRegex();
+
+	[GeneratedRegex(@"UnityEngine[\w.]*\|(UnityEngine\.[\w.+/]+)")]
+	private static partial Regex EngineTypeRegex();
 
 	[GeneratedRegex(@"^(<\w+>d__)\d+$")]
 	private static partial Regex StateMachineRegex();

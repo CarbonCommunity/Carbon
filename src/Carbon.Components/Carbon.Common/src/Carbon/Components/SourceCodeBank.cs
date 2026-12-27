@@ -3,7 +3,7 @@ using System.Reflection.PortableExecutable;
 using ICSharpCode.Decompiler;
 using ICSharpCode.Decompiler.CSharp;
 using ICSharpCode.Decompiler.Metadata;
-using Unity.Collections.LowLevel.Unsafe;
+using System.Runtime.CompilerServices;
 
 namespace Carbon.Components;
 
@@ -38,10 +38,21 @@ public class SourceCodeBank
 	{
 		if (!AssemblyBank.TryGetValue(name, out var source))
 		{
+#if FERRITE
+			var image = MonoProfiler.GetAssemblyImage(handle);
+
+			if (image == null)
+			{
+				throw new InvalidOperationException($"'{name}' wasn't profiled in this session");
+			}
+
+			var pefile = new PEFile(name, new PEReader(System.Collections.Immutable.ImmutableArray.Create(image)));
+#else
 			var image = MonoProfiler.MonoImage.handle_to_image(handle);
 
 			var reader = new PEReader(image->raw_data, (int)image->raw_data_len);
 			var pefile = new PEFile(name, reader);
+#endif
 
 			AssemblyBank[name] = source = SourceCode.Get(pefile);
 		}
@@ -135,11 +146,15 @@ public class SourceCodeBank
 
 			Settings.UsingDeclarations = false;
 
-			return Methods[id] = Decompiler.DecompileAsString(Decompiler.TypeSystem.MainModule.GetDefinition(UnsafeUtility.As<uint, MethodDefinitionHandle>(ref token)).MetadataToken);
+			return Methods[id] = Decompiler.DecompileAsString(Decompiler.TypeSystem.MainModule.GetDefinition(Unsafe.As<uint, MethodDefinitionHandle>(ref token)).MetadataToken);
 		}
 		public unsafe string ParseMethod(MonoProfiler.MonoMethod* methodInfo, out string type, out string method)
 		{
+#if FERRITE
+			var token = MonoProfiler.GetMethodToken(methodInfo);
+#else
 			var token = methodInfo->token;
+#endif
 			var id = token.ToString();
 			type = null;
 			method = null;
@@ -148,7 +163,7 @@ public class SourceCodeBank
 
 			Settings.UsingDeclarations = false;
 
-			var iMethod = Decompiler.TypeSystem.MainModule.GetDefinition(UnsafeUtility.As<uint, MethodDefinitionHandle>(ref token));
+			var iMethod = Decompiler.TypeSystem.MainModule.GetDefinition(Unsafe.As<uint, MethodDefinitionHandle>(ref token));
 
 			if (iMethod == null)
 			{

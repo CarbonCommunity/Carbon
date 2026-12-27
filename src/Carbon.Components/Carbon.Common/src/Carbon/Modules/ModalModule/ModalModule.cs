@@ -1,9 +1,10 @@
-﻿using Oxide.Game.Rust.Cui;
-using static Carbon.Components.CUI;
+﻿using static Carbon.Components.CUI;
 using static ConsoleSystem;
 
 namespace Carbon.Modules;
 
+/// <summary>Pop-up forms that plugins and the admin panel can show to a player.</summary>
+/// <remarks>Always on.</remarks>
 public partial class ModalModule : CarbonModule<EmptyModuleConfig, EmptyModuleData>
 {
 	public static ModalModule Instance { get; internal set; }

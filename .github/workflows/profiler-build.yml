@@ -94,7 +94,7 @@ jobs:
       - name: Carbon Update CS
         shell: bash
         run: |
-          dotnet run --project src/Carbon.Tools/Carbon.Runner tools/build/runners/update.cs
+          dotnet run --project src/Carbon.Tools/Carbon.Runner tools/build/runners/update.cs release -unity
 
       - name: Profiler Build
         shell: bash

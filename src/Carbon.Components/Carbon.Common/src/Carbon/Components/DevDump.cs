@@ -37,8 +37,18 @@ public class DevDump : Pool.IPooled
 			{
 				using (FileStream fs = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
 				{
-					var buffer = BaseNetwork.ArrayPool.Rent((int)fs.Length * 2);
-					fs.Read(buffer, 0, (int)fs.Length);
+					var length = (int)fs.Length;
+					var buffer = BaseNetwork.ArrayPool.Rent(length * 2);
+					for (var read = 0; read < length;)
+					{
+						var count = fs.Read(buffer, read, length - read);
+						if (count <= 0)
+						{
+							break;
+						}
+
+						read += count;
+					}
 					AddFile(archive, "output.log", buffer);
 					BaseNetwork.ArrayPool.Return(buffer);
 				}

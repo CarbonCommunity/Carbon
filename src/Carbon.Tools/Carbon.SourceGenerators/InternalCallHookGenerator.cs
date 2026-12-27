@@ -13,7 +13,7 @@ namespace Carbon.SourceGenerators;
 public sealed class InternalCallHookGenerator : IIncrementalGenerator
 {
 	private const string BaseModuleType = "Carbon.Base.BaseModule";
-	private const string CarbonPluginType = "Carbon.Plugins.CarbonPlugin";
+	private const string PluginType = "Carbon.Plugins.Plugin";
 	private const string HookMethodAttributeName = "HookMethodAttribute";
 	private const string ConditionalAttributeType = "Carbon.ConditionalAttribute";
 
@@ -60,7 +60,7 @@ public sealed class InternalCallHookGenerator : IIncrementalGenerator
 			return null;
 		}
 
-		if (!DerivesFrom(typeSymbol, BaseModuleType) && !DerivesFrom(typeSymbol, CarbonPluginType))
+		if (!DerivesFrom(typeSymbol, BaseModuleType) && !DerivesFrom(typeSymbol, PluginType))
 		{
 			return null;
 		}

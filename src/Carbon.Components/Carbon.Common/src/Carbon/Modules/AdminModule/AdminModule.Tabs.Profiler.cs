@@ -78,14 +78,22 @@ public partial class AdminModule
 			"Memory"
 		];
 
-		public ProfilerTab(string id, string name, RustPlugin plugin, Action<PlayerSession, Tab> onChange = null) : base(id, name, plugin, onChange)
+		public ProfilerTab(string id, string name, Plugin plugin, Action<PlayerSession, Tab> onChange = null) : base(id, name, plugin, onChange)
 		{
 			ColorUtility.TryParseHtmlString("#d13b38", out intenseColor);
 			ColorUtility.TryParseHtmlString("#3882d1", out calmColor);
 			ColorUtility.TryParseHtmlString("#60a848", out niceColor);
 		}
 
-		public static ProfilerTab GetOrCache(PlayerSession session) => _instance ??= Make(session);
+		public static ProfilerTab GetOrCache(PlayerSession session)
+		{
+			if (_instance == null)
+			{
+				_instance = Make(session);
+				_instance.CreateInstance = Make;
+			}
+			return _instance;
+		}
 		public static ProfilerTab Make(PlayerSession session)
 		{
 			if (sample.Assemblies == null)

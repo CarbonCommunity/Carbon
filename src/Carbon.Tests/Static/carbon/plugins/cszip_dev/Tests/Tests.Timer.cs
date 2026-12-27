@@ -2,6 +2,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Carbon.Test;
+using Timer = Oxide.Plugins.Timer;
 
 namespace Carbon.Plugins;
 
@@ -18,16 +19,16 @@ public partial class Tests
 		private static bool StartupTimersQueuedBeforeInit;
 		private static long StartupBurstFirstTick;
 		private static long StartupBurstLastTick;
-		private static Oxide.Plugins.Timer RemainingStartupTimer;
-		private static Oxide.Plugins.Timer RemainingStartupEveryTimer;
-		private static Oxide.Plugins.Timer RemainingStartupRepeatTimer;
+		private static Timer RemainingStartupTimer;
+		private static Timer RemainingStartupEveryTimer;
+		private static Timer RemainingStartupRepeatTimer;
 		private static int StartupResetAttackerCount;
 		private static int StartupResetVictimCount;
 		private static int StartupRepeatLifecycleCount;
 		private static int StartupEveryTickCount;
-		private static Oxide.Plugins.Timer StartupResetVictimTimer;
-		private static Oxide.Plugins.Timer StartupRepeatLifecycleTimer;
-		private static Oxide.Plugins.Timer StartupEveryTickTimer;
+		private static Timer StartupResetVictimTimer;
+		private static Timer StartupRepeatLifecycleTimer;
+		private static Timer StartupEveryTickTimer;
 
 		internal static void QueuePreServerInitializedTimers()
 		{

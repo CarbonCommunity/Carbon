@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -6,8 +6,41 @@ using Microsoft.CodeAnalysis.Formatting;
 
 namespace Carbon.Generation;
 
-internal sealed class OutputWriter(string outputFolder, string managedFolder, bool important, bool deterministic, bool formatOutput)
+internal sealed class OutputWriter(string outputFolder, string managedFolder, bool important, bool deterministic, bool formatOutput, int jobs)
 {
+	private static readonly AdhocWorkspace FormattingWorkspace = new();
+
+	/// <summary>
+	///     Warms up the Roslyn formatter in the background.
+	/// </summary>
+	public void Warmup()
+	{
+		if (!formatOutput)
+		{
+			return;
+		}
+
+		const string sample =
+			"""
+			public partial class Category_Warmup {
+			[HookAttribute.Patch("A", "A", "A", "A", ["A"])]
+			public class Warmup : API.Hooks.Patch {
+			public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> Instructions, ILGenerator Generator, MethodBase Method) {
+			List<CodeInstruction> edit = new List<CodeInstruction>();
+			int x = 0;
+			foreach (CodeInstruction instruction in Instructions) {
+			if (x++ != 0) {
+			yield return instruction;
+			continue;
+			}
+			yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(HookCaller), nameof(HookCaller.CallStaticHook), new System.Type[] { typeof(uint) }));
+			if (edit.Count > 0) edit[0].labels.AddRange(instruction.labels); else edit.Add(instruction);
+			} } } }
+			""";
+
+		Task.Run(() => Format(sample));
+	}
+
 	public void CleanOutputFolder()
 	{
 		foreach (var file in Directory.EnumerateFiles(outputFolder, "*.cs"))
@@ -18,11 +51,13 @@ internal sealed class OutputWriter(string outputFolder, string managedFolder, bo
 
 	public void Write(HookGenerationReport report, string gameProtocol)
 	{
-		foreach (var group in report.SuccessfulHooks.GroupBy(x => x.Category).OrderBy(x => x.Min(y => y.Order)))
+		var sources = ProcessHookSources(report.SuccessfulHooks);
+		var header = ProcessSource(BuildCategoryHeader(gameProtocol));
+
+		foreach (var group in report.SuccessfulHooks.GroupBy(x => x.Category))
 		{
 			var outFile = Path.Combine(outputFolder, $"{group.Key}.cs");
-			var source = BuildCategoryHeader(gameProtocol) + string.Concat(group.OrderBy(x => x.Order).Select(x => x.Source));
-			File.WriteAllText(outFile, ProcessSource(source));
+			File.WriteAllText(outFile, header + string.Concat(group.OrderBy(x => x.Order).Select(x => sources[x])));
 		}
 
 		File.WriteAllText(Path.Combine(outputFolder, "__example.cs.txt"), ProcessSource(BuildExampleSource(report, gameProtocol)));
@@ -73,7 +108,7 @@ internal sealed class OutputWriter(string outputFolder, string managedFolder, bo
 		body.AppendLine("using System.Reflection;");
 		body.AppendLine("using System.Reflection.Emit;");
 		body.AppendLine("using System.Security.Cryptography;");
-		body.AppendLine("using API.Hooks;");
+		body.AppendLine("using Carbon.Hooks;");
 		body.AppendLine("using Carbon;");
 		body.AppendLine("using HarmonyLib;");
 		body.AppendLine("using Oxide.Core;");
@@ -149,9 +184,31 @@ public class _Meta
 		return formatOutput ? Format(source) : source;
 	}
 
+	/// <summary>
+	///     Formats each hook in parallel.
+	/// </summary>
+	private Dictionary<HookGenerationResult, string> ProcessHookSources(IReadOnlyList<HookGenerationResult> hooks)
+	{
+		var sources = new string[hooks.Count];
+		var parallelOptions = new ParallelOptions
+		{
+			MaxDegreeOfParallelism = jobs > 0 ? jobs : Environment.ProcessorCount,
+		};
+
+		Parallel.For(0, hooks.Count, parallelOptions, index => sources[index] = ProcessSource(hooks[index].Source));
+
+		var result = new Dictionary<HookGenerationResult, string>(hooks.Count, ReferenceEqualityComparer.Instance);
+		for (var i = 0; i < hooks.Count; i++)
+		{
+			result[hooks[i]] = sources[i];
+		}
+
+		return result;
+	}
+
 	private static string Format(string source)
 	{
-		return Formatter.Format(SyntaxFactory.ParseSyntaxTree(source).GetCompilationUnitRoot(), new AdhocWorkspace()).ToString();
+		return Formatter.Format(SyntaxFactory.ParseSyntaxTree(source).GetCompilationUnitRoot(), FormattingWorkspace).ToString();
 	}
 
 	private static string GetRuntimeHelpersSource()

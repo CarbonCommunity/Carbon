@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Carbon.Components;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -6,8 +7,7 @@ using Carbon.Base;
 using HarmonyLib;
 using JetBrains.Annotations;
 using Network;
-using Oxide.Core;
-using Oxide.Core.Plugins;
+using Carbon.Plugins;
 
 /*
  *
@@ -18,6 +18,8 @@ using Oxide.Core.Plugins;
 
 namespace Carbon.Modules;
 
+/// <summary>Lets players you choose join without Easy Anti-Cheat.</summary>
+/// <remarks>Easy Anti-Cheat doesn't check these players at all, so only add people you trust.</remarks>
 public partial class SelectiveEACModule : CarbonModule<SelectiveEACConfig, EmptyModuleData>
 {
 	internal static SelectiveEACModule Singleton { get; set; }
@@ -54,31 +56,17 @@ public partial class SelectiveEACModule : CarbonModule<SelectiveEACConfig, Empty
 			return;
 		}
 
-		Permissions.UnregisterPermissions(this);
-		Permissions.RegisterPermission(ConfigInstance.UsePermission, this);
+		AccessControl.Current.Unregister(this);
+		AccessControl.Current.Register(ConfigInstance.UsePermission, this);
 
-		if (!Permissions.GroupExists(ConfigInstance.UseGroup))
-		{
-			Permissions.CreateGroup(ConfigInstance.UseGroup, "Selective EAC", 0);
-		}
+		AccessControl.Current.RegisterGroup(ConfigInstance.UseGroup, "Selective EAC");
 	}
 
 	private static bool CanBypass(Connection connection)
 	{
 		var id = connection.userid.ToString();
-		var permissions = Community.Runtime.Core.permission;
 
-		if (!permissions.UserExists(id))
-		{
-			permissions.GetUserData(id, true);
-
-			if (Community.Runtime.Config.Permissions.AutoGrantPlayerGroup && !string.IsNullOrEmpty(Community.Runtime.Config.Permissions.PlayerDefaultGroup))
-			{
-				permissions.AddUserGroup(id, Community.Runtime.Config.Permissions.PlayerDefaultGroup);
-			}
-		}
-
-		return Community.Runtime.Core.permission.UserHasPermission(id, Singleton.ConfigInstance.UsePermission) || Community.Runtime.Core.permission.UserHasGroup(id, Singleton.ConfigInstance.UseGroup);
+		return AccessControl.Current.Allows(id, Singleton.ConfigInstance.UsePermission) || AccessControl.Current.IsMember(id, Singleton.ConfigInstance.UseGroup);
 	}
 
 	private static int UserEncryptionOverride(Network.Server sv, Connection connection)
@@ -158,6 +146,8 @@ public partial class SelectiveEACModule : CarbonModule<SelectiveEACConfig, Empty
 
 public class SelectiveEACConfig
 {
+	/// <summary>Players with this permission can join without Easy Anti-Cheat.</summary>
 	public string UsePermission = "selectiveeac.use";
+	/// <summary>Members of this group can join without Easy Anti-Cheat. The module creates the group.</summary>
 	public string UseGroup = "selectiveeac";
 }

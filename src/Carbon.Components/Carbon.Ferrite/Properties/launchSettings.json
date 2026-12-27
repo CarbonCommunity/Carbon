@@ -1,0 +1,34 @@
+{
+  "profiles": {
+    "Test Server (Ferrite, QAIsland)": {
+      "commandName": "Executable",
+      "executablePath": "cmd.exe",
+      "commandLineArgs": "/c tools\\build\\win\\test_server.bat -ferrite || pause",
+      "workingDirectory": "$(ProjectDir)..\\..\\.."
+    },
+    "Test Server (Ferrite, QAIsland, local hooks)": {
+      "commandName": "Executable",
+      "executablePath": "cmd.exe",
+      "commandLineArgs": "/c tools\\build\\win\\test_server.bat -ferrite -hooks || pause",
+      "workingDirectory": "$(ProjectDir)..\\..\\.."
+    },
+    "Test Server (Ferrite, QAIsland, update server)": {
+      "commandName": "Executable",
+      "executablePath": "cmd.exe",
+      "commandLineArgs": "/c tools\\build\\win\\test_server.bat -ferrite -update || pause",
+      "workingDirectory": "$(ProjectDir)..\\..\\.."
+    },
+    "Test Server (Ferrite, QAIsland, update server, no build)": {
+      "commandName": "Executable",
+      "executablePath": "cmd.exe",
+      "commandLineArgs": "/c tools\\build\\win\\test_server.bat -ferrite -update -nobuild || pause",
+      "workingDirectory": "$(ProjectDir)..\\..\\.."
+    },
+    "Test Server (Ferrite, QAIsland, no build)": {
+      "commandName": "Executable",
+      "executablePath": "cmd.exe",
+      "commandLineArgs": "/c tools\\build\\win\\test_server.bat -ferrite -nobuild || pause",
+      "workingDirectory": "$(ProjectDir)..\\..\\.."
+    }
+  }
+}

@@ -1,5 +1,8 @@
 ﻿using System.Runtime.Serialization.Formatters.Binary;
 
+// MakeCopy keeps BinaryFormatter's rules ([Serializable] types, [NonSerialized] fields left out)
+#pragma warning disable SYSLIB0050
+
 namespace Carbon.Extensions;
 
 public static class ByteEx
@@ -87,6 +90,10 @@ public static class ByteEx
 			return default;
 		}
 
+#if FERRITE
+		// .NET removed BinaryFormatter: copy the same graph (every field, references kept) by reflection
+		return (T)DeepCopy(source, new Dictionary<object, object>(ReferenceEqualityComparer.Instance));
+#else
 		var formatter = new BinaryFormatter();
 
 		using var stream = new MemoryStream();
@@ -96,5 +103,66 @@ public static class ByteEx
 
 			return (T)formatter.Deserialize(stream);
 		}
+#endif
 	}
+
+#if FERRITE
+	private static object DeepCopy(object source, Dictionary<object, object> copies)
+	{
+		if (source == null)
+		{
+			return null;
+		}
+
+		var type = source.GetType();
+		if (type.IsPrimitive || type.IsEnum || source is string or decimal or DateTime or TimeSpan or Guid)
+		{
+			return source;
+		}
+
+		if (copies.TryGetValue(source, out var existing))
+		{
+			return existing;
+		}
+
+		if (source is Array array)
+		{
+			var arrayCopy = (Array)array.Clone();
+			copies[source] = arrayCopy;
+
+			var elementType = type.GetElementType();
+			if (!elementType.IsPrimitive && !elementType.IsEnum && elementType != typeof(string))
+			{
+				var indices = new int[array.Rank];
+				for (var i = 0; i < array.Length; i++)
+				{
+					var remainder = i;
+					for (var dimension = array.Rank - 1; dimension >= 0; dimension--)
+					{
+						var length = array.GetLength(dimension);
+						indices[dimension] = array.GetLowerBound(dimension) + remainder % length;
+						remainder /= length;
+					}
+
+					arrayCopy.SetValue(DeepCopy(array.GetValue(indices), copies), indices);
+				}
+			}
+
+			return arrayCopy;
+		}
+
+		var copy = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+		copies[source] = copy;
+
+		for (var current = type; current != null && current != typeof(object); current = current.BaseType)
+		{
+			foreach (var field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+			{
+				field.SetValue(copy, field.IsNotSerialized ? null : DeepCopy(field.GetValue(source), copies));
+			}
+		}
+
+		return copy;
+	}
+#endif
 }

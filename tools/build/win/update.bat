@@ -1,7 +1,4 @@
 @echo off
 
-set "TARGET=%~1"
-if not defined TARGET set "TARGET=release"
-
-call "%~dp0_runner.bat" tools/build/runners/update.cs "%TARGET%"
+call "%~dp0_runner.bat" tools/build/runners/update.cs %*
 exit /b %ERRORLEVEL%

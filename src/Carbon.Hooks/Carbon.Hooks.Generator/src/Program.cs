@@ -37,10 +37,16 @@ internal static class Program
 		}
 
 		var writer = new OutputWriter(Arguments.OutputFolder!, Arguments.ManagedFolder, Arguments.Important, Arguments.Deterministic,
-			Arguments is { FormatOutput: true, DisableOutputFormatting: false });
+			Arguments is { FormatOutput: true, DisableOutputFormatting: false }, Arguments.Jobs);
+		writer.Warmup();
 		timings.Measure("clean output", writer.CleanOutputFolder);
 
 		var project = timings.Measure("load project", () => Oxide.Load(Arguments.InputFile));
+		if (!string.IsNullOrWhiteSpace(Arguments.PortFrom))
+		{
+			project = timings.Measure("port hooks", () => Carbon.Validation.OpjPorter.Port(project, Arguments.InputFile, Arguments.ManagedFolder, Arguments.PortFrom));
+		}
+
 		var gameProtocol = timings.Measure("resolve game protocol", ResolveGameProtocol);
 
 		var generator = new Generator(new GeneratorOptions(Arguments.Jobs, validationMode, Arguments.Deterministic));

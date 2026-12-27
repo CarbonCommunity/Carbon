@@ -66,7 +66,7 @@ echo ** Carbon Bootstrap (%BOOTSTRAP%.bat) [STEAM: %STEAM_TARGET%]
 	cd %CARBON_SLN%\..\
 	echo %cd%
 	dotnet run --project "src\Carbon.Tools\Carbon.Runner" "tools\build\runners\bootstrap.cs"
-	dotnet run --project "src\Carbon.Tools\Carbon.Runner" "tools\build\runners\update.cs" %STEAM_TARGET%
+	dotnet run --project "src\Carbon.Tools\Carbon.Runner" "tools\build\runners\update.cs" %STEAM_TARGET% -unity
 	cd %HERE%
 	
 	if NOT "%RUST_OPJ%" EQU "" (

@@ -24,4 +24,28 @@ jobs:
         3. Restart the server and enjoy.
     secrets:
       VERSIONS_TOKEN: ${{ secrets.VERSIONS_TOKEN }}
-      NUGET_API: ${{ secrets.NUGET_API }}
+
+  # NuGet Trusted Publishing: the policy on nuget.org names this file, so the push has to stay in it
+  publish-nuget:
+    needs: call-common
+    name: Publish NuGet
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    steps:
+      - name: Download Package
+        uses: actions/download-artifact@v8
+        with:
+          name: nuget
+          path: nuget
+
+      - name: NuGet Login
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: raulssorban
+
+      - name: NuGet Push
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "nuget/Carbon.Community.*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json

@@ -1,0 +1,153 @@
+name: Common Release
+
+on:
+  workflow_call:
+    inputs:
+      TAG_NAME:
+        required: true
+        type: string
+      RELEASE_NAME:
+        required: true
+        type: string
+      RELEASE_BODY:
+        required: false
+        type: string
+        default: ''
+      LINKED_RELEASE:
+        required: false
+        type: string
+        default: ''
+      LINKED_TEXT:
+        required: false
+        type: string
+        default: ''
+      COMMIT_SHA:
+        required: true
+        type: string
+      SOURCE_REPOSITORY:
+        required: true
+        type: string
+      ARTIFACT_PATTERN:
+        required: true
+        type: string
+      PRERELEASE:
+        required: true
+        type: boolean
+      LATEST:
+        required: true
+        type: boolean
+
+jobs:
+  release:
+    name: ${{ inputs.TAG_NAME }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Git Clone
+        uses: actions/checkout@v6
+
+      - name: 📝 Generate Changeset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.TAG_NAME }}
+          TAG_REPO: ${{ github.repository }}
+          SOURCE_REPO: ${{ inputs.SOURCE_REPOSITORY }}
+          NEW_SHA: ${{ inputs.COMMIT_SHA }}
+          RELEASE_BODY: ${{ inputs.RELEASE_BODY }}
+          LINKED_RELEASE: ${{ inputs.LINKED_RELEASE }}
+          LINKED_TEXT: ${{ inputs.LINKED_TEXT }}
+        run: |
+          printf '%s\n' "$RELEASE_BODY" > release_body.md
+
+          if [ -n "$LINKED_RELEASE" ]; then
+            printf '\n> %s: [`%s`](%s)\n' "$LINKED_TEXT" "$LINKED_RELEASE" \
+              "$GITHUB_SERVER_URL/$TAG_REPO/releases/tag/$LINKED_RELEASE" >> release_body.md
+          fi
+
+          PREV_SHA=$(gh api "repos/$TAG_REPO/commits/$TAG" --jq .sha 2>/dev/null) || PREV_SHA=""
+
+          if [ -z "$PREV_SHA" ]; then
+            echo "No previous '$TAG' release found, skipping changeset"
+            exit 0
+          fi
+
+          {
+            echo
+            echo "### Changes since previous build"
+          } >> release_body.md
+
+          if [ "$PREV_SHA" == "$NEW_SHA" ]; then
+            echo "No new commits since the previous build (\`${PREV_SHA:0:7}\`)." >> release_body.md
+            exit 0
+          fi
+
+          if ! gh api "repos/$SOURCE_REPO/compare/$PREV_SHA...$NEW_SHA" > compare.json; then
+            echo "::warning::Could not compare $PREV_SHA...$NEW_SHA"
+            echo "Could not compare against the previous build (\`${PREV_SHA:0:7}\`)." >> release_body.md
+            exit 0
+          fi
+
+          TOTAL=$(jq '.total_commits' compare.json)
+          SHOWN=$(jq '.commits | length' compare.json)
+
+          {
+            echo "[\`${PREV_SHA:0:7}...${NEW_SHA:0:7}\`](https://github.com/$SOURCE_REPO/compare/$PREV_SHA...$NEW_SHA) — $TOTAL commit(s)"
+            echo
+
+            # Newest first, merge commits left out (their changes are listed through the merged commits)
+            jq -r '.commits | map(select((.parents | length) == 1)) | reverse | .[]
+              | "- \(.commit.message | split("\n")[0]) ([`\(.sha[0:7])`](\(.html_url)))"
+                + (if .author.login then " — @\(.author.login)" else " — \(.commit.author.name)" end)' compare.json
+
+            if [ "$TOTAL" -gt "$SHOWN" ]; then
+              echo "- _…and $((TOTAL - SHOWN)) more, see the full comparison above._"
+            fi
+
+            CONTRIBUTORS=$(jq -r '[.commits[] | select((.parents | length) == 1)
+              | if .author.login then "@\(.author.login)" else .commit.author.name end] | unique | join(", ")' compare.json)
+
+            if [ -n "$CONTRIBUTORS" ]; then
+              echo
+              echo "### Contributors"
+              echo "$CONTRIBUTORS"
+            fi
+          } >> release_body.md
+
+          cat release_body.md
+
+      - name: 🗑️ Delete existing release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.TAG_NAME }}
+        run: |
+          gh release delete $TAG --cleanup-tag --yes || echo "Release/Tag not found, nothing to delete"
+
+      - name: 💤 Sleep for 5 seconds
+        run: sleep 5s
+        shell: bash
+
+      - name: ⬇️ Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ inputs.ARTIFACT_PATTERN }}
+          path: release
+          merge-multiple: true
+
+      - name: Display structure
+        run: ls -R
+        working-directory: release
+
+      - name: 🏷️ Create Release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          draft: false
+          prerelease: ${{ inputs.PRERELEASE }}
+          make_latest: ${{ inputs.LATEST }}
+          tag_name: ${{ inputs.TAG_NAME }}
+          target_commitish: ${{ inputs.COMMIT_SHA }}
+          name: ${{ inputs.RELEASE_NAME }}
+          body_path: release_body.md
+          files: |
+            release/*.tar.gz
+            release/*.zip
+            release/*.info

@@ -20,8 +20,11 @@ public sealed class CompilerPolyfillGenerator : ISourceGenerator
 				? "internal"
 				: "public";
 
+		var local = accessibility == "internal" && context.Compilation.AssemblyName == "Carbon.Oxide";
 		var source = CompilerPolyfillCatalog.BuildSource(
-			metadataName => IsAvailable(context.Compilation.GetTypeByMetadataName(metadataName), accessibility),
+			metadataName => local
+				? context.Compilation.Assembly.GetTypeByMetadataName(metadataName) != null
+				: IsAvailable(context.Compilation.GetTypeByMetadataName(metadataName), accessibility),
 			designTime,
 			accessibility);
 

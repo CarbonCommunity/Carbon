@@ -18,7 +18,7 @@ public class AssemblyCSharp() : Patch(RustManagedDirectory, "Assembly-CSharp.dll
 		try
 		{
 			InjectBootstrap();
-			InjectIPlayer();
+			InjectPackageFields();
 		}
 		catch (Exception ex)
 		{
@@ -46,6 +46,12 @@ public class AssemblyCSharp() : Patch(RustManagedDirectory, "Assembly-CSharp.dll
 			return;
 		}
 
+		if (IsFerrite)
+		{
+			InjectGuardedBootstrap(type2, method2, method1);
+			return;
+		}
+
 		var processor = method2.Body.GetILProcessor();
 		var instruction = processor.Create( OpCodes.Call, assembly.MainModule.ImportReference(method1));
 
@@ -54,21 +60,65 @@ public class AssemblyCSharp() : Patch(RustManagedDirectory, "Assembly-CSharp.dll
 		method2.Body.OptimizeMacros();
 	}
 
-	private void InjectIPlayer()
+	// On disk this outlives Carbon: if it can't load, the error is logged and Rust boots without it
+	private void InjectGuardedBootstrap(TypeDefinition type, MethodDefinition tier0, MethodDefinition initialize)
 	{
-		var iplayer = assembly.MainModule.GetType("BasePlayer").Fields.FirstOrDefault(x => x.Name == "IPlayer");
-
-		if (iplayer is not null)
+		var module = assembly.MainModule;
+		if (type.Methods.Any(x => x.Name == "CarbonInitialize"))
 		{
 			return;
 		}
 
-		try
+		var helper = new MethodDefinition("CarbonInitialize", MethodAttributes.Private | MethodAttributes.Static | MethodAttributes.HideBySig, module.TypeSystem.Void)
 		{
-			var iPlayerType = common.MainModule.GetType("Oxide.Core.Libraries.Covalence", "IPlayer") ?? throw new Exception("Unable to get a type for 'API.Contracts.IPlayer'");
-			var basePlayerType = assembly.MainModule.GetType("BasePlayer") ?? throw new Exception("Unable to get a type for 'BasePlayer'");
-			basePlayerType.Fields.Add(item: new FieldDefinition("IPlayer", Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.NotSerialized, assembly.MainModule.ImportReference(iPlayerType)));
+			ImplAttributes = MethodImplAttributes.NoInlining
+		};
+		helper.Body.Instructions.Add(Instruction.Create(OpCodes.Call, module.ImportReference(initialize)));
+		helper.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+		type.Methods.Add(helper);
+
+		var instructions = tier0.Body.Instructions;
+		var tryStart = instructions[instructions.Count - 1];
+		var end = Instruction.Create(OpCodes.Ret);
+		var handlerStart = Instruction.Create(OpCodes.Call, module.ImportReference(typeof(Console).GetMethod(nameof(Console.WriteLine), [typeof(object)])));
+
+		tryStart.OpCode = OpCodes.Call;
+		tryStart.Operand = helper;
+		instructions.Add(Instruction.Create(OpCodes.Leave, end));
+		instructions.Add(handlerStart);
+		instructions.Add(Instruction.Create(OpCodes.Leave, end));
+		instructions.Add(end);
+
+		tier0.Body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Catch)
+		{
+			TryStart = tryStart,
+			TryEnd = handlerStart,
+			HandlerStart = handlerStart,
+			HandlerEnd = end,
+			CatchType = new TypeReference("System", "Exception", module, module.TypeSystem.CoreLibrary)
+		});
+	}
+
+	/// <summary>Adds the fields declared by packages through [InjectField].</summary>
+	private void InjectPackageFields()
+	{
+		foreach (var (targetType, fieldName, fieldType) in InjectedFields)
+		{
+			try
+			{
+				var type = assembly.MainModule.GetType(targetType) ?? throw new Exception($"Unable to get a type for '{targetType}'");
+
+				if (type.Fields.Any(x => x.Name == fieldName))
+				{
+					continue;
+				}
+
+				type.Fields.Add(new FieldDefinition(fieldName, Mono.Cecil.FieldAttributes.Public | Mono.Cecil.FieldAttributes.NotSerialized, assembly.MainModule.ImportReference(fieldType)));
+			}
+			catch (Exception ex)
+			{
+				Console.WriteLine($"Failed injecting field '{targetType}.{fieldName}': {ex.Message}");
+			}
 		}
-		catch { }
 	}
 }

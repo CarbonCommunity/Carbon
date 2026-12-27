@@ -1,5 +1,4 @@
-﻿using ExtensionMethods = Oxide.Core.ExtensionMethods;
-
+﻿
 namespace Carbon.Modules;
 
 public partial class AdminModule
@@ -58,11 +57,16 @@ public partial class AdminModule
 	[Conditional("!MINIMAL")]
 	private void OnPlayerDisconnected(BasePlayer player)
 	{
-		Tab.OptionChart.Cache.ClearPlayerViewer(player.userID);
-
-		if (PlayersTab.BlindedPlayers.Contains(player))
+		if (player == null)
 		{
-			PlayersTab.BlindedPlayers.Remove(player);
+			return;
+		}
+
+		Tab.OptionChart.Cache?.ClearPlayerViewer(player.userID);
+		PlayersTab.BlindedPlayers?.Remove(player);
+		if (PlayerSessions.TryGetValue(player, out var session))
+		{
+			session.ReleaseTabs();
 		}
 	}
 
@@ -71,7 +75,7 @@ public partial class AdminModule
 	{
 		var owner = container.playerOwner;
 
-		if (owner == null || container != owner.inventory.containerBelt || !ExtensionMethods.Contains(_backpacks, item.info.itemid))
+		if (owner == null || container != owner.inventory.containerBelt || Array.IndexOf(_backpacks, item.info.itemid) < 0)
 		{
 			return null;
 		}

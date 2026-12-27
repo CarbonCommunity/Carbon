@@ -1,10 +1,14 @@
-﻿<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
+<Project Sdk="Microsoft.NET.Sdk" DefaultTargets="Build">
 	<PropertyGroup>
 		<Product>Carbon.Preloader</Product>
 		<OutputType>Library</OutputType>
 	</PropertyGroup>
 	<ItemGroup>
-	  <Reference Include="System.IO.Compression" />
+	  <Reference Include="System.IO.Compression" Condition="'$(CarbonFerrite)' != 'true'" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(CarbonTag)' != ''">
+	  <!-- Release tag the build was published under (e.g. edge_build), self-updating stays on it -->
+	  <AssemblyMetadata Include="CarbonTag" Value="$(CarbonTag)" />
 	</ItemGroup>
 
 	<Import Project="$(SolutionDir)\.msbuild\Common.props" />

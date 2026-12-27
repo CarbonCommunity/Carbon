@@ -1,7 +1,9 @@
 ﻿using System.Buffers;
 using System.Runtime.CompilerServices;
 using Network;
-using Oxide.Game.Rust.Cui;
+#if FERRITE
+using Ferrite.UI;
+#endif
 using UnityEngine.UI;
 using static Carbon.Components.CUI.Handler;
 
@@ -939,7 +941,7 @@ public class LUI : IDisposable
 			return this;
 		}
 
-		public LuiContainer SetImageType(UnityEngine.UI.Image.Type imageType)
+		public LuiContainer SetImageType(Engine.UI.Image.Type imageType)
 		{
 			if (luiComponents.TryGetValue<LuiImageComp>(LuiCompType.Image, out var img))
 			{
@@ -954,7 +956,7 @@ public class LUI : IDisposable
 			return this;
 		}
 
-		public LuiContainer SetSprite(string sprite = null, string color = null, UnityEngine.UI.Image.Type imageType = Image.Type.Simple)
+		public LuiContainer SetSprite(string sprite = null, string color = null, Engine.UI.Image.Type imageType = Image.Type.Simple)
 		{
 			if (luiComponents.TryGetValue<LuiImageComp>(LuiCompType.Image, out var img))
 			{
@@ -1252,7 +1254,7 @@ public class LUI : IDisposable
 			return this;
 		}
 
-		public LuiContainer SetButtonSprite(string sprite,  UnityEngine.UI.Image.Type imageType = Image.Type.Simple)
+		public LuiContainer SetButtonSprite(string sprite,  Engine.UI.Image.Type imageType = Image.Type.Simple)
 		{
 			if (luiComponents.TryGetValue<LuiButtonComp>(LuiCompType.Button, out var button))
 			{
@@ -2960,7 +2962,7 @@ public class LuiTooltipComp : LuiCompBase
 	RelativeAnchor = 3,
 }*/
 
-//Currently it relies on Oxide CUI enum, uncomment if it shouldn't.
+// TimerFormat lives next to the CUI element types, uncomment if LUI should own it.
 /*public enum TimerFormat
 {
 	None,

@@ -1,6 +1,6 @@
 ﻿using System.Text;
-using API.Commands;
-using API.Events;
+using Carbon.Commands;
+using Carbon.Events;
 using Facepunch;
 
 namespace Carbon.Core;
@@ -15,11 +15,7 @@ public partial class CorePlugin
 
 		var mode = arg.GetString(0);
 		var flip = arg.GetString(0).Equals("-asc") || arg.GetString(1).Equals("-asc");
-		var ignoredPlugins = Community.Runtime.ScriptProcessor.IgnoreList.Concat(Community.Runtime.ZipScriptProcessor.IgnoreList)
-#if DEBUG
-			.Concat(Community.Runtime.ZipDevScriptProcessor.IgnoreList)
-#endif
-		;
+		var ignoredPlugins = Community.Runtime.PluginSources.All.SelectMany(x => x.IgnoreList);
 
 		switch (mode)
 		{
@@ -47,7 +43,7 @@ public partial class CorePlugin
 							string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty,
 							string.Empty, string.Empty, string.Empty);
 
-						IEnumerable<RustPlugin> array = mode switch
+						IEnumerable<Plugin> array = mode switch
 						{
 							"-abc" => mod.Plugins.OrderBy(x => x.Name),
 							"-t" => (flip
@@ -132,6 +128,25 @@ public partial class CorePlugin
 		}
 	}
 
+	/// <summary>If the name was listed after the * of c.reload, c.load or c.unload.</summary>
+	private static bool IsExcepted(ConsoleSystem.Arg arg, string name)
+	{
+		for (int i = 1; i < arg.Args.Length; i++)
+		{
+			if (arg.GetString(i).Equals(name, StringComparison.OrdinalIgnoreCase))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool IsExcepted(ConsoleSystem.Arg arg, Plugin plugin)
+	{
+		return IsExcepted(arg, plugin.Name) || IsExcepted(arg, plugin.Source?.Key);
+	}
+
 	[ConsoleCommand("reload", "Reloads all or specific plugins. E.g 'c.reload * <except[]>' to reload everything, 'c.reload PluginA [PluginB..]' to reload multiple..")]
 	[AuthLevel(2)]
 	private void Reload(ConsoleSystem.Arg arg)
@@ -144,15 +159,21 @@ public partial class CorePlugin
 		ProcessableFilesLookup();
 
 		var name = arg.GetFullString();
-		switch (name)
+		switch (arg.GetString(0))
 		{
 			case "*":
 			{
-				using var plugins = Pool.Get<PooledList<RustPlugin>>();
+				using var plugins = Pool.Get<PooledList<Plugin>>();
 				ModLoader.Packages.GetAllHookables(plugins, true);
 
 				foreach (var plugin in plugins)
 				{
+					// Reloading a plugin also unloads the ones that require it, and those come back on their own
+					if (IsExcepted(arg, plugin) || !plugin.IsLoaded)
+					{
+						continue;
+					}
+
 					Puts($"Processing {plugin}");
 					ProcessInput(plugin.Name, arg);
 				}
@@ -173,18 +194,14 @@ public partial class CorePlugin
 					ProcessInput(name, arg);
 				}
 
-				static bool ProcessProcessor(ProcessableFile file, IBaseProcessor processor)
+				// Ignored or previously failed units get a clean recompile
+				static bool ProcessSource(ProcessableFile file, PluginSource source)
 				{
-					if (processor.IgnoreList.Contains(file.Path) || ModLoader.GetCompilationResult(file.Path).HasFailed())
+					if (source.IgnoreList.Contains(file.Path) || ModLoader.GetCompilationResult(file.Path).HasFailed())
 					{
-						processor.ClearIgnore(file.Path);
-
-						if (processor.InstanceBuffer.TryGetValue(file.Id, out var instance))
-						{
-							instance.Clear();
-						}
-
-						processor.Prepare(file.Id, file.Path);
+						source.ClearIgnore(file.Path);
+						source.Get(file.Id)?.Unload();
+						source.Prepare(file.Id, file.Path);
 						return true;
 					}
 					return false;
@@ -194,11 +211,11 @@ public partial class CorePlugin
 				{
 					var file = GetPluginFile(name);
 					var plugin = ModLoader.FindPlugin(name);
-					var processor = file.GetProcessor();
+					var source = file.Source;
 
-					if (!string.IsNullOrEmpty(file.Path))
+					if (file.IsValid)
 					{
-						if (ProcessProcessor(file, processor))
+						if (ProcessSource(file, source))
 						{
 							return;
 						}
@@ -212,21 +229,16 @@ public partial class CorePlugin
 
 							if (!Community.Runtime.Config.Watchers.ScriptWatchers)
 							{
-								processor.ClearIgnore(file.Path);
-
-								if (processor.InstanceBuffer.TryGetValue(file.Id, out var existingInstance))
-								{
-									existingInstance.Clear();
-								}
-
-								processor.Prepare(file.Id, file.Path);
+								source.ClearIgnore(file.Path);
+								source.Get(file.Id)?.Unload();
+								source.Prepare(file.Id, file.Path);
 								return;
 							}
 
 							if (Assemblies.Plugins.Get(plugin.Name) is Assemblies.RuntimeAssembly pluginAssembly &&
 							    Community.Runtime.MonoProfilerConfig.IsWhitelisted(Profiler.MonoProfilerConfig.ProfileTypes.Plugin, plugin.Name) != pluginAssembly.IsProfiledAssembly)
 							{
-								plugin.ProcessorProcess.MarkDirty();
+								plugin.Source?.MarkDirty();
 								return;
 							}
 
@@ -234,7 +246,7 @@ public partial class CorePlugin
 							var hookMethods = Pool.Get<List<HookMethodAttribute>>();
 							var pluginReferences = Pool.Get<List<PluginReferenceAttribute>>();
 							var requires = Pool.Get<List<Plugin>>();
-							var process = plugin.ProcessorProcess;
+							var pluginSource = plugin.Source;
 							hooks.AddRange(plugin.Hooks);
 							hookMethods.AddRange(plugin.HookMethods);
 							pluginReferences.AddRange(plugin.PluginReferences);
@@ -252,13 +264,18 @@ public partial class CorePlugin
 								p.PluginReferences = [.. pluginReferences];
 								p.Requires = [.. requires];
 
-								p.SetProcessor(plugin.Processor, process);
+								p.Source = pluginSource;
 								p.CompileTime = plugin.CompileTime;
 								p.InternalCallHookGenTime = plugin.InternalCallHookGenTime;
 								p.InternalCallHookSource = plugin.InternalCallHookSource;
 								p.FilePath = plugin.FilePath;
 								p.FileName = plugin.FileName;
 							});
+
+							if (pluginSource?.Loader?.Scripts?.Find(x => x.Instance == plugin) is { } script)
+							{
+								script.Instance = newPlugin;
+							}
 
 							Pool.FreeUnmanaged(ref hooks);
 							Pool.FreeUnmanaged(ref hookMethods);
@@ -272,7 +289,7 @@ public partial class CorePlugin
 
 							InternalApplyAllPluginReferences();
 
-							if (Community.AllProcessorsFinalized)
+							if (Community.Runtime.PluginSources.AllComplete)
 							{
 								ModLoader.OnPluginProcessFinished();
 							}
@@ -286,7 +303,7 @@ public partial class CorePlugin
 
 					if (plugin == null)
 					{
-						Community.Runtime.Core.LoadPlugin(arg);
+						LoadPluginFile(name);
 					}
 					else if (plugin.IsPrecompiled)
 					{
@@ -310,28 +327,28 @@ public partial class CorePlugin
 		ProcessableFilesLookup();
 
 		var name = arg.GetFullString();
-		switch (name)
+		switch (arg.GetString(0))
 		{
 			case "*":
-				var except = arg.GetFullString(1);
-
-				Community.Runtime.ScriptProcessor.IgnoreList.RemoveAll(x => !except.Any() || except.Any(y => x.Contains(y.ToString())));
-				Community.Runtime.ZipScriptProcessor.IgnoreList.RemoveAll(x => !except.Any() || except.Any(y => x.Contains(y.ToString())));
-#if DEBUG
-				Community.Runtime.ZipDevScriptProcessor.IgnoreList.RemoveAll(x => !except.Any() || except.Any(y => x.Contains(y.ToString())));
-#endif
+				foreach (var source in Community.Runtime.PluginSources.All)
+				{
+					source.IgnoreList.RemoveAll(x => !IsExcepted(arg, source.GetKey(x)));
+				}
 
 				foreach (var plugin in ProcessableFiles)
 				{
-					var processor = plugin.GetProcessor();
-					if (except.Any(plugin.Path.Contains) || processor.InstanceBuffer.ContainsKey(plugin.Id))
+					var source = plugin.Source;
+					if (source.Get(plugin.Id) is { IsActive: true })
 					{
 						continue;
 					}
-					if (!processor.Exists(plugin.Path))
+					if (IsExcepted(arg, plugin.Id))
 					{
-						processor.Prepare(plugin.Id, plugin.Path);
+						// Or a plugin it requires would start it
+						source.Ignore(plugin.Path);
+						continue;
 					}
+					source.Prepare(plugin.Id, plugin.Path);
 				}
 				break;
 			default:
@@ -339,31 +356,30 @@ public partial class CorePlugin
 				{
 					for(int i = 0; i < arg.Args.Length; i++)
 					{
-						ProcessInput(arg.GetString(i));
+						LoadPluginFile(arg.GetString(i));
 					}
 				}
 				else
 				{
-					ProcessInput(name);
-				}
-
-				static void ProcessInput(string name)
-				{
-					var path = GetPluginFile(name);
-					if (!string.IsNullOrEmpty(path.Path))
-					{
-						var processor = path.GetProcessor();
-						processor.ClearIgnore(path.Path);
-						processor.Prepare(path.Id, path.Path);
-						Logger.Warn($"Requested '{path.Id}' for compilation");
-						return;
-					}
-
-					Logger.Warn($"Plugin {name} was not found or was typed incorrectly.");
+					LoadPluginFile(name);
 				}
 				break;
 
 		}
+	}
+
+	private static void LoadPluginFile(string name)
+	{
+		var path = GetPluginFile(name);
+		if (path.IsValid)
+		{
+			path.Source.ClearIgnore(path.Path);
+			path.Source.Prepare(path.Id, path.Path);
+			Logger.Warn($"Requested '{path.Id}' for compilation");
+			return;
+		}
+
+		Logger.Warn($"Plugin {name} was not found or was typed incorrectly.");
 	}
 
 	[ConsoleCommand("unload", "Unloads all mods and/or plugins. E.g 'c.unload * <except[]>' to unload everything, 'c.unload PluginA [PluginB..]' to unload multiple. They'll be marked as 'ignored'.")]
@@ -379,25 +395,29 @@ public partial class CorePlugin
 		ProcessableFilesLookup();
 
 		var name = arg.GetFullString();
-		switch (name)
+		switch (arg.GetString(0))
 		{
 			case "*":
 			{
-				var except = arg.Args.Skip(1).Select(x => x.ToString());
 				{
-					Community.Runtime.ScriptProcessor.Clear(except);
-					Community.Runtime.ZipScriptProcessor.Clear(except);
-#if DEBUG
-					Community.Runtime.ZipDevScriptProcessor.Clear(except);
-#endif
+					using var plugins = Pool.Get<PooledList<Plugin>>();
+					ModLoader.Packages.GetAllHookables(plugins, true);
 
-					using var plugins = Pool.Get<PooledList<RustPlugin>>();
+					var except = plugins.Where(x => x.Source != null && IsExcepted(arg, x)).Select(x => x.Source.File)
+						.Concat(ProcessableFiles.Where(x => IsExcepted(arg, x.Id)).Select(x => x.Path)).ToArray();
+
+					foreach (var source in Community.Runtime.PluginSources.All)
+					{
+						source.Clear(except);
+					}
+
+					plugins.Clear();
 					ModLoader.Packages.GetAllHookables(plugins, true);
 
 					for(int i = 0; i < plugins.Count; i++)
 					{
 						var plugin = plugins[i];
-						if (except.Contains(plugin.Name))
+						if (IsExcepted(arg, plugin))
 						{
 							continue;
 						}
@@ -406,7 +426,7 @@ public partial class CorePlugin
 							continue;
 						}
 						ModLoader.UninitializePlugin(plugin);
-						plugin.Processor.Ignore(plugin.Name);
+						(plugin.Source?.Source ?? Community.Runtime.PluginSources.Scripts).Ignore(plugin.Name);
 					}
 				}
 				break;
@@ -428,9 +448,9 @@ public partial class CorePlugin
 				{
 					var path = GetPluginFile(name);
 
-					if (!string.IsNullOrEmpty(path.Path))
+					if (path.IsValid)
 					{
-						path.GetProcessor().Ignore(path.Path);
+						path.Source.Ignore(path.Path);
 					}
 
 					var plugin = ModLoader.FindPlugin(name);
@@ -533,15 +553,19 @@ public partial class CorePlugin
 			builder.AppendLine($"  Internal Hook Override: {plugin.InternalCallHookOverriden}");
 			builder.AppendLine($"  Has Conditionals:       {plugin.HasConditionals}");
 			builder.AppendLine($"  Mod Package:            {plugin.Package.Name} ({plugin.Package.PluginCount}){((plugin.Package.IsCoreMod) ? $" [core]" : string.Empty)}");
-			builder.AppendLine($"  Processor:              {(plugin.Processor == null ? "[standalone]" : $"{plugin.Processor.Name} [{plugin.Processor.Extension}]")}");
+			builder.AppendLine($"  Processor:              {(plugin.Source == null ? "[standalone]" : $"{plugin.Source.Source.Name} [{plugin.Source.Source.Extension}]")}");
 
-			if (plugin is CarbonPlugin carbonPlugin)
+			if (plugin.CuiHandler is { } cuiHandler)
 			{
-				builder.AppendLine($"  Carbon CUI:             {carbonPlugin.CuiHandler.Pooled:n0} pooled, {carbonPlugin.CuiHandler.Used:n0} used");
+				builder.AppendLine($"  Carbon CUI:             {cuiHandler.Pooled:n0} pooled, {cuiHandler.Used:n0} used");
 			}
 
-			var permissions = plugin.permission.GetPermissions(plugin);
-			builder.AppendLine($"  Permissions:            {(permissions.Length > 0 ? permissions.ToString("\n                          ") : "N/A")}");
+			var permissions = AccessControl.Current.GetRegistered(plugin);
+
+			if (permissions.Length > 0)
+			{
+				builder.AppendLine($"  Permissions:            {permissions.ToString("\n                          ")}");
+			}
 
 			builder.AppendLine(string.Empty);
 
@@ -653,7 +677,7 @@ public partial class CorePlugin
 
 					foreach (var mod in ModLoader.Packages)
 					{
-						var plugins = Facepunch.Pool.Get<List<RustPlugin>>();
+						var plugins = Facepunch.Pool.Get<List<Plugin>>();
 						plugins.AddRange(mod.Plugins);
 
 						foreach (var plugin in plugins)
@@ -728,7 +752,7 @@ public partial class CorePlugin
 
 					foreach (var mod in ModLoader.Packages)
 					{
-						using var plugins = Pool.Get<PooledList<RustPlugin>>();
+						using var plugins = Pool.Get<PooledList<Plugin>>();
 						plugins.AddRange(mod.Plugins);
 
 						foreach (var plugin in plugins.Where(plugin => plugin.Name.Equals(name, StringComparison.InvariantCultureIgnoreCase)))

@@ -143,6 +143,17 @@ public class InternalCallHook
 #endif
 	}
 
+	internal static void AddFileUsings(CompilationUnitSyntax root, List<string> usings)
+	{
+		foreach (var directive in root.Usings)
+		{
+			if (directive.GlobalKeyword == default)
+			{
+				usings.Add(directive.ToString());
+			}
+		}
+	}
+
 	private static InternalCallHookTypeModel CreateModel(
 		CompilationUnitSyntax input, BaseNamespaceDeclarationSyntax @namespace, List<ClassDeclarationSyntax> classes, List<string> usingsList,
 		IEnumerable<MetadataReference> references, CSharpParseOptions options, IReadOnlyList<SyntaxTree> sourceTrees
@@ -156,7 +167,7 @@ public class InternalCallHook
 			VersionOwnerExpression = "base"
 		};
 
-		model.GlobalUsings.AddRange(input.Usings.Select(x => x.ToString()));
+		AddFileUsings(input, model.GlobalUsings);
 		if (usingsList != null)
 		{
 			model.GlobalUsings.AddRange(usingsList);

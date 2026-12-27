@@ -12,9 +12,40 @@ public partial class AdminModule
 		2068884361
 	};
 
+	static Tab.OptionButton BanButton(BasePlayer player)
+	{
+		return new Tab.OptionButton("Ban", ap =>
+		{
+			var until = ModalModule.Modal.ButtonField.MakeButton("Until", "Select Date", modal =>
+			{
+				Core.NextTick(() => Singleton.DatePicker.Draw(ap.Player, date =>
+				{
+					var button = (ModalModule.Modal.ButtonField)modal.Fields["until"];
+					button.Value = date;
+					button.ButtonName = date.ToString("yyyy-MM-dd");
+					modal.Draw(ap.Player);
+				}, modal.Get<DateTime?>("until")));
+			});
+			until.CustomIsInvalid = field => field.Value is DateTime date && date <= DateTime.UtcNow.Date ? "Select a future date." : null;
+
+			Singleton.Modal.Open(ap.Player, $"Ban {player.displayName}", new Dictionary<string, ModalModule.Modal.Field>
+			{
+				["reason"] = ModalModule.Modal.Field.Make("Reason", ModalModule.Modal.Field.FieldTypes.String, @default: "Stop doing that."),
+				["until"] = until
+			}, onConfirm: (_, modal) =>
+			{
+				var duration = modal.Get<DateTime?>("until") - DateTime.UtcNow.Date;
+				BanPlayer(ap.Player, player, modal.Get<string>("reason"), $"{duration.GetValueOrDefault().Days}d");
+			});
+		});
+	}
+
 	public class PlayersTab
 	{
 		public static readonly List<BasePlayer> BlindedPlayers = [];
+
+		/// <summary>Fired while listing the options of a player, with the column to add to.</summary>
+		public static event Action<Tab, PlayerSession, BasePlayer, int> PlayerOptions;
 
 		public static Tab Get()
 		{
@@ -91,7 +122,7 @@ public partial class AdminModule
 			tab.AddName(column, $"Player Information", TextAnchor.MiddleLeft);
 			tab.AddInput(column, "Name", _ => player.displayName, (_, args) =>
 			{
-				player.AsIPlayer().Rename(args.Select(x => x as string).ToString(" "));
+				player.Rename(args.Select(x => x as string).ToString(" "));
 			});
 			tab.AddInput(column, "Steam ID", _ => player.UserIDString, null);
 			tab.AddInput(column, "Net ID", _ => $"{player.net?.ID}", null);
@@ -112,24 +143,9 @@ public partial class AdminModule
 				PlayerFlags(1, tab, player);
 			});
 
-			if (Singleton.HasAccess(aap.Player, "permissions.use"))
-			{
-				tab.AddName(column, $"Permissions", TextAnchor.MiddleLeft);
-				{
-					tab.AddButton(column, "View Permissions", ap =>
-					{
-						var perms = Singleton.FindTab("permissions");
-						var permission = Community.Runtime.Core.permission;
-						Singleton.SetTab(ap.Player, "permissions");
+			PlayerOptions?.Invoke(tab, aap, player, column);
 
-						ap.SetStorage(tab, "player", player.UserIDString);
-						PermissionsTab.GeneratePlayers(perms, permission, ap);
-						PermissionsTab.GenerateHookables(perms, ap, permission, permission.FindUser(player.UserIDString), null, PermissionsTab.HookableTypes.Plugin);
-					}, _ => Tab.OptionButton.Types.Important);
-				}
-			}
-
-			if (aap.Player.IsAdmin || Singleton.Permissions.UserHasPermission(aap.Player.UserIDString, "carbon.cmod"))
+			if (aap.Player.IsAdmin || AccessControl.Current.Allows(aap.Player.UserIDString, "carbon.cmod"))
 			{
 				tab.AddButtonArray(column, new Tab.OptionButton("Kick", _ =>
 				{
@@ -138,27 +154,9 @@ public partial class AdminModule
 						["reason"] = ModalModule.Modal.Field.Make("Reason", ModalModule.Modal.Field.FieldTypes.String, @default: "Stop doing that.")
 					}, onConfirm: (_, m) =>
 					{
-						player.Kick(m.Get<string>("reason"));
+						KickPlayer(aap.Player, player, m.Get<string>("reason"));
 					});
-				}), new Tab.OptionButton("Ban", ap =>
-				{
-					Singleton.Modal.Open(aap.Player, $"Ban {player.displayName}", new Dictionary<string, ModalModule.Modal.Field>
-					{
-						["reason"] = ModalModule.Modal.Field.Make("Reason", ModalModule.Modal.Field.FieldTypes.String, @default: "Stop doing that."),
-						["until"] = ModalModule.Modal.ButtonField.MakeButton("Until", "Select Date", _ =>
-						{
-							Core.NextTick(() => Singleton.DatePicker.Draw(ap.Player, date => ap.SetStorage(tab, "date", date)));
-						})
-					}, onConfirm: (_, m) =>
-					{
-						var date = ap.GetStorage(tab, "date", DateTime.UtcNow.AddYears(100));
-						var now = DateTime.UtcNow;
-						date = new DateTime(date.Year, date.Month, date.Day, now.Hour, now.Minute, now.Second, DateTimeKind.Utc);
-						var then = now - date;
-
-						player.AsIPlayer().Ban(m.Get<string>("reason"), then);
-					});
-				}), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
+				}), BanButton(player), new Tab.OptionButton(player.IsSleeping() ? "End Sleep" : "Sleep", ap =>
 				{
 					if (player.IsSleeping())
 					{
@@ -301,7 +299,7 @@ public partial class AdminModule
 							BlindPlayer(aap.Player, player);
 							ShowInfo(column, tab, ap, player);
 
-							if (ap.Player == player) Core.timer.In(1, () => { Singleton.Close(player); });
+							if (ap.Player == player) Community.Runtime.Scheduler.In(1, () => { Singleton.Close(player); });
 						}, null);
 					});
 				}
@@ -337,7 +335,7 @@ public partial class AdminModule
 				foreach (var craft in queue)
 				{
 					tab.AddInputButton(column,
-						$"{craft.blueprint.targetItem.displayName.english} (x{craft.amount}, {TimeEx.Format(craft.endTime - UnityEngine.Time.realtimeSinceStartup)})",
+						$"{craft.blueprint.targetItem.displayName.english} (x{craft.amount}, {(craft.endTime > 0f ? TimeEx.Format(craft.endTime - Engine.Time.realtimeSinceStartup) : "queued")})",
 						0.1f,
 						new Tab.OptionInput(null,
 							_ =>

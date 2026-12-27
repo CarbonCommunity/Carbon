@@ -4,4 +4,4 @@ set -euo pipefail
 
 BASE="$(cd -- "$(dirname "$0")" >/dev/null 2>&1 && pwd -P)"
 
-"${BASE}/build.sh" DebugUnix EDGE edge_build -noarchive "$@"
+bash "${BASE}/_build_all.sh" DebugUnix auto auto -noarchive "$@"

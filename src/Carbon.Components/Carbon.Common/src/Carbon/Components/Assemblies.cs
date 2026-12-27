@@ -67,6 +67,9 @@ public class Assemblies
 			},
 				(_, existent) =>
 				{
+#if FERRITE
+					var superseded = existent.CurrentAssembly;
+#else
 					if (existent.CurrentAssembly != null)
 					{
 						existent.History.Insert(0, new RuntimeAssembly
@@ -76,10 +79,17 @@ public class Assemblies
 							Location = existent.Location
 						});
 					}
+#endif
 
 					existent.CurrentAssembly = assembly;
 					existent.Location = location;
 					existent.IsProfiledAssembly = isProfiledAssembly;
+#if FERRITE
+					if (superseded != null && superseded != assembly)
+					{
+						Carbon.Managers.AssemblyContexts.UnloadIfUnused(superseded);
+					}
+#endif
 					return existent;
 				});
 		}
