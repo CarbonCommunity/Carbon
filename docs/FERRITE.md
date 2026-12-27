@@ -104,8 +104,44 @@ Ferrite with a managed backend (`src/Carbon.Profiler/src/MonoProfiler/Ferrite`):
 - GC: collections and pause time from the GC's own counters.
 
 As on Mono, tracking applies from the next load: `c.profile.plugin` and the admin panel recompile the plugin. Assemblies
-on disk (`Assembly-CSharp` and the like) load before Carbon and can't be profiled. Profiler charts are drawn by a
-managed canvas (`Graphics.Canvas.cs`) on every platform.
+on disk (`Assembly-CSharp` and the like) load before Carbon, so only Ferrite's own profiler covers them (below). Profiler
+charts are drawn by a managed canvas (`Graphics.Canvas.cs`) on every platform.
+
+### Ferrite's method profiler
+
+Ferrite ships a native profiler that times every call of the methods a filter picks, in Rust, the engine, Carbon, libraries
+and plugins, on every thread. `FerriteProfiler` drives it. The server has to start with its library loaded:
+
+```
+DOTNET_ENABLE_PROFILING=1
+DOTNET_PROFILER={D124E018-95AD-41AD-ADB7-C44B24B6A666}
+DOTNET_PROFILER_PATH=<server>\bin\win-x64\ferrite_method_profiler.dll
+```
+
+On Linux the path is the library in `bin/linux-x64`. `test_server.bat -ferrite -profile` does this.
+
+| Command | |
+|---|---|
+| `c.profile.capture [plugins\|carbon\|all\|<filter>] [frames=30]` | Records, exports to `carbon/profiles/ferrite-*.json.gz`, logs a summary and fills the admin panel's profiler tab |
+| `c.profile.instrument [scope]` | Prepares the methods only, so later captures don't contain their compilation |
+| `c.profile.revert` | Takes the profiler off every method; happens by itself after a capture, or 15 minutes after instrumenting |
+| `c.profile.capturestatus` | State |
+
+- **Viewer:** the [profiler page](https://carbonmod.gg/tools/profiler-panel/) shows what each frame was made of, on the main thread.
+  [Perfetto](https://ui.perfetto.dev) shows every thread.
+- **Scopes:** `carbon` (default) is Carbon, plugins, extensions, modules, hooks and libraries. `all` adds Rust and the engine
+  with Ferrite's default filter. A filter is globs over `Assembly!Namespace.Type::Method` separated by `;`, `!` excludes.
+  Plugins are in assemblies named `Script.<file>.<guid>`.
+- **Plugins stay in memory:** the profiler can't time collectible assemblies, so while its library is loaded plugins load
+  into contexts that never unload. Each reload keeps the old copy until a restart: don't leave it on for good.
+- **Left out:** methods the JIT inlines (their time is their caller's), assemblies built without optimisations (Carbon's
+  Debug builds) and plugins loaded after `c.profile.instrument`.
+- **Allocations** are recorded by default, which slows every allocation from startup on, captures or not.
+  `FERRITE_METHOD_PROFILER_ALLOCATIONS=0` turns it off.
+- **On a populated server** take short captures of `plugins` or `carbon`. Under `c.stress.start heavy` (500 fake players, frames of
+  about 20ms) `carbon` added about 1ms a frame while instrumented and 2.5 to 3.5ms while recording. `all` doubled the frames it
+  recorded, took over a minute to apply and again to remove, and made single frames of up to 90ms meanwhile.
+- **A capture ends early** when its buffer is full: after 25 frames of `carbon` and 4 of `all` under that load.
 
 ## Oxide hooks
 

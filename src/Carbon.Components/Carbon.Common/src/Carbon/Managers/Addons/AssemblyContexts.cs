@@ -182,6 +182,12 @@ public static class AssemblyContexts
 		});
 	}
 
+	/// <summary>Names of the extensions, modules, hooks and libraries Carbon loaded.</summary>
+	public static IEnumerable<string> GetSharedNames()
+	{
+		return Shared.Keys;
+	}
+
 	public static Assembly LoadPlugin(byte[] raw, string pluginName)
 	{
 		var context = new PluginLoadContext(pluginName);
@@ -233,7 +239,9 @@ public static class AssemblyContexts
 		return null;
 	}
 
-	public sealed class PluginLoadContext(string pluginName) : AssemblyLoadContext($"Carbon.Plugin.{pluginName}", true)
+	// Ferrite's method profiler can't time collectible assemblies. It's all plugins or none: a context that isn't
+	// collectible can't resolve to an assembly in one that is ('// Requires:').
+	public sealed class PluginLoadContext(string pluginName) : AssemblyLoadContext($"Carbon.Plugin.{pluginName}", !FerriteProfiler.IsLoaded)
 	{
 		protected override Assembly Load(AssemblyName assemblyName)
 		{

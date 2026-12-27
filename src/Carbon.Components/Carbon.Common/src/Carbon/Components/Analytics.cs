@@ -5,44 +5,35 @@
 /// </summary>
 public partial struct Analytics
 {
+	private Dictionary<string, object> _parameters;
+
+	public static bool Enabled => Managers.Services.Analytics.Enabled;
+
 	/// <summary>
-	/// Metrics buffer. Gets cleared up every time it's being sent and reused.
+	/// An empty metric to start from.
 	/// </summary>
-	public static readonly Dictionary<string, object> Metrics = new();
-
-	public static bool Enabled => Community.Runtime.Analytics.Enabled;
-
-	public static Analytics Singleton = default;
+	public static readonly Analytics Singleton = default;
 
 	/// <summary>
-	/// Records a metric with an ID and its respective value.
+	/// Records a metric with an ID and its respective value. Numbers have to stay numbers, or they can't be summed up later.
 	/// </summary>
 	/// <param name="key">Metric ID.</param>
 	/// <param name="value">Metric value.</param>
-	/// <returns></returns>
 	public Analytics Include(string key, object value)
 	{
-		Metrics[key] = value;
-		return this;
+		var metric = this;
+		metric._parameters ??= new();
+		metric._parameters[key] = value;
+		return metric;
 	}
 
 	/// <summary>
-	///
+	/// Sends the metric with everything it includes. Safe to call from any thread.
 	/// </summary>
-	/// <param name="eventName"></param>
-	/// <returns></returns>
+	/// <param name="eventName">Name of the event. Google only knows letters, digits and underscores.</param>
 	public Analytics Submit(string eventName)
 	{
-		Community.Runtime.Analytics.LogEvents(eventName);
-		Dispose();
+		Managers.Services.Analytics.LogEvents(eventName, _parameters);
 		return this;
-	}
-
-	/// <summary>
-	/// Current metric cleanup.
-	/// </summary>
-	public static void Dispose()
-	{
-		Metrics.Clear();
 	}
 }

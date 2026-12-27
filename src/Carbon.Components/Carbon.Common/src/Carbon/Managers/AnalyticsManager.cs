@@ -1,20 +1,19 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using Carbon.Components;
-using Carbon.Pooling;
-using Facepunch;
-using HarmonyLib;
 using Newtonsoft.Json;
 
 namespace Carbon.Managers;
 #pragma warning disable IDE0051
 
 /// <summary>
-/// Anonymous usage analytics (version, platform, plugin counts). Opt out through config.json.
+/// Anonymous usage analytics (version, platform, plugin counts), sent to Google Analytics. Opt out through config.json.
 /// </summary>
 public class AnalyticsManager : FacepunchBehaviour
 {
@@ -24,17 +23,52 @@ public class AnalyticsManager : FacepunchBehaviour
 		public string UID { get; set; }
 	}
 
+	/// <summary>What is left behind by a run, so the next one can tell whether it ended properly.</summary>
+	private struct Run
+	{
+		public string Version { get; set; }
+		public DateTime Started { get; set; }
+		public DateTime LastSeen { get; set; }
+	}
+
+	private struct Event
+	{
+		public string Name;
+		public Dictionary<string, object> Parameters;
+	}
+
+	/// <summary>Seconds between two signs of life, which is what counts a server as online.</summary>
+	public const float EngagementInterval = 300f;
+
+	/// <summary>Seconds events are gathered for before they are sent together.</summary>
+	public const float FlushInterval = 10f;
+
+	/// <summary>Seconds between two summaries of what happens too often to send one by one.</summary>
+	public const float SummaryInterval = 3600f;
+
+	private const int MaxEventsPerRequest = 25;
+	private const int MaxQueuedEvents = 500;
+	private const int MaxParameterLength = 100;
+	private const int MaxSegmentLength = 36;
+
+	private readonly ConcurrentQueue<Event> _queue = new();
 	private int _sessions;
 	private float _lastUpdate;
+	private float _lastFlush;
+	private float _lastSummary;
 	private float _lastEngagement;
+	private bool _hasStarted;
+	private Run _run;
 	private static string _location;
 
 	private string MeasurementQuery;
 	private const string MeasurementEntrypoint = "https://www.google-analytics.com/mp/collect";
-	private const string MeasurementID = "G-M7ZBRYS3X7";
-	private const string MeasurementSecret = "edBQH3_wRCWxZSzx5Y2IWA";
+	private const string MeasurementID = "G-RVGCEC6EXC";
+	private const string MeasurementSecret = "-AJm3EOSQ4Wlq6cnBCBBgQ";
 
-	public bool Enabled => enabled;
+	/// <summary>Whether the server sends analytics. Safe to read from any thread.</summary>
+	public bool Enabled
+	{ get; private set; }
 
 	public bool HasNewIdentifier
 	{ get; private set; }
@@ -63,6 +97,20 @@ public class AnalyticsManager : FacepunchBehaviour
 
 	public string Platform
 	{ get => _platform.Value; }
+
+	/// <summary>Which package of Carbon this is.</summary>
+	public string Edition =>
+#if MINIMAL
+		"minimal"
+#elif VANILLA
+		"vanilla"
+#else
+		"carbon"
+#endif
+#if FERRITE
+		+ " ferrite"
+#endif
+		;
 
 	public bool IsMinimalBuild =>
 #if MINIMAL
@@ -142,69 +190,168 @@ public class AnalyticsManager : FacepunchBehaviour
 	public string SystemID
 	{ get => Engine.SystemInfo.deviceUniqueIdentifier; }
 
-	public WebClient Client { get; set; }
+	/// <summary>Describes the server, on everything it sends. Google calls these user properties.</summary>
+	public ConcurrentDictionary<string, object> Segments { get; } = new();
 
-	public Dictionary<string, object> Segments { get; set; }
+	private static string RunLocation => Path.Combine(Defines.GetRustRootFolder(), "server", ConVar.Server.identity, "carbon.run");
 
 	public void Awake()
 	{
 		HasNewIdentifier = false;
-		_lastUpdate = 0;
 		_lastEngagement = float.MinValue;
 		SessionID = Util.GetRandomNumber(10);
 
 		BootConfig.Init();
 
-		if (!BootConfig.Singleton.Analytics.Enabled)
+		Enabled = enabled = BootConfig.Singleton.Analytics.Enabled;
+
+		if (!Enabled)
 		{
 			Logger.Warn("You have opted out from analytics data collection");
-			enabled = false;
 		}
 		else
 		{
-			Logger.Warn("We use Google Analytics to collect basic data about Carbon such as Carbon version, platform, branch and plug-in count.");
+			Logger.Warn("We use Google Analytics to collect basic data about Carbon such as versions, platform, branch, plug-in count, and which plug-ins fail or are slow.");
 			Logger.Warn("We have no access to any personal identifiable data such as steamids, server name, ip:port, title or description.");
 			Logger.Warn("If you'd like to opt-out, disable it in the 'config.json' file.");
 		}
 
-		Segments = new Dictionary<string, object> {
-			{ "branch", Branch },
-			{ "platform", Platform },
-		};
+		Segments["branch"] = Branch;
+		Segments["platform"] = Platform;
+		Segments["version"] = Version;
+		Segments["edition"] = Edition;
+		Segments["channel"] = Build.Git.Branch;
+		Segments["rust"] = Rust.Protocol.printable;
 
 		MeasurementQuery = $"{MeasurementEntrypoint}?api_secret={MeasurementSecret}&measurement_id={MeasurementID}";
 	}
 
 	private void Update()
 	{
-		_lastUpdate += Engine.Time.deltaTime;
-		if (_lastUpdate < 300) return;
+		var delta = Engine.Time.unscaledDeltaTime;
+		_lastUpdate += delta;
+		_lastFlush += delta;
+		_lastSummary += delta;
 
-		_lastUpdate = 0;
-		LogEvent("user_engagement");
+		if (_lastUpdate >= EngagementInterval)
+		{
+			_lastUpdate = 0;
+			SaveRun();
+			LogEvent("user_engagement");
+		}
+
+		if (_lastSummary >= SummaryInterval)
+		{
+			_lastSummary = 0;
+			Analytics.slow_hooks();
+		}
+
+		if (_lastFlush >= FlushInterval)
+		{
+			_lastFlush = 0;
+			Flush();
+		}
 	}
 
-	public void SessionStart()
-		=> LogEvent(HasNewIdentifier ? "first_visit" : "user_engagement");
-
-	public void LogEvent(string eventName)
-		=> SendEvent(eventName);
-
-	public void LogEvents(string eventName)
-		=> SendMPEvent(eventName);
-
-	public void SendEvent(string eventName)
+	private void OnApplicationQuit()
 	{
-		if (!enabled)
+		SessionEnd();
+	}
+
+	/// <summary>Says that the server is up. Only the first call of a run counts, as Carbon can reload.</summary>
+	public void SessionStart()
+	{
+		if (!Enabled || _hasStarted)
 		{
 			return;
 		}
 
-		float delta = Math.Min(Math.Max(Engine.Time.realtimeSinceStartup - _lastEngagement, 0f), float.MaxValue);
+		_hasStarted = true;
+
+		// Reading the ID is what finds out whether it is new
+		_ = ClientID;
+
+		ReportLastRun();
+		LogEvent("user_engagement");
+	}
+
+	/// <summary>Sends what is left and notes that the server was shut down properly.</summary>
+	public void SessionEnd()
+	{
+		if (!_hasStarted)
+		{
+			return;
+		}
+
+		_hasStarted = false;
+		Analytics.slow_hooks();
+		Flush();
+
+		try
+		{
+			File.Delete(RunLocation);
+		}
+		catch (Exception) { }
+	}
+
+	private void ReportLastRun()
+	{
+		try
+		{
+			if (File.Exists(RunLocation))
+			{
+				var last = JsonConvert.DeserializeObject<Run>(File.ReadAllText(RunLocation));
+				Analytics.unclean_shutdown(last.Version, last.LastSeen - last.Started);
+			}
+		}
+		catch (Exception) { }
+
+		_run = new Run { Version = Version, Started = DateTime.UtcNow };
+		SaveRun();
+	}
+
+	private void SaveRun()
+	{
+		if (!_hasStarted)
+		{
+			return;
+		}
+
+		try
+		{
+			_run.LastSeen = DateTime.UtcNow;
+			File.WriteAllText(RunLocation, JsonConvert.SerializeObject(_run));
+		}
+		catch (Exception) { }
+	}
+
+	public void LogEvent(string eventName)
+		=> SendEvent(eventName);
+
+	/// <summary>Queues an event. It is sent within seconds, together with others. Safe to call from any thread.</summary>
+	public void LogEvents(string eventName, Dictionary<string, object> parameters = null)
+	{
+		if (!Enabled || _queue.Count >= MaxQueuedEvents)
+		{
+			return;
+		}
+
+		_queue.Enqueue(new Event { Name = eventName, Parameters = parameters });
+	}
+
+	/// <summary>Sends a sign of life. Google finds out the country and counts new servers and sessions from these.</summary>
+	public void SendEvent(string eventName)
+	{
+		if (!Enabled)
+		{
+			return;
+		}
+
+		var delta = Math.Min(Math.Max(Engine.Time.realtimeSinceStartup - _lastEngagement, 0f), float.MaxValue);
 		_lastEngagement = Engine.Time.realtimeSinceStartup;
 
 		const string url = "https://www.google-analytics.com/g/collect";
-		string query = $"v=2&tid={MeasurementID}&cid={ClientID}&en={eventName}";
+		var query = new StringBuilder($"v=2&tid={MeasurementID}&cid={ClientID}&en={eventName}");
 
 		if (delta >= 1800f)
 		{
@@ -214,102 +361,93 @@ public class AnalyticsManager : FacepunchBehaviour
 			}
 
 			SessionID = Util.GetRandomNumber(10);
-			query += $"&_ss=1";
+			query.Append("&_ss=1");
 			_sessions++;
 		}
 
-		query += $"&seg=1&_et={Math.Round(delta * 1000f)}&sid={SessionID}&sct={_sessions}";
+		if (HasNewIdentifier)
+		{
+			HasNewIdentifier = false;
+			query.Append("&_fv=1");
+		}
+
+		query.Append($"&seg=1&_et={Math.Round(delta * 1000f)}&sid={SessionID}&sct={_sessions}");
+
+		foreach (var segment in Segments)
+		{
+			query.Append($"&up.{segment.Key}={Uri.EscapeDataString(Shorten(segment.Value?.ToString(), MaxSegmentLength))}");
+		}
 
 #if DEBUG_VERBOSE
-		query += "&_dbg=1";
+		query.Append("&_dbg=1");
 #endif
 
 		SendRequest($"{url}?{query}&_z={Util.GetRandomNumber(10)}");
 	}
 
-	private void SendMPEvent(string eventName)
+	/// <summary>Sends everything that is queued.</summary>
+	public void Flush()
 	{
-		if (!enabled)
+		while (!_queue.IsEmpty)
 		{
-			return;
-		}
+			var events = new List<object>();
 
-		var delta = Math.Min(Math.Max( Engine.Time.realtimeSinceStartup - _lastEngagement, 0f), 1800f);
-		_lastEngagement = Engine.Time.realtimeSinceStartup;
-
-		var segment_cache = Pool.Get<List<Dictionary<string, object>>>();
-		var user_properties = Pool.Get<Dictionary<string, object>>();
-		var event_parameters = Pool.Get<Dictionary<string, object>>();
-		var body = Pool.Get<Dictionary<string, object>>();
-		var events = Pool.Get<List<Dictionary<string, object>>>();
-		var events_entry = Pool.Get<Dictionary<string, object>>();
-
+			while (events.Count < MaxEventsPerRequest && _queue.TryDequeue(out var entry))
+			{
+				var parameters = new Dictionary<string, object>
+				{
+					["session_id"] = SessionID,
+					["engagement_time_msec"] = 1,
 #if DEBUG_VERBOSE
-		event_parameters["debug_mode"] = 1;
+					["debug_mode"] = 1,
 #endif
-		event_parameters["session_id"] = SessionID;
-		event_parameters["engagement_time_msec"] = Math.Round(delta * 1000f);
+				};
 
-		body["client_id"] = ClientID;
-		body["non_personalized_ads"] = true;
+				if (entry.Parameters != null)
+				{
+					foreach (var parameter in entry.Parameters)
+					{
+						parameters[parameter.Key] = parameter.Value is string text ? Shorten(text, MaxParameterLength) : parameter.Value;
+					}
+				}
 
-		if (Analytics.Metrics != null)
-		{
-			foreach (var metric in Analytics.Metrics)
-				event_parameters.Add(metric.Key, metric.Value);
-		}
+				events.Add(new { name = entry.Name, @params = parameters });
+			}
 
-		events_entry["name"] = eventName;
-		events_entry["params"] = event_parameters;
-		events.Add(events_entry);
+			var segments = new Dictionary<string, object>();
 
-		body.Add("events", value: events);
-
-		if (Segments != null)
-		{
 			foreach (var segment in Segments)
 			{
-				var tempDictionary = Pool.Get<Dictionary<string, object>>();
-				tempDictionary["value"] = segment.Value;
-
-				user_properties[segment.Key] = tempDictionary;
-
-				segment_cache.Add(tempDictionary);
+				segments[segment.Key] = new { value = Shorten(segment.Value?.ToString(), MaxSegmentLength) };
 			}
-			body.Add("user_properties", user_properties);
+
+			SendRequest(MeasurementQuery, JsonConvert.SerializeObject(new
+			{
+				client_id = ClientID,
+				non_personalized_ads = true,
+				user_properties = segments,
+				events
+			}));
 		}
-
-		SendRequest(MeasurementQuery, JsonConvert.SerializeObject(body));
-
-		foreach (var cache in segment_cache)
-		{
-			var cacheInstance = cache;
-			Pool.FreeUnmanaged(ref cacheInstance);
-		}
-
-		Pool.FreeUnmanaged(ref events);
-		Pool.FreeUnmanaged(ref segment_cache);
-		Pool.FreeUnmanaged(ref events_entry);
-		Pool.FreeUnmanaged(ref user_properties);
-		Pool.FreeUnmanaged(ref event_parameters);
-		Pool.FreeUnmanaged(ref body);
 	}
 
+	/// <summary>Google drops values that are longer than it allows.</summary>
+	private static string Shorten(string text, int length)
+	{
+		return text == null || text.Length <= length ? text ?? string.Empty : text.Substring(0, length);
+	}
+
+	/// <summary>Every request has its own client, as one can't send a second request while the first is on its way.</summary>
 	private void SendRequest(string url, string body = null)
 	{
 		try
 		{
-			body ??= string.Empty;
-
-			if (Client == null)
-			{
-				Client = new();
-				Client.Headers.Add(HttpRequestHeader.UserAgent, UserAgent);
-				Client.Headers.Add(HttpRequestHeader.ContentType, "application/json");
-			}
-
-			Client.UploadStringAsync(new Uri(url), "POST", body, url);
+			var client = new WebClient { Encoding = Encoding.UTF8 };
+			client.Headers.Add(HttpRequestHeader.UserAgent, UserAgent);
+			client.Headers.Add(HttpRequestHeader.ContentType, "application/json");
+			client.UploadStringCompleted += (_, _) => client.Dispose();
+			client.UploadStringAsync(new Uri(url), "POST", body ?? string.Empty);
 		}
-		catch (System.Exception) { }
+		catch (Exception) { }
 	}
 }
