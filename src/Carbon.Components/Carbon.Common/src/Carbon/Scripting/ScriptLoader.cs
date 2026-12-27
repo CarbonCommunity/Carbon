@@ -30,6 +30,7 @@ public class ScriptLoader : IDisposable
 	public ScriptCompilationThread AsyncLoader { get; set; } = new();
 
 	private IEnumerator _compileRoutine;
+	private PluginSource.Entry _waitsFor;
 
 	public void Load()
 	{
@@ -44,12 +45,18 @@ public class ScriptLoader : IDisposable
 			var directory = Path.GetDirectoryName(InitialSource.FilePath);
 			IsExtension = directory.EndsWith("extensions");
 
-			_compileRoutine = Compile();
+			if (!Community.IsServerInitialized)
+			{
+				Community.Runtime.PluginSources.QueueBoot(this);
+			}
+
+			_compileRoutine = Run(Compile());
 			Community.Runtime.PluginSources.StartCoroutine(_compileRoutine);
 		}
 		catch (Exception exception)
 		{
 			Logger.Error($"Failed loading script '{InitialSource.FilePath}':", exception);
+			HasFinished = true;
 		}
 	}
 
@@ -156,6 +163,45 @@ public class ScriptLoader : IDisposable
 		onRead?.Invoke(task.Result);
 	}
 
+	/// <summary>Whatever goes wrong in a loader, it has to finish: the start of the server and the plugins behind it wait for that.</summary>
+	private IEnumerator Run(IEnumerator routine)
+	{
+		var routines = new Stack<IEnumerator>();
+		routines.Push(routine);
+
+		while (routines.Count > 0)
+		{
+			try
+			{
+				if (!routines.Peek().MoveNext())
+				{
+					routines.Pop();
+					continue;
+				}
+			}
+			catch (Exception ex)
+			{
+				Logger.Error($"Failed loading '{Entry.File}'", ex.InnerException ?? ex);
+				HasFinished = true;
+
+				if (Community.Runtime.PluginSources.AllComplete)
+				{
+					ModLoader.OnPluginProcessFinished();
+				}
+
+				yield break;
+			}
+
+			if (routines.Peek().Current is IEnumerator nested)
+			{
+				routines.Push(nested);
+				continue;
+			}
+
+			yield return routines.Peek().Current;
+		}
+	}
+
 	public IEnumerator Compile()
 	{
 		if (string.IsNullOrEmpty(InitialSource.Content) && !string.IsNullOrEmpty(InitialSource.FilePath) && OsEx.File.Exists(InitialSource.FilePath))
@@ -225,8 +271,8 @@ public class ScriptLoader : IDisposable
 
 		yield return null;
 
-		// Give everything we might depend on a chance to compile first
-		while (HasRequires && !Community.Runtime.PluginSources.AllNonRequiresComplete && !IsExtension && !Community.Runtime.PluginSources.AllExtensionsComplete)
+		// One that no file is named after can still come with a plugin before this one
+		while (IsWaiting() || (HasRequires && !Array.TrueForAll(AsyncLoader.Requires, x => ModLoader.FindPlugin(x) != null) && !Community.Runtime.PluginSources.IsTurn(this)))
 		{
 			yield return null;
 		}
@@ -265,7 +311,7 @@ public class ScriptLoader : IDisposable
 
 			if (Community.Runtime.PluginSources.AllComplete)
 			{
-				ModLoader.IsBatchComplete = true;
+				ModLoader.OnPluginProcessFinished();
 			}
 			yield break;
 		}
@@ -278,7 +324,7 @@ public class ScriptLoader : IDisposable
 
 		AsyncLoader?.Start();
 
-		while (AsyncLoader != null && !AsyncLoader.IsDone)
+		while (AsyncLoader != null && (!AsyncLoader.IsDone || !Community.Runtime.PluginSources.IsTurn(this)))
 		{
 			yield return null;
 		}
@@ -290,7 +336,10 @@ public class ScriptLoader : IDisposable
 			yield break;
 		}
 
-		yield return null;
+		if (Community.IsServerInitialized)
+		{
+			yield return null;
+		}
 
 		// In compile-test mode the assembly is intentionally never loaded, so bail out before anything
 		// would reflect over, instantiate or otherwise execute the compiled plugin.
@@ -400,7 +449,10 @@ public class ScriptLoader : IDisposable
 		var firstPlugin = true;
 		var hasFailed = false;
 
-		yield return null;
+		if (Community.IsServerInitialized)
+		{
+			yield return null;
+		}
 
 		var staleRequire = FindStaleRequire(requiresResult);
 		if (staleRequire != null)
@@ -502,7 +554,10 @@ public class ScriptLoader : IDisposable
 				}
 			}
 
-			yield return null;
+			if (Community.IsServerInitialized)
+			{
+				yield return null;
+			}
 		}
 
 		if (firstPlugin)
@@ -527,6 +582,39 @@ public class ScriptLoader : IDisposable
 
 		Pool.FreeUnmanaged(ref requires);
 		yield return null;
+	}
+
+	internal bool IsWaiting()
+	{
+		if (!HasRequires || AsyncLoader == null)
+		{
+			return false;
+		}
+
+		foreach (var require in AsyncLoader.Requires)
+		{
+			if ((ModLoader.FindPlugin(require)?.Source ?? Community.Runtime.PluginSources.Find(require)) is not { Loader.HasFinished: false } changing)
+			{
+				continue;
+			}
+
+			var entry = changing;
+
+			while (entry != null && entry != Entry)
+			{
+				entry = entry.Loader?._waitsFor;
+			}
+
+			// Plugins that require each other would wait forever
+			if (entry == null)
+			{
+				_waitsFor = changing;
+				return true;
+			}
+		}
+
+		_waitsFor = null;
+		return false;
 	}
 
 	private static Plugin FindStaleRequire(Plugin[] requires)

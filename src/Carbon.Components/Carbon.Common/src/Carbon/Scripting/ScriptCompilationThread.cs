@@ -551,8 +551,26 @@ public class ScriptCompilationThread : BaseThreadedJob
 		}
 
 		Pool.FreeUnmanaged(ref missingReferences);
+
 		base.Start();
 	}
+	protected override void StartThread()
+	{
+		if (Community.IsServerInitialized)
+		{
+			base.StartThread();
+			return;
+		}
+
+		CompilerThreads.Queue(stop =>
+		{
+			using (stop.Register(Abort))
+			{
+				Run();
+			}
+		});
+	}
+
 	public override void ThreadFunction()
 	{
 		if (IsAborted || Sources.TrueForAll(x => string.IsNullOrEmpty(x.Content)))
@@ -678,7 +696,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 				OptimizationLevel.Release,
 #endif
 				deterministic: true, warningLevel: 4,
-				allowUnsafe: true
+				allowUnsafe: true, concurrentBuild: false
 			);
 
 			_stopwatch.Restart();
@@ -869,7 +887,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 		catch (Exception ex)
 		{
 			Logger.Error($"Threading compilation failed for '{InitialSource?.ContextFilePath}'", ex);
-			Analytics.plugin_native_compile_fail(InitialSource, ex);
+			var source = InitialSource;
+			Community.Runtime.Scheduler.NextFrame(() => Analytics.plugin_native_compile_fail(source, ex));
 		}
 		finally
 		{
@@ -885,6 +904,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 			{
 				Pool.FreeUnmanaged(ref trees);
 			}
+
+			ClassList?.Clear();
 
 			if (_stopwatch != null)
 			{

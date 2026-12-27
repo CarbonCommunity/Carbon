@@ -612,7 +612,7 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 
 	public void ForceUpdateHooks()
 	{
-		FullFramePatch = true;
+		FullFramePatch = _workQueue.Count > 0;
 		Update();
 	}
 
