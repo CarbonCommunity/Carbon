@@ -977,8 +977,8 @@ public partial class OxideCore
 
 		Analytics.Singleton.
 			Include("mode", PermissionsConfig.Current.PermissionSerialization.ToString()).
-			Include("groups", value.groupdata.Count.ToString("n0")).
-			Include("users", value.userdata.Count.ToString("n0")).
+			Include("groups", value.groupdata.Count).
+			Include("users", value.userdata.Count).
 			Submit("perms_migration");
 	}
 }

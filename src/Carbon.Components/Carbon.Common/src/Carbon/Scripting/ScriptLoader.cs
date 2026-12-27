@@ -328,6 +328,12 @@ public class ScriptLoader : IDisposable
 				}));
 #endif
 
+				if (!AsyncLoader.IsCompileTestMode)
+				{
+					var firstError = AsyncLoader.Exceptions[0].Error;
+					Analytics.plugin_compile_failure(InitialSource.ContextFilePath, firstError.ErrorNumber, firstError.ErrorText);
+				}
+
 				// OnCompilationFail
 				HookCaller.CallStaticHook(2719094727, InitialSource.ContextFilePath, compilationFailure);
 

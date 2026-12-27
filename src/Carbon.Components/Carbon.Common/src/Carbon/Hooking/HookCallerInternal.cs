@@ -198,7 +198,7 @@ public class HookCallerInternal : HookCallerCommon
 					hook?.OnLagSpike(hookable);
 				}
 
-				Analytics.plugin_time_warn(readableHook, basePlugin, afterHookTimeMs, totalMemory, wasLagSpike, hook, hasGcCollected);
+				Analytics.plugin_time_warn(readableHook, basePlugin, afterHookTimeMs, wasLagSpike, hasGcCollected);
 			}
 
 			HookCaller.ConflictCheck(conflicts, ref result, hookId);
@@ -315,7 +315,7 @@ public class HookCallerInternal : HookCallerCommon
 							hook.OnLagSpike(hookable);
 						}
 
-						Analytics.plugin_time_warn(readableHook, basePlugin, afterHookTimeMs, totalMemory, wasLagSpike, hook, hasGcCollected);
+						Analytics.plugin_time_warn(readableHook, basePlugin, afterHookTimeMs, wasLagSpike, hasGcCollected);
 					}
 				}
 

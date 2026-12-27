@@ -303,7 +303,7 @@ public static partial class ModLoader
 		}
 		catch (Exception ex)
 		{
-			Analytics.plugin_constructor_failure(plugin);
+			Analytics.plugin_constructor_failure(plugin, ex);
 
 			// OnConstructorFail
 			HookCaller.CallStaticHook(2684549964, plugin, ex);
@@ -797,14 +797,17 @@ public static partial class ModLoader
 			}
 		}
 
+		if (FirstLoadSinceStartup)
+		{
+			Analytics.batch_plugin_types();
+		}
+
 		FirstLoadSinceStartup = false;
 
 		Facepunch.Pool.FreeUnmanaged(ref plugins);
 
 		if (counter > 1)
 		{
-			Analytics.batch_plugin_types();
-
 			Logger.Log($" Batch completed! OSI on {counter:n0} {counter.Plural("plugin", "plugins")}.");
 		}
 
