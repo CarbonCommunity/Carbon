@@ -455,11 +455,11 @@ public class PatchManager : FacepunchBehaviour, IDisposable
 			}
 
 #if !(RUST_STAGING || RUST_RELEASE || RUST_AUX01 || RUST_AUX02 || RUST_AUX03 || RUST_AUX04 || EXPERIMENTAL)
-			if (hooks.GetType("Carbon.Hooks._Meta") is Type type)
+			if (!Community.Runtime.Config.Logging.ReducedLogging && hooks.GetType("Carbon.Hooks._Meta") is Type type)
 			{
 				var checksum = (string)type.GetField("Checksum").GetValue(null);
 				var currentChecksum = GetRustAssemblyChecksum();
-				if (!checksum.Equals(currentChecksum) && !Community.Runtime.Config.Logging.ReducedLogging)
+				if (!checksum.Equals(currentChecksum))
 				{
 					Logger.Warn($"Checksum validation failed for Rust has failed ({currentChecksum} =/ {checksum}) - [{fileName}]");
 				}

@@ -125,8 +125,6 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 
 		Community.Runtime.Events.Subscribe(CarbonEvent.PluginUnloaded, args => PluginsTab.ForgetPlugin((args as CarbonEventArgs)?.Payload as Plugin));
 
-		Unsubscribe("OnPluginLoaded");
-		Unsubscribe("OnPluginUnloaded");
 		Unsubscribe("OnEntityDismounted");
 		Unsubscribe("CanDismountEntity");
 		Unsubscribe("OnEntityVisibilityCheck");
@@ -1663,9 +1661,6 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		{
 			PutsError($"Draw(player) failed.", ex);
 		}
-
-		Subscribe("OnPluginLoaded");
-		Subscribe("OnPluginUnloaded");
 	}
 	public void DrawCursorLocker(BasePlayer player)
 	{
@@ -1687,22 +1682,6 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 		var ap = GetPlayerSession(player);
 		ap.IsInMenu = false;
 		ap.SelectedTab?.ResetHiddens();
-
-		var noneInMenu = true;
-		foreach (var admin in PlayerSessions)
-		{
-			if (admin.Value.IsInMenu)
-			{
-				noneInMenu = false;
-				break;
-			}
-		}
-
-		if (noneInMenu)
-		{
-			Unsubscribe("OnPluginLoaded");
-			Unsubscribe("OnPluginUnloaded");
-		}
 	}
 
 	/// <summary>Registers a tab that is created separately for each admin.</summary>
@@ -2182,36 +2161,17 @@ public partial class AdminModule : CarbonModule<AdminConfig, AdminData>
 	[Conditional("!MINIMAL")]
 	private void OnPluginLoaded(Plugin plugin)
 	{
-		PluginsTab.GetVendor(PluginsTab.VendorTypes.Codefling)?.Refresh();
-		PluginsTab.GetVendor(PluginsTab.VendorTypes.External)?.Refresh();
+		PluginsTab.IsStale = true;
 
 		for (int i = 0; i < BasePlayer.activePlayerList.Count; i++)
 		{
 			var player = BasePlayer.activePlayerList[i];
-			var ap = Singleton.GetPlayerSession(player);
 
-			if (ap.IsInMenu && Singleton.GetTab(player).Id == "plugins")
+			if (PlayerSessions.TryGetValue(player, out var ap) && ap.IsInMenu && ap.SelectedTab?.Id == "plugins")
 			{
 				Singleton.Draw(player);
 			}
 		}
-	}
-
-	[Conditional("!MINIMAL")]
-	private void OnPluginUnloaded(Plugin plugin)
-	{
-		Community.Runtime.Core.NextTick(() =>
-		{
-			foreach (var player in BasePlayer.activePlayerList)
-			{
-				var ap = Singleton.GetPlayerSession(player);
-
-				if (ap.IsInMenu && Singleton.GetTab(player).Id == "pluginbrowser")
-				{
-					Singleton.Draw(player);
-				}
-			}
-		});
 	}
 
 	#endregion

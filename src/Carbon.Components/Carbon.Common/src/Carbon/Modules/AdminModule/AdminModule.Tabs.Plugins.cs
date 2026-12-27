@@ -113,8 +113,23 @@ public partial class AdminModule
 		/// <summary>Creates the lang editor of a plugin, with the callback closing it. Null hides the button.</summary>
 		public static Func<Carbon.Plugins.Plugin, Action<PlayerSession>, Tab> LangEditorFactory;
 
+		/// <summary>Set when a plugin loads, so the lists match their plugins again only when somebody looks.</summary>
+		internal static bool IsStale;
+
+		private static void RefreshStale()
+		{
+			if (!IsStale) return;
+
+			IsStale = false;
+			CodeflingInstance?.Refresh();
+			ExternalInstance?.Refresh();
+			LocalInstance?.Refresh();
+		}
+
 		public static Vendor GetVendor(VendorTypes vendor)
 		{
+			RefreshStale();
+
 			switch (vendor)
 			{
 				case VendorTypes.Codefling:
@@ -1089,19 +1104,24 @@ public partial class AdminModule
 				ModLoader.Packages.GetAllHookables(plugins);
 				var auth = this as IVendorAuthenticated;
 
+				var fileNames = new string[plugins.Count];
+				for (int i = 0; i < fileNames.Length; i++)
+				{
+					fileNames[i] = Path.GetFileNameWithoutExtension(plugins[i].FileName);
+				}
+
 				foreach (var plugin in FetchedPlugins)
 				{
 					try
 					{
-						var fileName = Path.GetFileName(plugin.File);
-						var fileNameNoExtension = Path.GetFileNameWithoutExtension(plugin.File);
+						var fileName = Path.GetFileNameWithoutExtension(plugin.File);
 						plugin.SetOwned(auth.User != null && (auth.User.IsAdmin || auth.User.OwnedFiles.Contains(plugin.Id)));
 
-						foreach (var existentPlugin in plugins)
+						for (int i = 0; i < plugins.Count; i++)
 						{
-							if ((!string.IsNullOrEmpty(existentPlugin.FileName) &&
-								 (existentPlugin.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase) ||
-								 existentPlugin.FileName.Equals(fileNameNoExtension, StringComparison.OrdinalIgnoreCase))) ||
+							var existentPlugin = plugins[i];
+
+							if ((!string.IsNullOrEmpty(fileName) && fileName.Equals(fileNames[i], StringComparison.OrdinalIgnoreCase)) ||
 								(!string.IsNullOrEmpty(existentPlugin.Name) && !string.IsNullOrEmpty(plugin.Name) &&
 								 existentPlugin.Name.Equals(plugin.Name, StringComparison.OrdinalIgnoreCase)))
 							{
@@ -1135,17 +1155,32 @@ public partial class AdminModule
 						return;
 					}
 
-					FetchedPlugins.Clear();
-					var plugins = Facepunch.Pool.Get<List<Carbon.Plugins.Plugin>>();
-					ModLoader.Packages.GetAllHookables(plugins);
-					ParseData(Encoding.UTF8.GetString(data).TrimStart('\uFEFF'), true, false, FetchedPlugins, callback, this, plugins);
-					Facepunch.Pool.FreeUnmanaged(ref plugins);
-					VersionCheck();
+					// Reading the list takes long enough to freeze the server for a moment
+					Task.Run(() =>
+					{
+						var plugins = ParseData(Encoding.UTF8.GetString(data).TrimStart('\uFEFF'));
 
-					static void ParseData(string data, bool doSave, bool insert, List<Plugin> fetchedPlugins, Action<Vendor> callback, Vendor vendor, List<Carbon.Plugins.Plugin> plugins)
+						if (plugins == null) return;
+
+						// The server may have shut down meanwhile
+						Community.Runtime?.Core?.NextTick(() =>
+						{
+							FetchedPlugins.Clear();
+							FetchedPlugins.AddRange(plugins);
+							callback?.Invoke(this);
+
+							Logger.Log($"[{this} Tab] Fetched latest plugin information.");
+
+							Save();
+							VersionCheck();
+						});
+					});
+
+					static List<Plugin> ParseData(string data)
 					{
 						try
 						{
+							var plugins = new List<Plugin>();
 							var list = JArray.Parse(data);
 							foreach (var token in list)
 							{
@@ -1164,7 +1199,7 @@ public partial class AdminModule
 									File = token["fileName"]?.ToString(),
 									Image = $"https://codefling.com/cdn-cgi/image/width=1250,height=1250,quality=100,blur=25,fit=cover,format=jpeg/{token["primaryScreenshot"]}",
 									ImageThumbnail = $"https://codefling.com/cdn-cgi/image/width=246,height=246,quality=75,fit=cover,format=jpeg/{token["primaryScreenshot"]}",
-									Tags = token["tags"]?.Select(x => x.ToString()),
+									Tags = token["tags"]?.Select(x => x.ToString()).ToArray(),
 									DownloadCount = (token["downloads"]?.ToString().ToInt()).GetValueOrDefault(),
 									// Dependencies = token["file_depends"]?.ToString().Split(),
 									CarbonCompatible = (token["compatibility"]?.ToString().ToBool()).GetValueOrDefault(),
@@ -1182,31 +1217,16 @@ public partial class AdminModule
 								try { plugin.Description = plugin.Description.TrimStart('\t').Replace("\t", "\n").Split('\n')[0]; } catch { }
 
 								if (plugin.OriginalPrice == "{}") plugin.OriginalPrice = "FREE";
-								try { plugin.ExistentPlugin = plugins.FirstOrDefault(x => Path.GetFileNameWithoutExtension(x.FilePath) == Path.GetFileNameWithoutExtension(plugin.File)) as Carbon.Plugins.Plugin; } catch { }
 
-								if (insert)
-								{
-									fetchedPlugins.Insert(0, plugin);
-								}
-								else
-								{
-									fetchedPlugins.Add(plugin);
-								}
+								plugins.Add(plugin);
 							}
 
-							if (doSave)
-							{
-								callback?.Invoke(vendor);
-
-								Logger.Log($"[{vendor} Tab] Fetched latest plugin information.");
-
-								if (vendor is IVendorStored stored)
-									stored.Save();
-							}
+							return plugins;
 						}
 						catch (Exception ex)
 						{
 							Logger.Error($" Couldn't fetch Codefling API to get the plugins list. Most likely because it's down.", ex);
+							return null;
 						}
 					}
 				});
@@ -1295,9 +1315,13 @@ public partial class AdminModule
 
 					plugin.IsBusy = false;
 
+					// The plugin may have loaded again meanwhile
+					RefreshStale();
+
 					try
 					{
-						var path = plugin.ExistentPlugin == null ? Path.Combine(Defines.GetScriptsFolder(), name) : plugin.ExistentPlugin.FilePath;
+						var installed = plugin.ExistentPlugin?.FilePath;
+						var path = string.Equals(Path.GetExtension(installed), Path.GetExtension(name), StringComparison.OrdinalIgnoreCase) ? installed : Path.Combine(Defines.GetScriptsFolder(), name);
 
 						if (!string.IsNullOrEmpty(user?.AccessToken) && extension == ".zip")
 						{
