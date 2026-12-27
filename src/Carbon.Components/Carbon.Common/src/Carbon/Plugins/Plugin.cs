@@ -261,7 +261,6 @@ public class Plugin : BaseHookable, IDisposable
 		{
 			var field = attribute.Field;
 			var name = string.IsNullOrEmpty(attribute.Name) ? field.Name : attribute.Name;
-			var path = Path.Combine(Defines.GetScriptsFolder(), $"{name}.cs");
 
 			try
 			{
@@ -312,7 +311,7 @@ public class Plugin : BaseHookable, IDisposable
 					if (attribute.IsRequired)
 					{
 						ModLoader.PostBatchFailedRequirees.Add(FilePath);
-						ModLoader.AddPendingRequiree(path, FilePath);
+						ModLoader.AddPendingRequiree(Path.Combine(Defines.GetScriptsFolder(), $"{name}.cs"), FilePath);
 						Logger.Warn($"Plugin '{Name} by {Author} v{Version}' references a required plugin which is not loaded: {name}");
 						return false;
 					}

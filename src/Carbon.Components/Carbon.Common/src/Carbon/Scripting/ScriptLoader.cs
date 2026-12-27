@@ -416,9 +416,7 @@ public class ScriptLoader : IDisposable
 		{
 			try
 			{
-				if (string.IsNullOrEmpty(type.Namespace) || !ModLoader.PluginNamespaces.Contains(type.Namespace)) continue;
-
-				if (type.GetCustomAttribute(typeof(InfoAttribute), true) is not InfoAttribute info) continue;
+				if (!ModLoader.IsPluginType(type, out var info)) continue;
 
 				if (!IsExtension && firstPlugin && !BypassFileNameChecks)
 				{

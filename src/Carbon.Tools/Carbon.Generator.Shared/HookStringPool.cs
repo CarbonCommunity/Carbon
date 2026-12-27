@@ -18,7 +18,7 @@ public class HookStringPool
 			return hash;
 		}
 
-		hash = ManifestHash(name);
+		hash = Hash(name);
 		HookNamePoolString[name] = hash;
 		HookNamePoolInt[hash] = name;
 		return hash;
@@ -39,7 +39,8 @@ public class HookStringPool
 		return HookNamePoolInt.TryGetValue(name, out var hash) ? hash : string.Empty;
 	}
 
-	private static uint ManifestHash(string str)
+	/// <summary>The id of a hook name, without adding it to the pool. Safe on any thread, unlike the pool itself.</summary>
+	public static uint Hash(string str)
 	{
 		return string.IsNullOrEmpty(str) ? 0 : BitConverter.ToUInt32(new MD5CryptoServiceProvider().ComputeHash(Encoding.UTF8.GetBytes(str)), 0);
 	}

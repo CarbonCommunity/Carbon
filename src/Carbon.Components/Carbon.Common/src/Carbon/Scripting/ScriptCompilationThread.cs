@@ -20,7 +20,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
-using Mono.Cecil;
 
 namespace Carbon.Jobs;
 
@@ -70,13 +69,15 @@ public class ScriptCompilationThread : BaseThreadedJob
 	public List<CompilerException> Warnings = new();
 
 	private const string _internalCallHookPattern = @"override object InternalCallHook";
-	private const string _partialPattern = @" partial ";
+	private static readonly SyntaxToken _partialKeyword = SyntaxFactory.Token(
+		SyntaxFactory.TriviaList(SyntaxFactory.Space), SyntaxKind.PartialKeyword, SyntaxFactory.TriviaList(SyntaxFactory.Space));
 	private Stopwatch _stopwatch;
 	private List<ClassDeclarationSyntax> ClassList = new();
 	private static EmitOptions _emitOptions = new(debugInformationFormat: DebugInformationFormat.Embedded);
 	private static ConcurrentDictionary<string, byte[]> _compilationCache = new();
 	private static ConcurrentDictionary<string, byte[]> _extensionCompilationCache = new();
 	private static Dictionary<string, PortableExecutableReference> _referenceCache = new();
+	private static readonly HashSet<string> _missingBootReferences = new();
 	private static readonly Dictionary<string, PortableExecutableReference> _extensionReferenceCache = new(
 		PathEx.PathComparison == StringComparison.OrdinalIgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 	private static readonly Dictionary<string, (byte[] raw, PortableExecutableReference reference)> _moduleReferenceCache = new();
@@ -165,7 +166,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		{
 			references.Add(reference);
 		}
-		else
+		else if (Community.IsServerInitialized || !_missingBootReferences.Contains(name))
 		{
 			var raw = (byte[])null;
 
@@ -193,7 +194,11 @@ public class ScriptCompilationThread : BaseThreadedJob
 				raw = Community.Runtime.AssemblyEx.Read(name, directories);
 			}
 
-			if (raw == null) return;
+			if (raw == null)
+			{
+				_missingBootReferences.Add(name);
+				return;
+			}
 
 			using var mem = new MemoryStream(raw);
 			var processedReference = MetadataReference.CreateFromStream(mem);
@@ -475,76 +480,17 @@ public class ScriptCompilationThread : BaseThreadedJob
 		return parseOptions;
 	}
 
-	private static bool hasLoaded;
-
-	public class CarbonAssemblyResolver : BaseAssemblyResolver
+	static ScriptCompilationThread()
 	{
-		readonly IDictionary<string, AssemblyDefinition> cache = new Dictionary<string, AssemblyDefinition>(StringComparer.Ordinal);
-
-		public override AssemblyDefinition Resolve(AssemblyNameReference name)
+		InternalCallHook.AssemblyFiles = () =>
 		{
-			return Resolve(name, new ReaderParameters());
-		}
+			var folder = Defines.GetRustManagedFolder();
+			var files = Directory.GetFiles(folder, "*.dll");
 
-		public override AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
-		{
-			if (cache.TryGetValue(name.FullName, out var assembly))
-				return assembly;
-
-			parameters ??= new ReaderParameters();
-			parameters.AssemblyResolver = this;
-			parameters.InMemory = true;
-
-			var directories = GetSearchDirectories();
-			foreach (var directory in directories)
-			{
-				if (!Directory.Exists(directory))
-				{
-					continue;
-				}
-
-				var files = Directory.GetFiles(directory, "*.dll", SearchOption.AllDirectories);
-				foreach (var file in files)
-				{
-					var fileName = Path.GetFileNameWithoutExtension(file);
-					if (fileName.Equals(name.Name, StringComparison.OrdinalIgnoreCase))
-					{
-						assembly = AssemblyDefinition.ReadAssembly(file, parameters);
-						break;
-					}
-				}
-
-				if (assembly != null)
-				{
-					break;
-				}
-			}
-
-			cache[name.FullName] = assembly;
-			return assembly;
-		}
-
-		public void RegisterAssembly(AssemblyDefinition assembly)
-		{
-			if (assembly == null)
-				throw new ArgumentNullException(nameof(assembly));
-
-			var name = assembly.Name.FullName;
-			if (cache.ContainsKey(name))
-				return;
-
-			cache[name] = assembly;
-		}
-
-		protected override void Dispose(bool disposing)
-		{
-			foreach (var assembly in cache.Values)
-				assembly.Dispose();
-
-			cache.Clear();
-
-			base.Dispose(disposing);
-		}
+			// Ferrite keeps .NET itself in a subfolder
+			return (files.Select(x => Defines.GetRustAssemblyFile(Path.GetFileName(x))).ToArray(),
+				Directory.GetFiles(folder, "*.dll", SearchOption.AllDirectories).Except(files).ToArray());
+		};
 	}
 
 	public class CompilerException : Exception
@@ -566,32 +512,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 	private List<MetadataReference> references;
 
-	public static void PrewarmInternalHookGenerator()
-	{
-		if (hasLoaded)
-		{
-			return;
-		}
-
-		hasLoaded = true;
-		var resolver = new CarbonAssemblyResolver();
-		var readerParameters = new ReaderParameters { AssemblyResolver = resolver, InMemory = true };
-		resolver.AddSearchDirectory(Defines.GetRustManagedFolder());
-
-		foreach (var assembly in Directory.GetFiles(Defines.GetRustManagedFolder(), "*.dll"))
-		{
-			try
-			{
-				var asm = AssemblyDefinition.ReadAssembly(Defines.GetRustAssemblyFile(Path.GetFileName(assembly)), readerParameters);
-				InternalCallHook.Assemblies.Add(asm);
-				resolver.RegisterAssembly(asm);
-			}
-			catch (Exception ex)
-			{
-				Console.WriteLine($"Failed {assembly} ({ex.Message})\n{ex.StackTrace}");
-			}
-		}
-	}
 	public override void Start()
 	{
 		if (IsAborted)
@@ -602,7 +522,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 		IsCompileTestMode = Community.Runtime?.Config?.Compiler?.CompileTestMode ?? false;
 
-		PrewarmInternalHookGenerator();
 		references = GetSharedReferences(Path.GetFileNameWithoutExtension(InitialSource.FilePath));
 
 		foreach (var require in Requires)
@@ -671,7 +590,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 			var parseOptions = PrepareSources(Sources, conditionals, InitialSource.ContextFileName ?? InitialSource.FileName);
 
 			var containsInternalCallHookOverride = Sources.Any(x =>
-				!string.IsNullOrEmpty(x.Content) && x.Content.Contains(_internalCallHookPattern));
+				!string.IsNullOrEmpty(x.Content) && x.Content.IndexOf(_internalCallHookPattern, StringComparison.Ordinal) >= 0);
 
 			var foundPluginClass = false;
 			var sourceTrees = new List<SyntaxTree>(Sources.Count);
@@ -681,21 +600,24 @@ public class ScriptCompilationThread : BaseThreadedJob
 				var tree = CSharpSyntaxTree.ParseText(
 					source.Content, options: parseOptions, source.FilePath, Encoding.UTF8);
 				var root = tree.GetCompilationUnitRoot();
-				var conditionalCount = conditionals.Count;
-
-				HookCaller.HandleVersionConditionals(root, conditionals);
-
-				if (conditionals.Count != conditionalCount)
+				if (HasVersionConditionals(source.Content))
 				{
-					parseOptions = parseOptions.WithPreprocessorSymbols(conditionals);
-					tree = CSharpSyntaxTree.ParseText(
-						source.Content, options: parseOptions, source.FilePath, Encoding.UTF8);
-					root = tree.GetCompilationUnitRoot();
+					var conditionalCount = conditionals.Count;
+
+					HookCaller.HandleVersionConditionals(root, conditionals);
+
+					if (conditionals.Count != conditionalCount)
+					{
+						parseOptions = parseOptions.WithPreprocessorSymbols(conditionals);
+						tree = CSharpSyntaxTree.ParseText(
+							source.Content, options: parseOptions, source.FilePath, Encoding.UTF8);
+						root = tree.GetCompilationUnitRoot();
+					}
 				}
 
 				sourceTrees.Add(tree);
 
-				if (InternalCallHook.FindPluginInfo(root, out var @namespace, out var namespaceIndex, out var classIndex, ClassList))
+				if (InternalCallHook.FindPluginInfo(root, out var @namespace, out _, out _, ClassList))
 				{
 					foundPluginClass = true;
 
@@ -703,13 +625,16 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 					if (!@class.Modifiers.Any(x => x.IsKind(SyntaxKind.PartialKeyword)))
 					{
-						@class = @class.WithModifiers(@class.Modifiers.Add(SyntaxFactory.ParseToken(_partialPattern)));
+						root = root.WithMembers(root.Members.Replace(@namespace, @namespace.WithMembers(
+							@namespace.Members.Replace(@class, @class.AddModifiers(_partialKeyword)))));
+
+						// Syntax errors only come out in the same order and place from a real parse
+						tree = root.ContainsDiagnostics
+							? CSharpSyntaxTree.ParseText(root.ToFullString(), options: parseOptions, source.FilePath, Encoding.UTF8)
+							: CSharpSyntaxTree.Create(root, parseOptions, source.FilePath, Encoding.UTF8);
 					}
 
-					root = root.WithMembers(root.Members.RemoveAt(namespaceIndex).Insert(namespaceIndex,
-						@namespace.WithMembers(@namespace.Members.RemoveAt(classIndex).Insert(classIndex, @class))));
-					trees.Insert(0, CSharpSyntaxTree.ParseText(
-						root.ToFullString(), options: parseOptions, source.FilePath, Encoding.UTF8));
+					trees.Insert(0, tree);
 				}
 				else
 				{
@@ -723,8 +648,10 @@ public class ScriptCompilationThread : BaseThreadedJob
 			{
 				_stopwatch.Start();
 
-				var completeBody = CSharpSyntaxTree.ParseText(
-					Sources.Select(x => x.Content).ToString("\n"), options: parseOptions, pdbFilename, Encoding.UTF8);
+				var completeBody = sourceTrees.Count == 1
+					? sourceTrees[0]
+					: CSharpSyntaxTree.ParseText(
+						Sources.Select(x => x.Content).ToString("\n"), options: parseOptions, pdbFilename, Encoding.UTF8);
 
 				InternalCallHook.GeneratePartial(completeBody.GetCompilationUnitRoot(), out var partialTree, parseOptions,
 					pdbFilename, ClassList, Defines.GetScriptDebugFolder(), Usings, references, sourceTrees);
@@ -895,6 +822,11 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 			foreach (var type in Assembly.GetTypes())
 			{
+				if (!ModLoader.IsPluginType(type))
+				{
+					continue;
+				}
+
 				var hooks = new List<uint>();
 				var hookMethods = new List<HookMethodAttribute>();
 				var pluginReferences = new List<PluginReferenceAttribute>();
@@ -905,21 +837,16 @@ public class ScriptCompilationThread : BaseThreadedJob
 				foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance |
 				                                       BindingFlags.NonPublic))
 				{
-					if (InternalCallHook.HasRefLikeSignature(method))
-					{
-						continue;
-					}
-
 					if (Community.Runtime.HookManager.IsHook(method.Name))
 					{
-						var hash = HookStringPool.GetOrAdd(method.Name);
+						var hash = HookStringPool.Hash(method.Name);
 
-						if (!hooks.Contains(hash)) hooks.Add(hash);
+						if (!hooks.Contains(hash) && !InternalCallHook.HasRefLikeSignature(method)) hooks.Add(hash);
 					}
 					else
 					{
 						var attribute = method.GetCustomAttribute<HookMethodAttribute>();
-						if (attribute == null) continue;
+						if (attribute == null || InternalCallHook.HasRefLikeSignature(method)) continue;
 
 						attribute.Method = method;
 						hookMethods.Add(attribute);

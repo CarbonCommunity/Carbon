@@ -216,26 +216,27 @@ public class BaseHookable : Integrations.ITestable
 
 	#region AutoPatch
 
+	// Null for an order that ran without a patch
 	private Dictionary<AutoPatchAttribute.Orders, HarmonyLib.Harmony> _harmonyInstanceCache = new();
+	private bool _askedForHarmonyId;
 
 	protected string GetHarmonyId(AutoPatchAttribute.Orders order = AutoPatchAttribute.Orders.AfterPluginInit)
 	{
-		return $"com.carbon.{Name}.{order}";
+		_askedForHarmonyId = true;
+		return MakeHarmonyId(order);
 	}
+
+	private string MakeHarmonyId(AutoPatchAttribute.Orders order) => $"com.carbon.{Name}.{order}";
 
 	protected string HarmonyId => GetHarmonyId();
 
 	protected HarmonyLib.Harmony GetHarmonyInstance(AutoPatchAttribute.Orders order, bool createIfNotExists = false)
 	{
-		if (_harmonyInstanceCache.TryGetValue(order, out var instance))
-		{
-			return instance;
-		}
-		if (!createIfNotExists)
+		if (!_harmonyInstanceCache.TryGetValue(order, out var instance) && !createIfNotExists)
 		{
 			return null;
 		}
-		return _harmonyInstanceCache[order] = new HarmonyLib.Harmony(GetHarmonyId(order));
+		return instance ?? (_harmonyInstanceCache[order] = new HarmonyLib.Harmony(MakeHarmonyId(order)));
 	}
 
 	protected HarmonyLib.Harmony HarmonyInstance => GetHarmonyInstance(AutoPatchAttribute.Orders.AfterPluginInit, true);
@@ -244,7 +245,13 @@ public class BaseHookable : Integrations.ITestable
 	{
 		if (_harmonyInstanceCache.TryGetValue(order, out var instance))
 		{
-			var count = instance.GetPatchedMethods()?.Count();
+			// Searching every patched method is slow, so only for a plugin that can have patches under its id
+			if (instance == null && _askedForHarmonyId)
+			{
+				instance = GetHarmonyInstance(order);
+			}
+
+			var count = instance?.GetPatchedMethods()?.Count();
 			if (count > 0)
 			{
 				if (!string.IsNullOrEmpty(category))
@@ -253,7 +260,7 @@ public class BaseHookable : Integrations.ITestable
 				}
 				else
 				{
-					instance.UnpatchAll(GetHarmonyId(order));
+					instance.UnpatchAll(MakeHarmonyId(order));
 				}
 			}
 			_harmonyInstanceCache.Remove(order);
@@ -265,13 +272,12 @@ public class BaseHookable : Integrations.ITestable
 
 	public bool ApplyOrderedPatches(AutoPatchAttribute.Orders order, string category = null)
 	{
-		var instance = GetHarmonyInstance(order);
-		if (instance != null)
+		if (_harmonyInstanceCache.ContainsKey(order))
 		{
 			return true;
 		}
 
-		instance = GetHarmonyInstance(order, true);
+		_harmonyInstanceCache[order] = null;
 		var types = HookableType.GetNestedTypes(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
 		foreach (var type in types)
 		{
@@ -296,7 +302,7 @@ public class BaseHookable : Integrations.ITestable
 
 			try
 			{
-				var harmonyMethods = instance.CreateClassProcessor(type)?.Patch();
+				var harmonyMethods = GetHarmonyInstance(order, true).CreateClassProcessor(type)?.Patch();
 
 				if (harmonyMethods == null || harmonyMethods.Count == 0)
 				{

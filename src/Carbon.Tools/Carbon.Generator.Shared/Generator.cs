@@ -1,12 +1,10 @@
-﻿using System.Collections.Concurrent;
-using System.Reflection;
+﻿using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Carbon.InternalCallHookGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Mono.Cecil;
 using SRM = System.Reflection.Metadata;
 
 namespace Carbon.Generator;
@@ -15,67 +13,25 @@ namespace Carbon.Generator;
 
 public class InternalCallHook
 {
-	public static List<AssemblyDefinition> Assemblies = new();
+	/// <summary>The assemblies hook parameters are looked up in, and those only their base classes come from. Only asked for once a plugin has overloads to sort.</summary>
+	public static Func<(string[] Types, string[] BaseTypes)> AssemblyFiles;
 
-	public static ConcurrentDictionary<string, int> InheritanceCache = new();
-
-	public static ConcurrentDictionary<string, TypeDefinition> TypeCache = new();
+	private static readonly object DepthLock = new();
+	private static TypeDepths Depths;
 
 	private static readonly ConditionalWeakTable<MetadataReference, string[]> RefLikeTypeNameCache = new();
 
-	public static TypeDefinition FindTypeInAssemblies(string fullName)
-	{
-		return TypeCache.GetOrAdd(fullName, FindTypeInAssembliesUncached);
-	}
-
-	private static TypeDefinition FindTypeInAssembliesUncached(string fullName)
-	{
-		for (int i = 0; i < Assemblies.Count; i++)
-		{
-			var assembly = Assemblies[i];
-			var type = assembly.MainModule.GetType(fullName);
-			if (type != null)
-			{
-				return type;
-			}
-
-			for (int a = 0; a < assembly.MainModule.Types.Count; a++)
-			{
-				type = assembly.MainModule.Types[a];
-				if (type.FullName == fullName || type.Name == fullName)
-				{
-					return type;
-				}
-			}
-		}
-
-		return null;
-	}
-
-	public static int GetInheritanceDepth(TypeDefinition type)
-	{
-		if (InheritanceCache.TryGetValue(type.FullName, out int depth))
-		{
-			return depth;
-		}
-
-		var current = type.BaseType;
-
-		while (current != null)
-		{
-			var resolved = current.Resolve();
-			if (resolved == null)
-				break;
-
-			depth++;
-			current = resolved.BaseType;
-		}
-		InheritanceCache[type.FullName] = depth;
-		return depth;
-	}
-
 	public static int GetMethodParameterDepthScore(MethodDeclarationSyntax method)
 	{
+		lock (DepthLock)
+		{
+			if (Depths == null)
+			{
+				var (types, baseTypes) = AssemblyFiles?.Invoke() ?? ([], []);
+				Depths = new TypeDepths(types, baseTypes);
+			}
+		}
+
 		var totalDepth = 0;
 
 		for (int i = 0; i < method.ParameterList.Parameters.Count; i++)
@@ -85,11 +41,7 @@ public class InternalCallHook
 			{
 				continue;
 			}
-			var type = FindTypeInAssemblies(param.Type.ToString());
-			if (type != null)
-			{
-				totalDepth += GetInheritanceDepth(type);
-			}
+			totalDepth += Depths.Get(param.Type.ToString());
 		}
 
 		return totalDepth;
@@ -187,6 +139,7 @@ public class InternalCallHook
 			.ToArray();
 		var analysis = new Lazy<CSharpCompilation>(() => CreateAnalysisCompilation(input, references, options, sourceTrees), false);
 		var refLikeMethods = GetRefLikeMethodKeys(input, references, options, methods, analysis);
+		var hooks = new Dictionary<uint, (InternalCallHookMethodModel hook, MethodDeclarationSyntax method)>();
 
 		foreach (var method in methods)
 		{
@@ -200,9 +153,8 @@ public class InternalCallHook
 			{
 				MethodName = method.Identifier.ValueText,
 				HookName = hookName,
-				HookId = HookStringPool.GetOrAdd(hookName),
+				HookId = HookStringPool.Hash(hookName),
 				ReturnsVoid = method.ReturnType.ToString() == "void",
-				Score = GetMethodParameterDepthScore(method),
 				ConditionalSymbol = GetConditionalSymbol(method)
 			};
 
@@ -228,6 +180,17 @@ public class InternalCallHook
 			}
 
 			model.Methods.Add(hook);
+
+			// The score only orders overloads
+			if (hooks.TryGetValue(hook.HookId, out var overload))
+			{
+				overload.hook.Score = GetMethodParameterDepthScore(overload.method);
+				hook.Score = GetMethodParameterDepthScore(method);
+			}
+			else
+			{
+				hooks[hook.HookId] = (hook, method);
+			}
 		}
 
 		return model;
@@ -475,7 +438,7 @@ public class InternalCallHook
 			type = type.GetElementType();
 		}
 
-		if (type == null)
+		if (type is not { IsValueType: true } || type.IsPrimitive || type.IsEnum)
 		{
 			return false;
 		}
