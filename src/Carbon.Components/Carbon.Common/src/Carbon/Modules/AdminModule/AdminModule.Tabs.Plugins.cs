@@ -1320,7 +1320,8 @@ public partial class AdminModule
 
 					try
 					{
-						var path = plugin.ExistentPlugin == null ? Path.Combine(Defines.GetScriptsFolder(), name) : plugin.ExistentPlugin.FilePath;
+						var installed = plugin.ExistentPlugin?.FilePath;
+						var path = string.Equals(Path.GetExtension(installed), Path.GetExtension(name), StringComparison.OrdinalIgnoreCase) ? installed : Path.Combine(Defines.GetScriptsFolder(), name);
 
 						if (!string.IsNullOrEmpty(user?.AccessToken) && extension == ".zip")
 						{
