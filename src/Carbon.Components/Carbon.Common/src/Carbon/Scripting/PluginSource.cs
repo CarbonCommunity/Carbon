@@ -90,11 +90,7 @@ public abstract class PluginSource : IDisposable
 
 		_watcher = new FileSystemWatcher(Folder)
 		{
-			NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName
-#if WIN
-				| NotifyFilters.LastAccess
-#endif
-			,
+			NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName,
 			Filter = $"*{Extension}",
 			IncludeSubdirectories = IncludeSubdirectories,
 			InternalBufferSize = 65536
