@@ -481,7 +481,7 @@ public static partial class WebControlPanel
 
 		var conditionals = new List<string>();
 		ScriptCompilationThread.AddConditionals(conditionals, plugin);
-		var options = ScriptCompilationThread.PrepareSources(sources, conditionals, Path.GetFileName(plugin), isQuiet: true);
+		var options = ScriptCompilationThread.PrepareSources(sources, conditionals, Path.GetFileName(plugin), out _, isQuiet: true);
 		foreach (var source in sources.Where(x => ScriptCompilationThread.HasVersionConditionals(x.Content)))
 		{
 			HookCaller.HandleVersionConditionals(CSharpSyntaxTree.ParseText(source.Content, options).GetCompilationUnitRoot(), conditionals);

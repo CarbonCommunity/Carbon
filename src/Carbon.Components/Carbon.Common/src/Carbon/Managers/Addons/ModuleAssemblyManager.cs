@@ -33,6 +33,7 @@ public class ModuleAssemblyManager : AddonManager
 	};
 
 	public static Dictionary<string, Assembly> ModuleAssemblyCache = new();
+	private static readonly HashSet<string> _names = new();
 	public static Resolver ResolverInstance;
 	public static ReaderParameters ReadingParameters = new() { AssemblyResolver = ResolverInstance = new Resolver()};
 
@@ -118,12 +119,15 @@ public class ModuleAssemblyManager : AddonManager
 
 		if (File.Exists(file) && PathEx.HasExtension(file, ".dll"))
 		{
-			stream = new MemoryStream(File.ReadAllBytes(file));
+			var raw = File.ReadAllBytes(file);
+			stream = new MemoryStream(raw);
 
 			var assembly = AssemblyDefinition.ReadAssembly(stream, ReadingParameters);
 			assemblyName = assembly.Name.Name;
 
-			assembly.Name.Name = $"{assembly.Name.Name}_{Guid.NewGuid()}";
+			// Named after its content, so plugins compiled against it stay good after a restart. Loading it again needs another name.
+			var name = $"{assemblyName}_{Util.md5(raw)}";
+			assembly.Name.Name = _names.Add(name) ? name : $"{assemblyName}_{Guid.NewGuid()}";
 
 			foreach (var reference in assembly.MainModule.AssemblyReferences)
 			{

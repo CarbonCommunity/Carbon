@@ -29,7 +29,10 @@ namespace Carbon.Jobs;
 /// </summary>
 public class ScriptCompilationThread : BaseThreadedJob
 {
-	/// <summary>Rewrites a plugin source file before it gets parsed. Returning null keeps the content as is.</summary>
+	/// <summary>
+	/// Rewrites a plugin source file before it gets parsed. Returning null keeps the content as is.
+	/// The same input has to give the same output, because what a plugin compiled to is kept between restarts.
+	/// </summary>
 	public delegate string SourceTransformer(SourceFile source, string content, CSharpParseOptions options);
 
 	/// <summary>
@@ -421,8 +424,10 @@ public class ScriptCompilationThread : BaseThreadedJob
 	/// Rewrites the sources to what gets compiled, and answers with the options to parse them with. Lines stay where they are.
 	/// Quiet is for text someone is still typing.
 	/// </summary>
-	internal static CSharpParseOptions PrepareSources(List<SourceFile> sources, List<string> conditionals, string pluginName, bool isQuiet = false)
+	internal static CSharpParseOptions PrepareSources(List<SourceFile> sources, List<string> conditionals, string pluginName, out bool hasMessages, bool isQuiet = false)
 	{
+		hasMessages = false;
+
 #if FERRITE
 		conditionals.AddRange(FerriteCompilation.Defines.Where(x => !conditionals.Contains(x)));
 
@@ -430,7 +435,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 		{
 			if (!string.IsNullOrEmpty(source.Content))
 			{
-				source.Content = FerriteCompilation.Fix(source.FileName, source.Content, conditionals, pluginName, isQuiet);
+				source.Content = FerriteCompilation.Fix(source.FileName, source.Content, conditionals, pluginName, ref hasMessages, isQuiet);
 			}
 		}
 #endif
@@ -469,6 +474,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 				}
 				catch (Exception ex)
 				{
+					hasMessages = true;
+
 					if (!isQuiet)
 					{
 						Logger.Error($"Source transformer failed on '{source.FileName}'", ex);
@@ -491,6 +498,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 			return (files.Select(x => Defines.GetRustAssemblyFile(Path.GetFileName(x))).ToArray(),
 				Directory.GetFiles(folder, "*.dll", SearchOption.AllDirectories).Except(files).ToArray());
 		};
+		Services.Events.Subscribe(CarbonEvent.OnServerInitialized, _ => CompiledPlugins.RemoveUnused());
 	}
 
 	public class CompilerException : Exception
@@ -511,6 +519,8 @@ public class ScriptCompilationThread : BaseThreadedJob
 	}
 
 	private List<MetadataReference> references;
+	private bool _isBoot;
+	private bool _hasMessages;
 
 	public override void Start()
 	{
@@ -552,6 +562,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 		Pool.FreeUnmanaged(ref missingReferences);
 
+		_isBoot = !Community.IsServerInitialized;
 		base.Start();
 	}
 	protected override void StartThread()
@@ -579,7 +590,6 @@ public class ScriptCompilationThread : BaseThreadedJob
 			return;
 		}
 
-		var trees = (List<SyntaxTree>)null;
 		var conditionals = (List<string>)null;
 
 		try
@@ -587,13 +597,81 @@ public class ScriptCompilationThread : BaseThreadedJob
 			Exceptions.Clear();
 			Warnings.Clear();
 
-			trees = Pool.Get<List<SyntaxTree>>();
 			conditionals = Pool.Get<List<string>>();
 
 			_stopwatch = Pool.Get<Stopwatch>();
 
 			AddConditionals(conditionals, InitialSource.ContextFilePath);
 
+			var key = CompiledPlugins.IsEnabled ? CompiledPlugins.GetKey(Sources, conditionals, references) : null;
+
+			_stopwatch.Start();
+
+			var name = InitialSource.ContextFileName;
+
+			if (!_isBoot || !CompiledPlugins.TryRead(name, key, this, out var assembly))
+			{
+				assembly = Compile(conditionals);
+
+				if (!IsAborted)
+				{
+					CompiledPlugins.Write(name, key, this, assembly, _hasMessages);
+				}
+			}
+
+			if (IsAborted)
+			{
+				Dispose();
+				return;
+			}
+
+			IsCompileSuccess = assembly != null;
+
+			if (IsCompileSuccess)
+			{
+				LoadAssembly(assembly);
+			}
+
+			CompileTime = _stopwatch.Elapsed;
+
+			// Belt-and-braces: never reflect over the compiled types in compile-test mode. Walking them would
+			// resolve the plugin's type graph (and any type initializers hanging off it) inside our AppDomain.
+			if (IsCompileTestMode || Assembly == null) return;
+
+			IndexTypes();
+
+			if (Exceptions.Count > 0) throw null;
+		}
+		catch (Exception ex)
+		{
+			Logger.Error($"Threading compilation failed for '{InitialSource?.ContextFilePath}'", ex);
+			var source = InitialSource;
+			Community.Runtime.Scheduler.NextFrame(() => Analytics.plugin_native_compile_fail(source, ex));
+		}
+		finally
+		{
+			references?.Clear();
+			references = null;
+
+			if (conditionals != null)
+			{
+				Pool.FreeUnmanaged(ref conditionals);
+			}
+
+			if (_stopwatch != null)
+			{
+				_stopwatch.Reset();
+				Pool.FreeUnsafe(ref _stopwatch);
+			}
+		}
+	}
+
+	private byte[] Compile(List<string> conditionals)
+	{
+		var trees = Pool.Get<List<SyntaxTree>>();
+
+		try
+		{
 			string pdbFilename =
 #if DEBUG
 				Debugger.IsAttached
@@ -605,7 +683,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 				InitialSource.ContextFileName;
 #endif
 
-			var parseOptions = PrepareSources(Sources, conditionals, InitialSource.ContextFileName ?? InitialSource.FileName);
+			var parseOptions = PrepareSources(Sources, conditionals, InitialSource.ContextFileName ?? InitialSource.FileName, out _hasMessages);
 
 			var containsInternalCallHookOverride = Sources.Any(x =>
 				!string.IsNullOrEmpty(x.Content) && x.Content.IndexOf(_internalCallHookPattern, StringComparison.Ordinal) >= 0);
@@ -618,6 +696,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 				var tree = CSharpSyntaxTree.ParseText(
 					source.Content, options: parseOptions, source.FilePath, Encoding.UTF8);
 				var root = tree.GetCompilationUnitRoot();
+
 				if (HasVersionConditionals(source.Content))
 				{
 					var conditionalCount = conditionals.Count;
@@ -664,7 +743,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 			if (!containsInternalCallHookOverride && foundPluginClass)
 			{
-				_stopwatch.Start();
+				_stopwatch.Restart();
 
 				var completeBody = sourceTrees.Count == 1
 					? sourceTrees[0]
@@ -701,10 +780,9 @@ public class ScriptCompilationThread : BaseThreadedJob
 
 			_stopwatch.Restart();
 
-			if (InitialSource == null || IsAborted)
+			if (IsAborted)
 			{
-				Dispose();
-				return;
+				return null;
 			}
 
 			var compilation = CSharpCompilation.Create($"Script.{InitialSource.FileName}.{Guid.NewGuid():N}", trees, references, options);
@@ -719,8 +797,7 @@ public class ScriptCompilationThread : BaseThreadedJob
 				}
 				catch (OperationCanceledException)
 				{
-					Dispose();
-					return;
+					return null;
 				}
 
 				var errors = Pool.Get<List<string>>();
@@ -763,157 +840,129 @@ public class ScriptCompilationThread : BaseThreadedJob
 				Pool.FreeUnmanaged(ref errors);
 				Pool.FreeUnmanaged(ref warnings);
 
-				if (emit.Success)
-				{
-					IsCompileSuccess = true;
-
-					var assembly = dllStream.ToArray();
-					var published = false;
-
-					lock (_abortHandle)
-					{
-						if (assembly != null && !IsAborted)
-						{
-							published = true;
-
-							if (IsExtension)
-							{
-								_overrideExtensionPlugin(InitialSource.ContextFilePath, assembly);
-							}
-
-							_overridePlugin(Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath), assembly);
-						}
-					}
-
-					if (published)
-					{
-						if (IsCompileTestMode)
-						{
-							// Compile-test mode: the emitted IL must never reach the AppDomain, so no Assembly.Load,
-							// no profiler attachment and no registration in Carbon's assembly database. The bytes cached
-							// above are exclusively consumed as Roslyn metadata references (for '// Requires:' chains),
-							// and reading metadata never executes any of the compiled code.
-							Assembly = null;
-						}
-						else
-						{
-#if FERRITE
-							var profiledName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(InitialSource.ContextFileName)
-								? InitialSource.FileName
-								: InitialSource.ContextFileName);
-							Assembly = AssemblyContexts.LoadPlugin(MonoProfiler.Instrument(MonoProfilerConfig.ProfileTypes.Plugin, profiledName, assembly),
-								Path.GetFileNameWithoutExtension(InitialSource.FileName));
-#else
-							Assembly = Assembly.Load(assembly);
-#endif
-
-							try
-							{
-								var name = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(InitialSource.ContextFileName)
-									? InitialSource.FileName
-									: InitialSource.ContextFileName);
-
-								var isProfiled = MonoProfiler.TryStartProfileFor(MonoProfilerConfig.ProfileTypes.Plugin, Assembly, name, true);
-
-								lock (_abortHandle)
-								{
-									if (!IsAborted)
-									{
-										Assemblies.Plugins.Update(name, Assembly, string.IsNullOrEmpty(InitialSource.ContextFilePath) ? InitialSource.FilePath : InitialSource.ContextFilePath, isProfiled);
-									}
-								}
-							}
-							catch (Exception ex)
-							{
-								Logger.Error($"Couldn't cache assembly in Carbon's global database", ex);
-							}
-						}
-					}
-				}
+				return emit.Success ? dllStream.ToArray() : null;
 			}
-
-			CompileTime = _stopwatch.Elapsed;
-
-			// Belt-and-braces: never reflect over the compiled types in compile-test mode. Walking them would
-			// resolve the plugin's type graph (and any type initializers hanging off it) inside our AppDomain.
-			if (IsCompileTestMode || Assembly == null) return;
-
-			foreach (var type in Assembly.GetTypes())
-			{
-				if (!ModLoader.IsPluginType(type))
-				{
-					continue;
-				}
-
-				var hooks = new List<uint>();
-				var hookMethods = new List<HookMethodAttribute>();
-				var pluginReferences = new List<PluginReferenceAttribute>();
-				Hooks.Add(type, hooks);
-				HookMethods.Add(type, hookMethods);
-				PluginReferences.Add(type, pluginReferences);
-
-				foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance |
-				                                       BindingFlags.NonPublic))
-				{
-					if (Community.Runtime.HookManager.IsHook(method.Name))
-					{
-						var hash = HookStringPool.Hash(method.Name);
-
-						if (!hooks.Contains(hash) && !InternalCallHook.HasRefLikeSignature(method)) hooks.Add(hash);
-					}
-					else
-					{
-						var attribute = method.GetCustomAttribute<HookMethodAttribute>();
-						if (attribute == null || InternalCallHook.HasRefLikeSignature(method)) continue;
-
-						attribute.Method = method;
-						hookMethods.Add(attribute);
-					}
-				}
-
-				foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.NonPublic |
-				                                     BindingFlags.Public))
-				{
-					var attribute = field.GetCustomAttribute<PluginReferenceAttribute>();
-					if (attribute == null) continue;
-
-					attribute.Field = field;
-					pluginReferences.Add(attribute);
-				}
-			}
-
-			if (Exceptions.Count > 0) throw null;
-		}
-		catch (Exception ex)
-		{
-			Logger.Error($"Threading compilation failed for '{InitialSource?.ContextFilePath}'", ex);
-			var source = InitialSource;
-			Community.Runtime.Scheduler.NextFrame(() => Analytics.plugin_native_compile_fail(source, ex));
 		}
 		finally
 		{
-			references?.Clear();
-			references = null;
+			Pool.FreeUnmanaged(ref trees);
+			ClassList.Clear();
+		}
+	}
 
-			if (conditionals != null)
+	private void LoadAssembly(byte[] assembly)
+	{
+		var published = false;
+
+		lock (_abortHandle)
+		{
+			if (!IsAborted)
 			{
-				Pool.FreeUnmanaged(ref conditionals);
+				published = true;
+
+				if (IsExtension)
+				{
+					_overrideExtensionPlugin(InitialSource.ContextFilePath, assembly);
+				}
+
+				_overridePlugin(Path.GetFileNameWithoutExtension(InitialSource.ContextFilePath), assembly);
+			}
+		}
+
+		if (!published)
+		{
+			return;
+		}
+
+		if (IsCompileTestMode)
+		{
+			// Compile-test mode: the emitted IL must never reach the AppDomain, so no Assembly.Load,
+			// no profiler attachment and no registration in Carbon's assembly database. The bytes cached
+			// above are exclusively consumed as Roslyn metadata references (for '// Requires:' chains),
+			// and reading metadata never executes any of the compiled code.
+			Assembly = null;
+			return;
+		}
+
+#if FERRITE
+		var profiledName = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(InitialSource.ContextFileName)
+			? InitialSource.FileName
+			: InitialSource.ContextFileName);
+		Assembly = AssemblyContexts.LoadPlugin(MonoProfiler.Instrument(MonoProfilerConfig.ProfileTypes.Plugin, profiledName, assembly),
+			Path.GetFileNameWithoutExtension(InitialSource.FileName));
+#else
+		Assembly = Assembly.Load(assembly);
+#endif
+
+		try
+		{
+			var name = Path.GetFileNameWithoutExtension(string.IsNullOrEmpty(InitialSource.ContextFileName)
+				? InitialSource.FileName
+				: InitialSource.ContextFileName);
+
+			var isProfiled = MonoProfiler.TryStartProfileFor(MonoProfilerConfig.ProfileTypes.Plugin, Assembly, name, true);
+
+			lock (_abortHandle)
+			{
+				if (!IsAborted)
+				{
+					Assemblies.Plugins.Update(name, Assembly, string.IsNullOrEmpty(InitialSource.ContextFilePath) ? InitialSource.FilePath : InitialSource.ContextFilePath, isProfiled);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Logger.Error($"Couldn't cache assembly in Carbon's global database", ex);
+		}
+	}
+
+	private void IndexTypes()
+	{
+		foreach (var type in Assembly.GetTypes())
+		{
+			if (!ModLoader.IsPluginType(type))
+			{
+				continue;
 			}
 
-			if (trees != null)
+			var hooks = new List<uint>();
+			var hookMethods = new List<HookMethodAttribute>();
+			var pluginReferences = new List<PluginReferenceAttribute>();
+			Hooks.Add(type, hooks);
+			HookMethods.Add(type, hookMethods);
+			PluginReferences.Add(type, pluginReferences);
+
+			foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance |
+			                                       BindingFlags.NonPublic))
 			{
-				Pool.FreeUnmanaged(ref trees);
+				if (Community.Runtime.HookManager.IsHook(method.Name))
+				{
+					var hash = HookStringPool.Hash(method.Name);
+
+					if (!hooks.Contains(hash) && !InternalCallHook.HasRefLikeSignature(method)) hooks.Add(hash);
+				}
+				else
+				{
+					var attribute = method.GetCustomAttribute<HookMethodAttribute>();
+					if (attribute == null || InternalCallHook.HasRefLikeSignature(method)) continue;
+
+					attribute.Method = method;
+					hookMethods.Add(attribute);
+				}
 			}
 
-			ClassList?.Clear();
-
-			if (_stopwatch != null)
+			foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.NonPublic |
+			                                     BindingFlags.Public))
 			{
-				_stopwatch.Reset();
-				Pool.FreeUnsafe(ref _stopwatch);
+				var attribute = field.GetCustomAttribute<PluginReferenceAttribute>();
+				if (attribute == null) continue;
+
+				attribute.Field = field;
+				pluginReferences.Add(attribute);
 			}
 		}
 	}
+
 	public override void Dispose()
 	{
 		ClassList?.Clear();
