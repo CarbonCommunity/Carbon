@@ -1,11 +1,13 @@
 @echo off
 setlocal EnableDelayedExpansion
 
-:: Builds Carbon (Debug), deploys it into a local Rust server under .tmp\servers\<branch>
+:: Builds Carbon (Debug, or Release with -profile), deploys it into a local Rust server under .tmp\servers\<branch>
 :: and starts it on QAIsland. The server is downloaded with DepotDownloader on first run.
 ::
-:: Usage: test_server.bat [-ferrite] [-nobuild] [-hooks] [-update] [-branch <steam branch>] [-level <server.level>]
+:: Usage: test_server.bat [-ferrite] [-profile] [-nobuild] [-hooks] [-update] [-branch <steam branch>] [-level <server.level>]
 ::   -ferrite  Carbon for Ferrite on Rust's .NET 11 server
+::   -profile  load Ferrite's method profiler (c.profile.capture) and use Carbon's Release build,
+::             as the profiler skips Debug ones. With -ferrite
 ::   -nobuild  skip the Carbon build, deploy what's already in release\.tmp\Debug
 ::   -hooks    regenerate Carbon.Hooks.Oxide from the local OPJ and build it (HOOKGEN)
 ::             instead of downloading the published protocol hooks
@@ -18,6 +20,7 @@ set "SCRIPTS=%~dp0"
 for %%I in ("%SCRIPTS%..\..\..") do set "ROOT=%%~fI"
 
 set "FERRITE=0"
+set "PROFILE=0"
 set "BUILD=1"
 set "HOOKS=0"
 set "UPDATE=0"
@@ -27,6 +30,7 @@ set "LEVEL=QAIsland"
 :args
 if "%~1"=="" goto args_done
 if /i "%~1"=="-ferrite" set "FERRITE=1"
+if /i "%~1"=="-profile" set "PROFILE=1"
 if /i "%~1"=="-nobuild" set "BUILD=0"
 if /i "%~1"=="-hooks" set "HOOKS=1"
 if /i "%~1"=="-update" set "UPDATE=1"
@@ -47,12 +51,14 @@ if not defined BRANCH (
 )
 
 set "SERVER=%ROOT%\.tmp\servers\%BRANCH%"
-set "RELEASE=%ROOT%\release\.tmp\Debug"
+set "CONFIG=Debug"
+if "%FERRITE%%PROFILE%"=="11" set "CONFIG=Release"
+set "RELEASE=%ROOT%\release\.tmp\%CONFIG%"
 set "FLAVOR="
 set "CARBON_DLL=carbon\managed\Carbon.dll"
 set "EXE=RustDedicated.exe"
 if "%FERRITE%"=="1" (
-	set "RELEASE=%ROOT%\release\.tmp\Debug.Ferrite"
+	set "RELEASE=%ROOT%\release\.tmp\%CONFIG%.Ferrite"
 	set "FLAVOR=-ferrite"
 	set "CARBON_DLL=preload\Carbon.Ferrite.dll"
 )
@@ -90,11 +96,11 @@ if "%BUILD%"=="1" (
 		dotnet run --project "!GEN!\src" -- --input "!GEN!\.rust\Rust.opj" !PORT_ARGS! ^
 			--managed "!MANAGED!" --output "!OXIDE_SRC!" || exit /b 1
 
-		echo ** Building Carbon [Debug, HOOKGEN] %FLAVOR%
-		call "%SCRIPTS%build.bat" Debug HOOKGEN auto -noarchive %FLAVOR% || exit /b 1
+		echo ** Building Carbon [%CONFIG%, HOOKGEN] %FLAVOR%
+		call "%SCRIPTS%build.bat" %CONFIG% HOOKGEN auto -noarchive %FLAVOR% || exit /b 1
 	) else (
-		echo ** Building Carbon [Debug] %FLAVOR%
-		call "%SCRIPTS%build.bat" Debug auto auto -noarchive %FLAVOR% || exit /b 1
+		echo ** Building Carbon [%CONFIG%] %FLAVOR%
+		call "%SCRIPTS%build.bat" %CONFIG% auto auto -noarchive %FLAVOR% || exit /b 1
 	)
 )
 
@@ -113,6 +119,13 @@ if %ERRORLEVEL% GEQ 8 (
 :: Local builds are unversioned; keep the preloader / runtime from replacing them with edge
 echo ** Disabling self-updating in carbon\config.json
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $env:SERVER 'carbon\config.json'; if (Test-Path $p) { $c = Get-Content $p -Raw | ConvertFrom-Json } else { $c = [pscustomobject]@{} }; if (-not $c.SelfUpdating) { $c | Add-Member -NotePropertyName SelfUpdating -NotePropertyValue ([pscustomobject]@{}) -Force }; $c.SelfUpdating | Add-Member -NotePropertyName Enabled -NotePropertyValue $false -Force; $c.SelfUpdating | Add-Member -NotePropertyName HookUpdates -NotePropertyValue $false -Force; $c | ConvertTo-Json -Depth 32 | Set-Content $p -Encoding UTF8" || exit /b 1
+
+if "%FERRITE%%PROFILE%"=="11" (
+	echo ** Loading Ferrite's method profiler
+	set "DOTNET_ENABLE_PROFILING=1"
+	set "DOTNET_PROFILER={D124E018-95AD-41AD-ADB7-C44B24B6A666}"
+	set "DOTNET_PROFILER_PATH=%SERVER%\bin\win-x64\ferrite_method_profiler.dll"
+)
 
 echo ** Starting the server
 pushd "%SERVER%"

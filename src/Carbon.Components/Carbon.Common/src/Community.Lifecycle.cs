@@ -29,6 +29,13 @@ public partial class Community
 		LoadConfig();
 		LoadMonoProfilerConfig();
 
+#if FERRITE
+		if (FerriteProfiler.IsLoaded)
+		{
+			Logger.Warn("Ferrite's method profiler is loaded: reloaded plugins stay in memory until the server restarts, so it can time them");
+		}
+#endif
+
 		RefreshConsoleInfo();
 
 		if (!Config.Logging.ReducedLogging)
