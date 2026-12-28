@@ -33,22 +33,22 @@ public class ModuleAssemblyManager : AddonManager
 	};
 
 	public static Dictionary<string, Assembly> ModuleAssemblyCache = new();
-	public static Resolver ResolverInstance;
-	public static ReaderParameters ReadingParameters = new() { AssemblyResolver = ResolverInstance = new Resolver()};
+	private static readonly HashSet<string> _names = new();
+	private static readonly Dictionary<string, string> _renamed = new();
 
-	public class Resolver : IAssemblyResolver
+	/// <summary>Lives for one load, because what it reads takes more memory than the modules themselves.</summary>
+	private class Resolver : IAssemblyResolver
 	{
-		internal Dictionary<string, AssemblyDefinition> Cache = new();
+		private readonly Dictionary<string, AssemblyDefinition> _cache = new();
+		private readonly ReaderParameters _parameters;
 
-		public void Dispose()
-		{
-			Cache.Clear();
-			Cache = null;
-		}
+		public Resolver() => _parameters = new ReaderParameters { AssemblyResolver = this };
+
+		public void Dispose() => _cache.Clear();
 
 		public AssemblyDefinition Resolve(AssemblyNameReference name)
 		{
-			if (Cache.TryGetValue(name.Name, out var assembly))
+			if (_cache.TryGetValue(name.Name, out var assembly))
 			{
 				return assembly;
 			}
@@ -56,7 +56,7 @@ public class ModuleAssemblyManager : AddonManager
 #if FERRITE
 			if (Defines.GetRustPatchedFile(name.Name) is { } patched)
 			{
-				Cache.Add(name.Name, assembly = AssemblyDefinition.ReadAssembly(patched, ReadingParameters));
+				_cache.Add(name.Name, assembly = AssemblyDefinition.ReadAssembly(patched, _parameters));
 				return assembly;
 			}
 #endif
@@ -69,7 +69,7 @@ public class ModuleAssemblyManager : AddonManager
 					if (PathEx.HasExtension(file, ".dll") &&
 						Path.GetFileNameWithoutExtension(file) == name.Name)
 					{
-						Cache.Add(name.Name, assembly = AssemblyDefinition.ReadAssembly(file, ReadingParameters));
+						_cache.Add(name.Name, assembly = AssemblyDefinition.ReadAssembly(file, _parameters));
 						found = true;
 					}
 
@@ -118,22 +118,25 @@ public class ModuleAssemblyManager : AddonManager
 
 		if (File.Exists(file) && PathEx.HasExtension(file, ".dll"))
 		{
-			stream = new MemoryStream(File.ReadAllBytes(file));
+			var raw = File.ReadAllBytes(file);
+			stream = new MemoryStream(raw);
 
-			var assembly = AssemblyDefinition.ReadAssembly(stream, ReadingParameters);
+			var assembly = AssemblyDefinition.ReadAssembly(stream, new ReaderParameters { AssemblyResolver = new Resolver() });
 			assemblyName = assembly.Name.Name;
 
-			assembly.Name.Name = $"{assembly.Name.Name}_{Guid.NewGuid()}";
+			// Named after its content, so plugins compiled against it stay good after a restart. Loading it again needs another name.
+			var name = $"{assemblyName}_{Util.md5(raw)}";
+			assembly.Name.Name = _names.Add(name) ? name : $"{assemblyName}_{Guid.NewGuid()}";
 
 			foreach (var reference in assembly.MainModule.AssemblyReferences)
 			{
-				if (ResolverInstance.Cache.TryGetValue(reference.Name, out var assemblyDefinition))
+				if (_renamed.TryGetValue(reference.Name, out var renamed))
 				{
-					reference.Name = assemblyDefinition.Name.Name;
+					reference.Name = renamed;
 				}
 			}
 
-			ResolverInstance.Cache[assemblyName] = assembly;
+			_renamed[assemblyName] = assembly.Name.Name;
 
 			definition = assembly;
 		}

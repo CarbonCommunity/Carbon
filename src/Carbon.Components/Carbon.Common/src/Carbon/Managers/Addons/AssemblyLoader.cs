@@ -66,7 +66,9 @@ public class AssemblyLoader : IDisposable
 		// Assemblies preloaded by Carbon.Startup (e.g. packages) are already bound to Rust's types, so loading
 		// a second copy would split their type identity.
 		var fullPath = Path.GetFullPath(path);
+#if FERRITE
 		var compiledAgainst = raw;
+#endif
 		var result = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(x => !x.IsDynamic && string.Equals(x.Location, fullPath, StringComparison.OrdinalIgnoreCase));
 
 		if (result is not null)
@@ -113,7 +115,10 @@ public class AssemblyLoader : IDisposable
 			}
 		}
 
-		cache = new CachedAssembly { Name = file, Raw = compiledAgainst, Assembly = result };
+		cache = new CachedAssembly { Name = file, Assembly = result };
+#if FERRITE
+		cache.Raw = compiledAgainst;
+#endif
 		_cache.Add(sha1, cache);
 		return cache;
 	}

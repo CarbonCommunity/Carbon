@@ -235,6 +235,7 @@ public class Plugin : BaseHookable, IDisposable
 				Hooks = null;
 				HookMethods = null;
 				PluginReferences = null;
+				Methods = null;
 				HookSubscriberIndex.Invalidate();
 			}
 		}
@@ -343,7 +344,13 @@ public class Plugin : BaseHookable, IDisposable
 						Logger.Warn($" [{Name}] Unloading '{plugin.ToPrettyString()}' because parent '{ToPrettyString()}' has been unloaded.");
 						ModLoader.AddPendingRequiree(this, plugin);
 
-						plugin.Source?.Loader?.Dispose();
+						if (plugin.Source is { IsRemoved: false, Loader.HasFinished: false } changed)
+						{
+							// Its new version may not require this plugin anymore, and then nothing else would load it
+							changed.MarkDirty();
+						}
+
+						plugin.Source?.Loader?.Stop();
 						ModLoader.UninitializePlugin(plugin);
 					}
 				}

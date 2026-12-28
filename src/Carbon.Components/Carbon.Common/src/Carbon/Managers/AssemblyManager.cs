@@ -82,29 +82,35 @@ public class AssemblyManager : FacepunchBehaviour
 		return true;
 	}
 
-	public byte[] Read(string file, string[] directories = null)
+	public byte[] Read(string file, string[] directories = null) => Find(file, directories)?.Raw;
+
+	internal CachedAssembly FindLoaded(string name)
 	{
-		byte[] raw = default;
+		var assembly = _library.GetDomain().GetAssemblies().FirstOrDefault(asm => asm.GetName().Name.Equals(name));
 
-		Assembly assembly = _library.GetDomain().GetAssemblies().FirstOrDefault(asm => asm.GetName().Name.Equals(file));
-
-		if (assembly != null && !assembly.IsDynamic)
+		if (assembly == null || assembly.IsDynamic)
 		{
-			if (assembly.Location != string.Empty)
-			{
-				raw = File.ReadAllBytes(assembly.Location);
+			return null;
+		}
 
-				if (raw != null)
-				{
-					return raw;
-				}
-			}
+#if FERRITE
+		return assembly.Location == string.Empty ? null : new CachedAssembly { Name = name, Raw = File.ReadAllBytes(assembly.Location), Assembly = assembly };
+#else
+		return new CachedAssembly { Name = name, Assembly = assembly };
+#endif
+	}
+
+	internal CachedAssembly Find(string file, string[] directories = null)
+	{
+		if (FindLoaded(file) is { } loaded)
+		{
+			return loaded;
 		}
 
 #if FERRITE
 		if (Defines.GetRustPatchedFile(file) is { } patched)
 		{
-			return File.ReadAllBytes(patched);
+			return new CachedAssembly { Name = file, Raw = File.ReadAllBytes(patched) };
 		}
 #endif
 
@@ -115,10 +121,9 @@ public class AssemblyManager : FacepunchBehaviour
 				continue;
 			}
 
-			raw = Extensions.Read(file);
-			if (raw != null)
+			if (Extensions._loader.ReadFromCache(file) is { } read)
 			{
-				return raw;
+				return read;
 			}
 		}
 
@@ -131,9 +136,9 @@ public class AssemblyManager : FacepunchBehaviour
 
 			var result = _library.ResolveAssembly(file, $"{this}", directories);
 
-			if (result != null && result.Raw != null)
+			if (result != null)
 			{
-				return result.Raw;
+				return result;
 			}
 		}
 

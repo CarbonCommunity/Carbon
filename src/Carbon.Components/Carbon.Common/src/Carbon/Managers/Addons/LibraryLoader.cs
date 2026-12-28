@@ -98,9 +98,12 @@ public class LibraryLoader : IDisposable
 			byte[] raw = File.ReadAllBytes(path);
 			string sha1 = Util.sha1(raw);
 
-			if (_cache.TryGetValue(sha1, out var cache))
+			lock (_cache)
 			{
-				return cache;
+				if (_cache.TryGetValue(sha1, out var known))
+				{
+					return known;
+				}
 			}
 
 #if FERRITE
@@ -110,12 +113,21 @@ public class LibraryLoader : IDisposable
 				return default;
 			}
 
-			raw = image;
+			var cache = new CachedAssembly { Name = name, Raw = image, Assembly = asm };
 #else
-			Assembly asm = Assembly.Load(raw);
+			var cache = new CachedAssembly { Name = name, Assembly = Assembly.Load(raw) };
 #endif
-			cache = new CachedAssembly { Name = name, Raw = raw, Assembly = asm };
-			_cache.Add(sha1, cache);
+
+			lock (_cache)
+			{
+				// Loading runs code of others, so it isn't under the lock and a second thread can get here with the same file
+				if (_cache.TryGetValue(sha1, out var first))
+				{
+					return first;
+				}
+
+				_cache.Add(sha1, cache);
+			}
 
 			return cache;
 		}
@@ -128,7 +140,10 @@ public class LibraryLoader : IDisposable
 
 	internal CachedAssembly ReadFromCache(string name)
 	{
-		return _cache.Values.LastOrDefault(x => x.Name == name);
+		lock (_cache)
+		{
+			return _cache.Values.LastOrDefault(x => x.Name == name);
+		}
 	}
 
 	internal static bool IsBlacklisted(string Name)

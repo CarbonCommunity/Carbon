@@ -14,6 +14,7 @@ public class BaseHookable : Integrations.ITestable
 	public List<uint> Hooks;
 	public List<HookMethodAttribute> HookMethods;
 	public List<PluginReferenceAttribute> PluginReferences;
+	internal HookableMethod[] Methods;
 
 	public HookCachePool HookPool = new();
 	public HashSet<uint> IgnoredHooks = new();
@@ -106,21 +107,19 @@ public class BaseHookable : Integrations.ITestable
 			Interlocked.Increment(ref Exceptions);
 		}
 
-		public static CachedHook Make(string hookName, uint hookId, BaseHookable hookable, MethodInfo method)
+		internal static CachedHook Make(uint hookId, BaseHookable hookable, HookableMethod method)
 		{
-			var parameters = method.GetParameters();
 			var hook = new CachedHook
 			{
-				Name = hookName,
+				Name = method.Method.Name,
 				Id = hookId,
 				Hookable = hookable,
 				HookableName = hookable is BaseModule ? "module" : "plugin",
-				Method = method,
-				IsByRef = parameters.Any(x => x.ParameterType.IsByRef),
-				IsAsync = method.ReturnType?.GetMethod("GetAwaiter") != null ||
-						  method.GetCustomAttribute<AsyncStateMachineAttribute>() != null,
-				Parameters = parameters.Select(x => x.ParameterType).ToArray(),
-				InfoParameters = parameters,
+				Method = method.Method,
+				IsByRef = method.IsByRef,
+				IsAsync = method.IsAsync,
+				Parameters = method.Parameters,
+				InfoParameters = method.InfoParameters,
 #if DEBUG
 				IsDebugged = CorePlugin.EnforceHookDebugging,
 #endif
@@ -251,20 +250,21 @@ public class BaseHookable : Integrations.ITestable
 				instance = GetHarmonyInstance(order);
 			}
 
-			var count = instance?.GetPatchedMethods()?.Count();
-			if (count > 0)
+			var methods = instance == null ? [] : instance.GetPatchedMethods().ToArray();
+			if (methods.Length > 0 && !string.IsNullOrEmpty(category))
 			{
-				if (!string.IsNullOrEmpty(category))
+				instance.UnpatchCategory(category);
+			}
+			else
+			{
+				// UnpatchAll reads the patches of every patched method again
+				foreach (var method in methods)
 				{
-					instance.UnpatchCategory(category);
-				}
-				else
-				{
-					instance.UnpatchAll(MakeHarmonyId(order));
+					instance.Unpatch(method, HarmonyLib.HarmonyPatchType.All, instance.Id);
 				}
 			}
 			_harmonyInstanceCache.Remove(order);
-			return count.GetValueOrDefault();
+			return methods.Length;
 		}
 
 		return 0;
@@ -437,20 +437,21 @@ public class BaseHookable : Integrations.ITestable
 
 		HookPool.Clear();
 
-		var methods = HookableType.GetMethods(flag);
+		Methods ??= HookableMethod.Read(HookableType, flag | BindingFlags.Public);
 
-		foreach (var method in methods)
+		foreach (var method in Methods)
 		{
-			if (Generator.InternalCallHook.HasRefLikeSignature(method))
+			if (method.Method.IsPublic && (flag & BindingFlags.Public) == 0)
 			{
 				continue;
 			}
 
-			var id = HookStringPool.GetOrAdd(method.Name);
+			var name = method.Method.Name;
+			var id = HookStringPool.GetOrAdd(name);
 
 			if (!hooksPresent)
 			{
-				if (Community.Runtime.HookManager.IsHook(method.Name) && !Hooks.Contains(id))
+				if (Community.Runtime.HookManager.IsHook(name) && !Hooks.Contains(id))
 				{
 					Hooks.Add(id);
 				}
@@ -464,29 +465,22 @@ public class BaseHookable : Integrations.ITestable
 				HookPool.Add(id, instance);
 			}
 
-			instance.Hooks.Add(CachedHook.Make(method.Name, id, this, method));
+			instance.Hooks.Add(CachedHook.Make(id, this, method));
 			instance.RefreshPrimary();
 
-			InternalHooks.Handle(method.Name, true);
+			InternalHooks.Handle(name, true);
 		}
 
-		var methodAttributes = HookableType.GetMethods(flag | BindingFlags.Public);
-
-		foreach (var method in methodAttributes)
+		foreach (var method in Methods)
 		{
-			if (Generator.InternalCallHook.HasRefLikeSignature(method))
-			{
-				continue;
-			}
-
-			var methodAttribute = method.GetCustomAttribute<HookMethodAttribute>();
+			var methodAttribute = method.Attribute;
 
 			if (methodAttribute == null)
 			{
 				continue;
 			}
 
-			var id = HookStringPool.GetOrAdd(string.IsNullOrEmpty(methodAttribute.Name) ? method.Name : methodAttribute.Name);
+			var id = HookStringPool.GetOrAdd(string.IsNullOrEmpty(methodAttribute.Name) ? method.Method.Name : methodAttribute.Name);
 
 			if (!HookPool.TryGetValue(id, out var instance))
 			{
@@ -496,12 +490,12 @@ public class BaseHookable : Integrations.ITestable
 				HookPool.Add(id, instance);
 			}
 
-			if(instance.Hooks.Any(x => x.Method == method))
+			if(instance.Hooks.Any(x => x.Method == method.Method))
 			{
 				continue;
 			}
 
-			instance.Hooks.Add(CachedHook.Make(method.Name, id, this, method));
+			instance.Hooks.Add(CachedHook.Make(id, this, method));
 			instance.RefreshPrimary();
 		}
 

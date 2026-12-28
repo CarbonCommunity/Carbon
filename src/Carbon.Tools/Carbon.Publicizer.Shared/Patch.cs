@@ -13,10 +13,8 @@ namespace Carbon.Publicizer;
 public class Patch : IDisposable
 {
 	public static CarbonAssemblyResolver AssemblyResolver;
-	public static List<Patch> Publicized = new();
 	public static Dictionary<Assembly, string> PatchMapping = new();
 
-	public static Action<(string path, byte[] buffer)> onBufferUpdate;
 	public static Action<(string path, byte[] buffer)> onPatchUpdate;
 
 	public static string CarbonModifierDirectory;
@@ -72,8 +70,14 @@ public class Patch : IDisposable
 	}
 	public static void Uninit()
 	{
-		bootstrap?.Dispose();
+		// Anything left here would stay in memory for as long as the server runs
+		BuiltInPatches.Current = null;
+		AssemblyResolver = null;
 		bootstrap = null;
+		common = null;
+		facepunchSystem = null;
+		InjectedFields.Clear();
+		Components.Modifier.ReleaseLibraries();
 	}
 
 	public string GetFullPath() => Path.Combine(filePath, fileName);
@@ -221,7 +225,6 @@ public class Patch : IDisposable
 
 		Components.Modifier.ApplyModifiers(fileName, assembly, ref modifiers, ref members);
 		Publicize();
-		Publicized.Add(this);
 		return true;
 	}
 
@@ -275,7 +278,6 @@ public class Patch : IDisposable
 		using var memoryStream = new MemoryStream();
 		assembly.Write(memoryStream);
 		processed = memoryStream.ToArray();
-		onBufferUpdate?.Invoke((fileName, processed));
 	}
 
 	public void Write(string path)
