@@ -8,6 +8,10 @@ public static partial class WebControlPanel
 	public static readonly uint CHAT_LOG = Vault.Pool.Get("RPC_ChatLog");
 
 	private const int MaxChatInputLength = 2048;
+	private const string DefaultChatColor = "#af5";
+
+	/// <summary>It goes into a tag, where anything else could end the tag and start others.</summary>
+	private static readonly Regex _chatColor = new(@"\A#?[A-Za-z0-9]{1,20}\z", RegexOptions.CultureInvariant);
 
 	/// <summary>
 	/// Every message that was sent to the panels, oldest first. The game's own history leaves out what chat plugins send themselves.
@@ -46,6 +50,10 @@ public static partial class WebControlPanel
 		var message = read.String(MaxChatInputLength);
 		var color = read.String();
 		var userId = read.String();
+		if (!_chatColor.IsMatch(color))
+		{
+			color = DefaultChatColor;
+		}
 		ConsoleNetwork.BroadcastToAllClients("chat.add", 2, userId, $"<color={color}>{username}</color>: {message}");
 		ConVar.Chat.Record(new ConVar.Chat.ChatEntry()
 		{
@@ -56,6 +64,11 @@ public static partial class WebControlPanel
 			Color = color,
 			Time = Epoch.Current
 		});
+		// The name and Steam ID can be anyone's, so this is the only place that says who it was.
+		if (read.Connection.Reference is Account account)
+		{
+			Logger.Log($"{account.Name} [{account.SteamId}] wrote in the chat from the Control Panel as {username} [{userId}]: {message}");
+		}
 	}
 
 	/// <summary>A player said something. When no plugin takes over, the game records it right after.</summary>
