@@ -657,7 +657,7 @@ public sealed class BridgeRelay : IDisposable
 				Greet(data);
 				return;
 			}
-			if (_cipher.Decrypt(data, _isOpen ? BridgeCipher.MaxIncoming : 1024) is not { } message)
+			if (_cipher.Decrypt(data, !_isOpen ? 1024 : IsReady ? BridgeCipher.MaxIncoming : BridgeCipher.MaxBeforeSignIn) is not { } message)
 			{
 				return;
 			}

@@ -13,6 +13,8 @@ namespace Carbon.Core;
 
 public partial class CorePlugin : VanillaPlugin
 {
+	public override bool ManualSubscriptions => true;
+
 	/// <summary>A plugin unit found on disk, and the source responsible for it.</summary>
 	public struct ProcessableFile
 	{

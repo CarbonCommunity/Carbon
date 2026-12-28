@@ -32,8 +32,8 @@ public partial class Category_Static
 		{
 			internal static string Space = " ";
 
-			private static readonly Action _resetFromRconAction = static () =>
-				Carbon.Plugins.CommandLibrary.FromRcon = Carbon.Commands.Command.FromRcon = false;
+			/// <summary>The Carbon command RCON is running right now.</summary>
+			internal static Carbon.Commands.Command Running;
 
 			public static bool Prefix(RCon.Command cmd)
 			{
@@ -50,8 +50,7 @@ public partial class Category_Static
 				{
 					ConsoleArgEx.TryParseCommand(cmd.Message, out var command, out var parsedArguments);
 
-					// Avoid the pooled-list round-trip; materialize the arguments array once.
-					var arguments = parsedArguments as string[] ?? parsedArguments.ToArray();
+					var arguments = parsedArguments as string[] ?? parsedArguments.ToStringArray();
 
 					if (Community.Runtime.Config.Aliases.TryGetValue(command, out var alias))
 					{
@@ -75,11 +74,12 @@ public partial class Category_Static
 						if (Community.Runtime.CommandManager.Contains(Community.Runtime.CommandManager.RCon, command, out var outCommand))
 						{
 							Carbon.Plugins.CommandLibrary.FromRcon = Carbon.Commands.Command.FromRcon = true;
+							Running = outCommand;
 
 							var views = new StringView[arguments.Length];
 							for (var i = 0; i < arguments.Length; i++)
 							{
-								views[i] = arguments[i]?.ToString();
+								views[i] = arguments[i];
 							}
 
 							consoleArg.Args = views;
@@ -95,8 +95,6 @@ public partial class Category_Static
 
 							Community.Runtime.CommandManager.Execute(outCommand, commandArgs);
 							Pool.Free(ref commandArgs);
-
-							Community.Runtime.Core.NextFrame(_resetFromRconAction);
 							return false;
 						}
 					}
@@ -107,6 +105,8 @@ public partial class Category_Static
 				}
 				finally
 				{
+					Carbon.Plugins.CommandLibrary.FromRcon = Carbon.Commands.Command.FromRcon = false;
+					Running = null;
 					RCon.responseIdentifier = 0;
 					RCon.responseConnection = -1;
 				}

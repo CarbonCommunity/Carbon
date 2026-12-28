@@ -25,7 +25,8 @@ public class HookEx : IDisposable
 {
 	private HookRuntime _runtime;
 	private readonly TypeInfo _patchMethod;
-
+	private List<MethodBase> _targetMethods;
+	private static readonly Dictionary<Type, List<Type>> _genericTargets = [];
 
 	public string HookName { get; }
 	public string HookFullName { get; }
@@ -33,7 +34,7 @@ public class HookEx : IDisposable
 	public Type TargetType { get; }
 	public MethodType MethodType { get; }
 	public string TargetMethod { get; }
-	public List<MethodBase> TargetMethods { get; }
+	public List<MethodBase> TargetMethods => _targetMethods ??= FindGenericTargets();
 	public Type[] TargetMethodArgs { get; }
 	public string Identifier { get; }
 	public string ShortIdentifier => Identifier[^6..];
@@ -72,7 +73,6 @@ public class HookEx : IDisposable
 			HookName = metadata.Name;
 			TargetMethod = metadata.Method;
 			TargetMethodArgs = metadata.MethodArgs == null ? [] : [.. metadata.MethodArgs.Select(AccessToolsEx.TypeByName)];
-			TargetMethods = [];
 			TargetType = string.IsNullOrEmpty(metadata.Target) ? null : AccessToolsEx.TypeByName(metadata.Target);
 			MethodType = metadata.MethodType;
 
@@ -97,26 +97,7 @@ public class HookEx : IDisposable
 			_runtime.Postfix = AccessTools.Method(type, "Postfix") ?? null;
 			_runtime.Transpiler = AccessTools.Method(type, "Transpiler") ?? null;
 
-			// Type generics need to handled differently from a standard type.
-			// Harmony/Mono.Cecil will not allow the patching of the generic type
-			// which means we need to find each type matching the constrain and
-			// then patch each one of them idividually.
-			if (TargetType.IsGenericType)
-			{
-				Type generic = TargetType;
-				IEnumerable<Type> constrains = AccessToolsEx.GetConstraints(generic);
-
-				foreach (Type item in AccessToolsEx.MatchConstrains(constrains))
-				{
-					Type constructed = generic.MakeGenericType(new Type[] { item });
-					MethodInfo method = AccessTools.Method(constructed, TargetMethod) ?? null;
-					if (method != null) TargetMethods.Add(method);
-				}
-
-				if (TargetMethods.Count == 0)
-					throw new Exception($"Signature for '{TargetType}.{TargetMethod}' not found");
-			}
-			else
+			if (!TargetType.IsGenericType)
 			{
 				var unresolvedArg = Array.IndexOf(TargetMethodArgs, null);
 				if (unresolvedArg >= 0)
@@ -124,7 +105,7 @@ public class HookEx : IDisposable
 
 				MethodBase method = GetTargetMethodInfo()
 					?? throw new Exception($"Signature for '{TargetType}.{TargetMethod}' not found");
-				TargetMethods.Add(method);
+				_targetMethods = [method];
 			}
 		}
 		catch (System.Exception e)
@@ -136,6 +117,38 @@ public class HookEx : IDisposable
 		{
 			HarmonyLib.Harmony.DEBUG = true;
 		}
+	}
+
+	// Type generics need to handled differently from a standard type.
+	// Harmony/Mono.Cecil will not allow the patching of the generic type
+	// which means we need to find each type matching the constrain and
+	// then patch each one of them idividually. Few plugins need such a
+	// hook, so the search waits for the first one.
+	private List<MethodBase> FindGenericTargets()
+	{
+		var methods = new List<MethodBase>();
+
+		if (TargetType is not { IsGenericType: true })
+		{
+			return methods;
+		}
+
+		if (!_genericTargets.TryGetValue(TargetType, out var types))
+		{
+			_genericTargets[TargetType] = types = AccessToolsEx.MatchConstrains(AccessToolsEx.GetConstraints(TargetType)).ToList();
+		}
+
+		for (int i = 0; i < types.Count; i++)
+		{
+			var method = AccessTools.Method(TargetType.MakeGenericType(types[i]), TargetMethod);
+
+			if (method != null)
+			{
+				methods.Add(method);
+			}
+		}
+
+		return methods;
 	}
 
 	public bool ApplyPatch()
@@ -161,6 +174,9 @@ public class HookEx : IDisposable
 
 			if (TargetMethod is null || TargetMethod.Length == 0)
 				throw new Exception($"target method not found");
+
+			if (TargetMethods.Count == 0)
+				throw new Exception($"Signature for '{TargetType}.{TargetMethod}' not found");
 		}
 		catch (System.Exception e)
 		{
@@ -215,7 +231,13 @@ public class HookEx : IDisposable
 			{
 				return true;
 			}
-			_runtime.HarmonyHandler.UnpatchAll(Identifier);
+
+			// UnpatchAll reads the patches of every patched method
+			foreach (MethodBase method in TargetMethods)
+			{
+				_runtime.HarmonyHandler.Unpatch(method, HarmonyPatchType.All, Identifier);
+			}
+
 			_runtime.Status = HookState.Inactive;
 			return true;
 		}

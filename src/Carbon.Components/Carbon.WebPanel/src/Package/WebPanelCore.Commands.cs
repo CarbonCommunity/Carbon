@@ -2,11 +2,23 @@
 
 public partial class WebPanelCore
 {
+	/// <summary>Replies with the reason the panel is on but couldn't start.</summary>
+	private static bool ReplyWithProblem(ConsoleSystem.Arg arg)
+	{
+		if (!WebControlPanel.config.Enabled || WebControlPanel.config.ShouldStartServer(out var reason))
+		{
+			return false;
+		}
+		arg.ReplyWith($"WebControlPanel couldn't start: {reason}");
+		return true;
+	}
+
 	[ConsoleCommand("webpanel.loadcfg", "Loads the Carbon WebControlPanel configuration (refreshes authorization accounts)")]
 	[AuthLevel(2)]
 	private void LoadWebControlPanelConfig(ConsoleSystem.Arg arg)
 	{
 		WebControlPanel.LoadConfig();
+		ReplyWithProblem(arg);
 	}
 
 	[ConsoleCommand("webpanel.savecfg", "Saves the Carbon WebControlPanel configuration")]
@@ -43,6 +55,7 @@ public partial class WebPanelCore
 		WebControlPanel.config.BridgeServer.Port = arg.GetInt(0, WebControlPanel.config.BridgeServer.Port);
 		WebControlPanel.SaveConfig();
 		WebControlPanel.RestartServer();
+		ReplyWithProblem(arg);
 	}
 
 	[ConsoleCommand("webpanel.setenabled", "Should the WebControlPanel server be started/stopped")]
@@ -52,6 +65,7 @@ public partial class WebPanelCore
 		WebControlPanel.config.Enabled = arg.GetBool(0, false);
 		WebControlPanel.SaveConfig();
 		WebControlPanel.RestartServer();
+		ReplyWithProblem(arg);
 	}
 
 	[ConsoleCommand("webpanel.setrelay", "Turns the relay on or off, so the WebControlPanel works without an open port. Prints the server's ID")]
@@ -70,6 +84,10 @@ public partial class WebPanelCore
 		if (key == null)
 		{
 			arg.ReplyWith(relay.Enabled ? "The relay is on, but can't be used" : "The relay is off");
+			return;
+		}
+		if (ReplyWithProblem(arg))
+		{
 			return;
 		}
 		var state = !WebControlPanel.config.Enabled ? "The panel itself is off, turn it on with c.webpanel.setenabled true"

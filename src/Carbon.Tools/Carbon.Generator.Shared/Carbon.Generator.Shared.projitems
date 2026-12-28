@@ -13,6 +13,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)HookStringPool.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)InternalCallHookShared.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)StringBuilderPool.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)TypeDepths.cs" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Microsoft.CodeAnalysis.CSharp">

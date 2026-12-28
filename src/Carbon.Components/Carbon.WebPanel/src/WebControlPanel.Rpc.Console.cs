@@ -10,6 +10,15 @@ public static partial class WebControlPanel
 
 	private const int MaxConsoleInputLength = 8192;
 
+	/// <summary>Rust prints the address of everyone who joins or leaves. A version like 1.0.0.0 looks the same, but no player has an address like that.</summary>
+	private static readonly Regex _address = new(@"(?<![\w.])(?!\d+\.0\.0\.0\b)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{1,5})?(?!\.?\d)", RegexOptions.CultureInvariant);
+
+	/// <summary>A line of the console for someone who may read it, but not see the addresses of players.</summary>
+	private static string HideAddresses(string message)
+	{
+		return string.IsNullOrEmpty(message) ? message : _address.Replace(message, "hidden");
+	}
+
 	[WebCall]
 	[WebCall.Condition.Permission(PermissionTypes.ConsoleView)]
 	private static void RPC_ConsoleTail(BridgeRead read)
@@ -17,11 +26,12 @@ public static partial class WebControlPanel
 		var count = Math.Max(0, Output.HistoryOutput.Count - read.Int32());
 		using var logs = Pool.Get<PooledList<Output.Entry>>();
 		logs.AddRange(Output.HistoryOutput.Skip(count));
+		var seesAddresses = Account.HasPermission(read.Connection, PermissionTypes.PlayersIp);
 		var write = StartRpcResponse();
 		write.WriteObject(logs.Count);
 		foreach (var log in logs)
 		{
-			write.WriteObject(log.Message);
+			write.WriteObject(seesAddresses ? log.Message : HideAddresses(log.Message));
 			write.WriteObject(log.Type);
 			write.WriteObject(log.Time);
 		}
@@ -113,6 +123,7 @@ public static partial class WebControlPanel
 			return;
 		}
 		using var connections = Pool.Get<PooledList<BridgeConnection>>();
+		using var withoutAddresses = Pool.Get<PooledList<BridgeConnection>>();
 		for (int i = 0; i < server.ConnectionsList.Count; i++)
 		{
 			var connection = server.ConnectionsList[i];
@@ -120,12 +131,20 @@ public static partial class WebControlPanel
 			{
 				continue;
 			}
-			connections.Add(connection);
+			(account.Rights.players_ip ? connections : withoutAddresses).Add(connection);
 		}
-		if (connections.Count == 0)
+		if (connections.Count > 0)
 		{
-			return;
+			SendLog(connections, message, type);
 		}
+		if (withoutAddresses.Count > 0)
+		{
+			SendLog(withoutAddresses, HideAddresses(message), type);
+		}
+	}
+
+	private static void SendLog(List<BridgeConnection> connections, string message, LogType type)
+	{
 		var write = StartRpcResponse(CONSOLE_LOG);
 		write.WriteObject(message);
 		write.WriteObject(Output.LogTypeToString.Get(type));

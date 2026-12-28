@@ -92,6 +92,21 @@ public static partial class WebControlPanel
 		}
 	}
 
+	/// <summary>The port RCON listens on, or will once the server starts. 0 when RCON is off.</summary>
+	private static int GetRconPort()
+	{
+		if (RCon.listenerNew != null)
+		{
+			return RCon.listenerNew.Port;
+		}
+		var password = Facepunch.CommandLine.GetSwitch("-rcon.password", Facepunch.CommandLine.GetSwitch("+rcon.password", string.Empty));
+		if (!Community.Runtime.Config.Rcon || string.IsNullOrEmpty(password))
+		{
+			return 0;
+		}
+		return RCon.Port != 0 ? RCon.Port : ConVar.Server.port;
+	}
+
 	/// <summary>
 	/// The key of this server for the relay, made the first time it's needed. Null when the relay is off or can't be used.
 	/// </summary>
@@ -180,6 +195,12 @@ public static partial class WebControlPanel
 			if (BridgeServer.Port == 0)
 			{
 				reason = "The server port isn't set in the config and the relay is off";
+				return false;
+			}
+
+			if (BridgeServer.Port == GetRconPort())
+			{
+				reason = $"Port {BridgeServer.Port} is already used by WebRCON. Change the panel's with c.webpanel.setport, or WebRCON's with rcon.port";
 				return false;
 			}
 
