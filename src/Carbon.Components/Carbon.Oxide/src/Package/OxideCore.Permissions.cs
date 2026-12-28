@@ -314,7 +314,8 @@ public partial class OxideCore
 		static void PrintWarn(ConsoleSystem.Arg arg)
 		{
 			arg.ReplyWith($"Syntax: c.show <groups|perms>\n" +
-						  $"Syntax: c.show <group|user|perm> <name|id>\n" +
+						  $"Syntax: c.show <user|perm> <name|id>\n" +
+						  $"Syntax: c.show group <name> [users|perms]\n" +
 						  $"Syntax: c.show orphans [<user|group>] [<name|id>]");
 		}
 
@@ -360,6 +361,13 @@ public partial class OxideCore
 				}
 
 				var name = arg.GetString(1);
+				var section = arg.HasArgs(3) ? arg.GetString(2).ToLower() : null;
+
+				if (section is not (null or "users" or "perms"))
+				{
+					PrintWarn(arg);
+					return;
+				}
 
 				if (!permission.GroupExists(name))
 				{
@@ -367,10 +375,16 @@ public partial class OxideCore
 					return;
 				}
 
-				var users = permission.GetUsersInGroup(name);
-				var permissions = permission.GetGroupPermissions(name, false);
-				arg.ReplyWith($"Group {name} has {users.Length:n0} users:\n  {users.Select(x => x).ToString(", ")}\n" +
-							  $"and has {permissions.Length:n0} permissions:\n  {permissions.Select(x => x).ToString(", ")}");
+				var users = section == "perms" ? null : permission.GetUsersInGroup(name);
+				var permissions = section == "users" ? null : permission.GetGroupPermissions(name, false);
+
+				arg.ReplyWith(section switch
+				{
+					"users" => $"Group {name} has {users.Length:n0} users:\n  {users.ToString(", ")}",
+					"perms" => $"Group {name} has {permissions.Length:n0} permissions:\n  {permissions.ToString(", ")}",
+					_ => $"Group {name} has {users.Length:n0} users:\n  {users.ToString(", ")}\n" +
+						 $"and has {permissions.Length:n0} permissions:\n  {permissions.ToString(", ")}"
+				});
 				break;
 			}
 			case "perm":

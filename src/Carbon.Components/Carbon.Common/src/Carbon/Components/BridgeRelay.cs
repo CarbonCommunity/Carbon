@@ -792,6 +792,15 @@ public sealed class BridgeRelay : IDisposable
 			message.Dispose();
 		}
 
+		/// <inheritdoc cref="BridgeConnection.SendShared"/>
+		public void SendShared(byte[] message)
+		{
+			if (_isOpen)
+			{
+				session.Enqueue(FrameData, this, message);
+			}
+		}
+
 		public void Send(string message)
 		{
 			throw new NotSupportedException("Bridge only sends binary messages");

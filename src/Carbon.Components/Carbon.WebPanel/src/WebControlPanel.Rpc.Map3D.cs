@@ -1,12 +1,20 @@
 ﻿using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Text;
+using ProtoBuf;
+#if FERRITE
+using Ferrite.Collections;
+#else
+using Unity.Collections;
+#endif
 
 namespace Carbon;
 
 /// <summary>
 /// What the 3D map of the Control Panel shows: the terrain with everything that colors it, the prefabs of the world, trees and bushes,
 /// roads and rails, and the time of day. Nothing in here changes the server.
-/// The large answers get compressed on another thread and are kept, as the world stays the same after it loaded.
+/// The large answers are kept, as the world stays the same after it loaded. They may take their time, but never a noticeable part of a frame:
+/// one is collected at a time, a little per frame, and everything that doesn't need the game happens on a thread the game goes before.
 /// The other part is app/tools/control-panel/map3d/ in the Carbon.Documentation repository.
 /// </summary>
 public static partial class WebControlPanel
@@ -15,8 +23,14 @@ public static partial class WebControlPanel
 	private const int Map3DVersion = 1;
 	private const float MapResourcesLast = 60f;
 	private const float MapPathRadiusStep = 2f;
-	/// <summary>Of the frames that collect the trees.</summary>
-	private const double MapResourcesMsPerFrame = 2;
+	private const double MapMsPerFrame = 0.5;
+	/// <summary>Bytes of a terrain map that get copied in one frame.</summary>
+	private const int TerrainPartSize = 1024 * 1024;
+
+	private const int PlantsPerPart = 4096;
+
+	private static readonly WorkQueue mapWork = new("Carbon.WebPanel.Map", 1, int.MaxValue);
+	private static readonly SemaphoreSlim mapTurns = new(1);
 
 	private static readonly Dictionary<TerrainMapKinds, Task<CompressedTerrainMap>> terrainMaps = [];
 	private static Task<byte[]> mapPrefabs;
@@ -35,13 +49,13 @@ public static partial class WebControlPanel
 		Alpha
 	}
 
+	/// <summary>A terrain map as the answer that gets sent, which ends with its compressed data.</summary>
 	private struct CompressedTerrainMap
 	{
 		public int Resolution;
-		public int Channels;
-		public int BytesPerElement;
 		public int RawLength;
-		public byte[] Data;
+		public byte[] Message;
+		public int DataAt;
 	}
 
 	private struct MapPathInfo
@@ -117,15 +131,12 @@ public static partial class WebControlPanel
 		{
 			return;
 		}
-		AnswerWhenDone(read, GetTerrainMap(kind), (write, map) =>
-		{
-			write.WriteObject((int)kind);
-			write.WriteObject(map.Resolution);
-			write.WriteObject(map.Channels);
-			write.WriteObject(map.BytesPerElement);
-			write.WriteObject(map.RawLength);
-			WriteBlob(write, map.Data);
-		});
+		AnswerWithMessage(read, GetMessage(GetTerrainMap(kind)));
+	}
+
+	private static async Task<byte[]> GetMessage(Task<CompressedTerrainMap> map)
+	{
+		return (await map).Message;
 	}
 
 	/// <summary>The prefabs of the world. There are none on levels made by hand, what is in those comes with their scene.</summary>
@@ -135,9 +146,9 @@ public static partial class WebControlPanel
 	{
 		if (mapPrefabs is null or { IsFaulted: true })
 		{
-			mapPrefabs = PackMapPrefabs();
+			mapPrefabs = TakeMapTurn(PackMapPrefabs);
 		}
-		AnswerWhenDone(read, mapPrefabs, WriteBlob);
+		AnswerWithMessage(read, mapPrefabs);
 	}
 
 	/// <summary>Trees and bushes. Those are entities, so they aren't with the prefabs of the world.</summary>
@@ -147,10 +158,10 @@ public static partial class WebControlPanel
 	{
 		if (mapResources is null or { IsFaulted: true } || mapResources.IsCompleted && Time.realtimeSinceStartup - mapResourcesTime > MapResourcesLast)
 		{
-			mapResources = PackMapResources();
+			mapResources = TakeMapTurn(PackMapResources);
 			mapResourcesTime = Time.realtimeSinceStartup;
 		}
-		AnswerWhenDone(read, mapResources, WriteBlob);
+		AnswerWithMessage(read, mapResources);
 	}
 
 	/// <summary>Roads and rails, with what PathList.CreateMesh bends their meshes by.</summary>
@@ -160,9 +171,9 @@ public static partial class WebControlPanel
 	{
 		if (mapPaths is null or { IsFaulted: true })
 		{
-			mapPaths = PackMapPaths();
+			mapPaths = TakeMapTurn(PackMapPaths);
 		}
-		AnswerWhenDone(read, mapPaths, WriteBlob);
+		AnswerWithMessage(read, mapPaths);
 	}
 
 	/// <summary>Time of day, and where the sun and the moon are. The panel asks for it again and again.</summary>
@@ -175,6 +186,21 @@ public static partial class WebControlPanel
 		SendRpcResponse(read.Connection, write);
 	}
 
+	/// <summary>Starts on the main thread once nothing else of the map is being collected, so that together they stay below what one may take.</summary>
+	private static async Task<T> TakeMapTurn<T>(Func<Task<T>> collect)
+	{
+		await mapTurns.WaitAsync();
+		try
+		{
+			await NextFrame();
+			return await collect();
+		}
+		finally
+		{
+			mapTurns.Release();
+		}
+	}
+
 	private static Task<CompressedTerrainMap> GetTerrainMap(TerrainMapKinds kind)
 	{
 		if (terrainMaps.TryGetValue(kind, out var known) && !known.IsFaulted)
@@ -182,136 +208,195 @@ public static partial class WebControlPanel
 			return known;
 		}
 
-		// Copied here on the main thread, as the maps are in native memory.
-		var raw = CopyTerrainMap(kind switch
+		return terrainMaps[kind] = TakeMapTurn(() => kind switch
 		{
-			TerrainMapKinds.Height => TerrainMeta.HeightMap,
-			TerrainMapKinds.Splat => TerrainMeta.SplatMap,
-			TerrainMapKinds.Biome => TerrainMeta.BiomeMap,
-			TerrainMapKinds.Topology => TerrainMeta.TopologyMap,
-			TerrainMapKinds.Water => TerrainMeta.WaterMap,
-			TerrainMapKinds.Alpha => TerrainMeta.AlphaMap,
-			_ => (TerrainMap)null
-		}, out var resolution, out var bytesPerElement);
-
-		return terrainMaps[kind] = raw == null || resolution == 0
-			? Task.FromResult<CompressedTerrainMap>(default)
-			: Task.Run(() => new CompressedTerrainMap
-			{
-				Resolution = resolution,
-				Channels = raw.Length / bytesPerElement / (resolution * resolution),
-				BytesPerElement = bytesPerElement,
-				RawLength = raw.Length,
-				Data = CompressBytes(raw)
-			});
+			TerrainMapKinds.Height => PackTerrainMap(kind, TerrainMeta.HeightMap),
+			TerrainMapKinds.Splat => PackTerrainMap(kind, TerrainMeta.SplatMap),
+			TerrainMapKinds.Biome => PackTerrainMap(kind, TerrainMeta.BiomeMap),
+			TerrainMapKinds.Topology => PackTerrainMap(kind, TerrainMeta.TopologyMap),
+			TerrainMapKinds.Water => PackTerrainMap(kind, TerrainMeta.WaterMap),
+			TerrainMapKinds.Alpha => PackTerrainMap(kind, TerrainMeta.AlphaMap),
+			_ => throw new ArgumentOutOfRangeException(nameof(kind))
+		});
 	}
 
-	private static byte[] CopyTerrainMap(TerrainMap map, out int resolution, out int bytesPerElement)
+	/// <summary>The maps are in native memory that goes away with the world, so only the main thread reads them.</summary>
+	private static async Task<CompressedTerrainMap> PackTerrainMap<T>(TerrainMapKinds kind, TerrainMap<T> map) where T : unmanaged
 	{
-		resolution = map != null ? map.res : 0;
-		switch (map)
-		{
-			case TerrainMap<short> shorts:
-				bytesPerElement = sizeof(short);
-				return shorts.ToByteArray();
-			case TerrainMap<byte> bytes:
-				bytesPerElement = sizeof(byte);
-				return bytes.ToByteArray();
-			case TerrainMap<int> ints:
-				bytesPerElement = sizeof(int);
-				return ints.ToByteArray();
-			default:
-				bytesPerElement = 0;
-				return null;
-		}
-	}
+		var hasMap = map != null && map.res > 0 && map.src.IsCreated;
+		var resolution = hasMap ? map.res : 0;
+		var bytesPerElement = hasMap ? map.BytesPerElement() : 0;
+		var length = hasMap ? map.src.Length * bytesPerElement : 0;
 
-	private static Task<byte[]> PackMapPrefabs()
-	{
-		var paths = new MapPrefabPaths();
-		var entries = new List<(int path, string category, Vector3 position, Vector3 rotation, Vector3 scale)>();
-		if (World.Serialization?.world?.prefabs is { } prefabs)
+		using var output = new PartStream();
+		using var writer = new BinaryWriter(output);
+		WriteAnswerStart(writer, Vault.Pool.Get(nameof(RPC_MapTerrainData)));
+		writer.Write((int)kind);
+		writer.Write(resolution);
+		writer.Write(hasMap ? length / bytesPerElement / (resolution * resolution) : 0);
+		writer.Write(bytesPerElement);
+		writer.Write(length);
+		var lengthAt = SkipLength(writer);
+		if (hasMap)
 		{
-			for (int i = 0; i < prefabs.Count; i++)
+			var part = System.Buffers.ArrayPool<byte>.Shared.Rent(TerrainPartSize);
+			var gzip = new GZipStream(output, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true);
+			for (int at = 0; at < length; at += TerrainPartSize)
 			{
-				var prefab = prefabs[i];
-				entries.Add((paths.IndexOf(prefab.id), prefab.category, prefab.position, prefab.rotation, prefab.scale));
+				if (map == null || !map.src.IsCreated)
+				{
+					throw new InvalidOperationException("The world went away while its terrain was being read");
+				}
+				var count = Math.Min(TerrainPartSize, length - at);
+				NativeArray<byte>.Copy(map.src.Reinterpret<byte>(bytesPerElement), at, part, 0, count);
+				await mapWork.Run(() =>
+				{
+					gzip.Write(part, 0, count);
+					return true;
+				});
+				await NextFrame();
 			}
-		}
-
-		return PackMapData(writer =>
-		{
-			paths.Write(writer);
-			writer.Write(entries.Count);
-			foreach (var (path, category, position, rotation, scale) in entries)
+			await mapWork.Run(() =>
 			{
-				writer.Write(path);
-				WriteText(writer, category);
-				WriteVector(writer, position);
-				WriteVector(writer, rotation);
-				WriteVector(writer, scale);
+				gzip.Dispose();
+				return true;
+			});
+			System.Buffers.ArrayPool<byte>.Shared.Return(part);
+		}
+		return new CompressedTerrainMap
+		{
+			Resolution = resolution,
+			RawLength = length,
+			Message = await mapWork.Run(() => FinishWithLength(output, lengthAt)),
+			DataAt = lengthAt + sizeof(int)
+		};
+	}
+
+	/// <summary>Leaves room for the length of what follows until the end, which <see cref="FinishWithLength"/> fills in.</summary>
+	private static int SkipLength(BinaryWriter writer)
+	{
+		writer.Flush();
+		var at = (int)writer.BaseStream.Length;
+		writer.Write(0);
+		writer.Flush();
+		return at;
+	}
+
+	private static byte[] FinishWithLength(PartStream output, int lengthAt)
+	{
+		var message = output.ToArray();
+		BitConverter.GetBytes(message.Length - lengthAt - sizeof(int)).CopyTo(message, lengthAt);
+		return message;
+	}
+
+	private static async Task<byte[]> PackMapPrefabs()
+	{
+		var world = await FindWorldPrefabs();
+		return await PackMapData(nameof(RPC_MapPrefabs), writer =>
+		{
+			var count = world.Prefabs?.Count ?? 0;
+			world.Paths.Write(writer);
+			writer.Write(count);
+			for (int i = 0; i < count; i++)
+			{
+				var prefab = world.Prefabs[i];
+				writer.Write(world.Paths.IndexOf(prefab.id));
+				WriteText(writer, prefab.category);
+				WriteVector(writer, prefab.position);
+				WriteVector(writer, prefab.rotation);
+				WriteVector(writer, prefab.scale);
 			}
 		});
 	}
 
-	/// <summary>There can be a hundred thousand, so it collects them over several frames.</summary>
+	/// <summary>What the map file has. Nothing changes that after the world loaded, so any thread can read it. The names of the prefabs are the game's.</summary>
+	private static async Task<WorldPrefabs> FindWorldPrefabs()
+	{
+		var prefabs = World.Serialization?.world?.prefabs;
+		var paths = new MapPrefabPaths();
+		if (prefabs != null)
+		{
+			await mapWork.Run(() =>
+			{
+				for (int i = 0; i < prefabs.Count; i++)
+				{
+					paths.IndexOf(prefabs[i].id);
+				}
+				return true;
+			});
+			await NextFrame();
+			paths.FindNames();
+		}
+		return new WorldPrefabs { Prefabs = prefabs, Paths = paths };
+	}
+
+	/// <summary>There can be a hundred thousand among several times as many entities.</summary>
 	private static async Task<byte[]> PackMapResources()
 	{
-		var plants = new List<BaseNetworkable>();
-		var values = BaseNetworkable.serverEntities.entityList.Values;
-		for (int i = 0; i < values.Count; i++)
-		{
-			if (values[i] is TreeEntity or BushEntity)
-			{
-				plants.Add(values[i]);
-			}
-		}
-
 		var paths = new MapPrefabPaths();
-		var entries = new List<(int path, Vector3 position, Quaternion rotation, Vector3 scale)>(plants.Count);
-		var budget = new FrameBudget(MapResourcesMsPerFrame);
-		foreach (var plant in plants)
+		// In parts from the pool, because this is done again and again and the garbage collector stops the whole server.
+		var parts = new List<MapPlant[]>();
+		var count = 0;
+		var entities = BaseNetworkable.serverEntities.entityList.Values;
+		var budget = new FrameBudget(MapMsPerFrame);
+		// Backwards, because an entity that goes away between two frames gets replaced by the last one. That one was looked at already.
+		for (int i = entities.Count - 1; i >= 0; i--)
 		{
 			if (budget.IsSpent)
 			{
 				await NextFrame();
 				budget.Restart();
+				i = Math.Min(i, entities.Count - 1);
+				if (i < 0)
+				{
+					break;
+				}
 			}
-			if (plant == null || plant.IsDestroyed)
+			if (entities[i] is not (TreeEntity or BushEntity) || entities[i] is not { IsDestroyed: false } plant)
 			{
 				continue;
 			}
+			if (count % PlantsPerPart == 0)
+			{
+				parts.Add(System.Buffers.ArrayPool<MapPlant>.Shared.Rent(PlantsPerPart));
+			}
 			var transform = plant.transform;
-			entries.Add((paths.IndexOf(plant.prefabID), transform.position, transform.rotation, transform.localScale));
+			parts[^1][count++ % PlantsPerPart] = new()
+			{
+				Path = paths.IndexOf(plant.prefabID),
+				Position = transform.position,
+				Rotation = transform.rotation,
+				Scale = transform.localScale
+			};
 		}
+		paths.FindNames();
 
-		return await PackMapData(writer =>
+		return await PackMapData(nameof(RPC_MapResources), writer =>
 		{
 			paths.Write(writer);
-			writer.Write(entries.Count);
-			foreach (var (path, position, rotation, scale) in entries)
+			writer.Write(count);
+			var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(PlantsPerPart * MapPlant.Size);
+			for (int i = 0; i < parts.Count; i++)
 			{
-				writer.Write(path);
-				WriteVector(writer, position);
-				writer.Write(rotation.x);
-				writer.Write(rotation.y);
-				writer.Write(rotation.z);
-				writer.Write(rotation.w);
-				WriteVector(writer, scale);
+				var plants = parts[i].AsSpan(0, Math.Min(PlantsPerPart, count - i * PlantsPerPart));
+				MemoryMarshal.AsBytes(plants).CopyTo(bytes);
+				writer.Write(bytes, 0, plants.Length * MapPlant.Size);
+				System.Buffers.ArrayPool<MapPlant>.Shared.Return(parts[i]);
 			}
+			System.Buffers.ArrayPool<byte>.Shared.Return(bytes);
 		});
 	}
 
-	private static Task<byte[]> PackMapPaths()
+	private static async Task<byte[]> PackMapPaths()
 	{
 		var entries = new List<MapPathInfo>();
 		if (TerrainMeta.Path != null)
 		{
-			AddMapPaths(entries, TerrainMeta.Path.Roads, 0);
-			AddMapPaths(entries, TerrainMeta.Path.Rails, 1);
+			await AddMapPaths(entries, TerrainMeta.Path.Roads, 0);
+			await AddMapPaths(entries, TerrainMeta.Path.Rails, 1);
 		}
 
-		return PackMapData(writer =>
+		return await PackMapData(nameof(RPC_MapPaths), writer =>
 		{
 			writer.Write(entries.Count);
 			foreach (var entry in entries)
@@ -346,12 +431,13 @@ public static partial class WebControlPanel
 		});
 	}
 
-	private static void AddMapPaths(List<MapPathInfo> entries, List<PathList> lists, int kind)
+	private static async Task AddMapPaths(List<MapPathInfo> entries, List<PathList> lists, int kind)
 	{
 		if (lists == null)
 		{
 			return;
 		}
+		var budget = new FrameBudget(MapMsPerFrame);
 		foreach (var list in lists)
 		{
 			if (list?.Path is not { Points.Length: >= 2 } path)
@@ -363,6 +449,11 @@ public static partial class WebControlPanel
 			var radii = new float[Mathf.Max(2, Mathf.CeilToInt(length / MapPathRadiusStep) + 1)];
 			for (int i = 0; i < radii.Length; i++)
 			{
+				if (budget.IsSpent)
+				{
+					await NextFrame();
+					budget.Restart();
+				}
 				radii[i] = PathList.GetRadius(Mathf.Min(i * MapPathRadiusStep, length), length, list.Width * 0.5f, list.RandomScale, false);
 			}
 			entries.Add(new()
@@ -385,37 +476,23 @@ public static partial class WebControlPanel
 		}
 	}
 
-	/// <summary>Writes and compresses on another thread, so nothing in there may touch the game.</summary>
-	private static Task<byte[]> PackMapData(Action<BinaryWriter> writeData)
+	/// <summary>An answer that is only compressed data. Written on another thread, so nothing in there may touch the game.</summary>
+	private static Task<byte[]> PackMapData(string rpc, Action<BinaryWriter> writeData)
 	{
-		return Task.Run(() =>
+		var id = Vault.Pool.Get(rpc);
+		return mapWork.Run(() =>
 		{
-			using var output = new MemoryStream();
-			using (var writer = new BinaryWriter(new BufferedStream(new GZipStream(output, System.IO.Compression.CompressionLevel.Fastest), 64 * 1024)))
+			using var output = new PartStream();
+			using var start = new BinaryWriter(output);
+			WriteAnswerStart(start, id);
+			var lengthAt = SkipLength(start);
+			var gzip = new GZipStream(output, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true);
+			using (var writer = new BinaryWriter(new BufferedStream(gzip, 64 * 1024)))
 			{
 				writeData(writer);
 			}
-			return output.ToArray();
+			return FinishWithLength(output, lengthAt);
 		});
-	}
-
-	private static byte[] CompressBytes(byte[] data)
-	{
-		using var output = new MemoryStream();
-		using (var gzip = new GZipStream(output, System.IO.Compression.CompressionLevel.Fastest))
-		{
-			gzip.Write(data, 0, data.Length);
-		}
-		return output.ToArray();
-	}
-
-	private static byte[] DecompressBytes(CompressedTerrainMap map)
-	{
-		var data = new byte[map.RawLength];
-		using var gzip = new GZipStream(new MemoryStream(map.Data ?? []), CompressionMode.Decompress);
-		using var output = new MemoryStream(data);
-		gzip.CopyTo(output);
-		return data;
 	}
 
 	private static void WriteBlob(BridgeWrite write, byte[] data)
@@ -528,28 +605,59 @@ public static partial class WebControlPanel
 		writer.Write(bytes);
 	}
 
+	/// <summary>A tree or bush, in memory exactly like it gets sent.</summary>
+	[StructLayout(LayoutKind.Sequential, Pack = 4)]
+	private struct MapPlant
+	{
+		public const int Size = 44;
+
+		public int Path;
+		public Vector3 Position;
+		public Quaternion Rotation;
+		public Vector3 Scale;
+	}
+
+	private struct WorldPrefabs
+	{
+		/// <summary>Null on levels made by hand.</summary>
+		public List<PrefabData> Prefabs;
+		public MapPrefabPaths Paths;
+	}
+
 	/// <summary>Every path once, in front of the prefabs that point to them.</summary>
 	private sealed class MapPrefabPaths
 	{
-		private readonly List<string> _paths = [];
+		private readonly List<uint> _ids = [];
 		private readonly Dictionary<uint, int> _indexes = [];
+		private string[] _names = [];
 
 		public int IndexOf(uint prefabId)
 		{
 			if (!_indexes.TryGetValue(prefabId, out var index))
 			{
-				_indexes[prefabId] = index = _paths.Count;
-				_paths.Add(StringPool.Get(prefabId));
+				_indexes[prefabId] = index = _ids.Count;
+				_ids.Add(prefabId);
 			}
 			return index;
 		}
 
+		/// <summary>Needs the main thread, unlike the rest. Done once all prefabs are known.</summary>
+		public void FindNames()
+		{
+			_names = [.. _ids.Select(StringPool.Get)];
+		}
+
+		public string NameOf(uint prefabId)
+		{
+			return _names[_indexes[prefabId]];
+		}
+
 		public void Write(BinaryWriter writer)
 		{
-			writer.Write(_paths.Count);
-			foreach (var path in _paths)
+			writer.Write(_names.Length);
+			foreach (var name in _names)
 			{
-				WriteText(writer, path);
+				WriteText(writer, name);
 			}
 		}
 	}
