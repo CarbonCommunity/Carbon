@@ -11,7 +11,7 @@ namespace Carbon.Managers;
 /// </summary>
 public class FileWatcherManager : FacepunchBehaviour, IDisposable
 {
-	private sealed class WatchEntry
+	internal sealed class WatchEntry
 	{
 		public WatchFolder Config;
 		public FileSystemWatcher Handler;

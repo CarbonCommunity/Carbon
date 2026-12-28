@@ -8,7 +8,7 @@
 
 	<ItemGroup Condition="'$(CarbonFerrite)' == 'true'">
 		<Reference Include="$(RustManagedDir)\*.dll"
-		           Exclude="$(RustManagedDir)\$(RustSteamworksExcluded).dll;$(RustManagedDir)\ferrite-cli.dll;$(RustManagedDir)\ferrite-server.dll;$(RustManagedDir)\*.Tests.dll;$(RustManagedDir)\Ferrite.Mods.Analyzers.dll;$(RustManagedDir)\Ferrite.Mods.CodeFixes.dll"
+		           Exclude="$(RustManagedDir)\$(RustSteamworksExcluded).dll;$(RustManagedDir)\ferrite-cli.dll;$(RustManagedDir)\ferrite-server.dll;$(RustManagedDir)\*.Tests.dll;$(RustManagedDir)\Ferrite.Mods.Analyzers.dll;$(RustManagedDir)\Ferrite.Mods.CodeFixes.dll;$(RustManagedDir)\Microsoft.CodeAnalysis*.dll"
 		           Private="false" />
 	</ItemGroup>
 
