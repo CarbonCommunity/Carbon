@@ -9,7 +9,7 @@ public enum LogType
 	Debug
 }
 
-public abstract class Logger
+public abstract partial class Logger
 {
 	public struct LogMessage
 	{
