@@ -104,7 +104,8 @@ internal static partial class LiveWorld
 		}
 		var id = entity.net.ID.Value;
 		var player = entity as BasePlayer;
-		var isHuman = player is not null && player.userID.IsSteamId();
+		var corpse = entity as PlayerCorpse;
+		var isHuman = player is not null ? player.userID.IsSteamId() : corpse is not null && corpse.playerSteamID.IsSteamId();
 		if (isHuman)
 		{
 			to &= GetPlayerViews();
@@ -155,6 +156,20 @@ internal static partial class LiveWorld
 				bits |= LiveBits.IsWounded;
 			}
 		}
+		else if (corpse is not null)
+		{
+			bits |= LiveBits.IsPerson | LiveBits.IsDead;
+		}
+
+		var block = entity as BuildingBlock;
+		if (block is not null && (block.modelState != 0 || block.colorId != 0))
+		{
+			bits |= LiveBits.IsBlock;
+		}
+		if (block is not null && block.HasWallpaper())
+		{
+			bits |= LiveBits.HasWallpaper;
+		}
 
 		record.Write(id);
 		record.Write(cell);
@@ -181,6 +196,22 @@ internal static partial class LiveWorld
 		if (player is not null)
 		{
 			WritePerson(player, id, position, isHuman);
+		}
+		else if (corpse is not null)
+		{
+			WriteBody(corpse, rotation.eulerAngles.y, isHuman);
+		}
+		if ((bits & LiveBits.IsBlock) != 0)
+		{
+			record.Write(block.modelState);
+			record.Write(block.colorId);
+		}
+		if ((bits & LiveBits.HasWallpaper) != 0)
+		{
+			record.Write(block.wallpaperID);
+			record.Write(block.wallpaperRotation);
+			record.Write(block.wallpaperID2);
+			record.Write(block.wallpaperRotation2);
 		}
 		SendRecord(to);
 	}

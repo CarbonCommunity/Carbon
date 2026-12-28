@@ -24,7 +24,24 @@ internal static partial class LiveWorld
 		}
 		record.Write(held != null ? held.itemid : 0);
 
-		var worn = player.inventory != null ? player.inventory.containerWear?.itemList : null;
+		WriteWorn(player.inventory != null ? player.inventory.containerWear?.itemList : null);
+	}
+
+	/// <summary>The dead lie there as someone who doesn't move.</summary>
+	private static void WriteBody(PlayerCorpse corpse, float yaw, bool isHuman)
+	{
+		record.Write(0u);
+		record.Write(ToHundredths(yaw));
+		record.Write(ToHundredths(0f));
+		record.WriteText(corpse.playerName);
+		record.Write(isHuman ? corpse.playerSteamID : 0ul);
+		record.Write(0);
+		// What they carried, what they wore and what was in their belt.
+		WriteWorn(corpse.containers is { Length: > 1 } containers ? containers[1]?.itemList : null);
+	}
+
+	private static void WriteWorn(List<Item> worn)
+	{
 		var count = Math.Min(worn?.Count ?? 0, byte.MaxValue);
 		record.Write((byte)count);
 		for (int i = 0; i < count; i++)
@@ -37,10 +54,17 @@ internal static partial class LiveWorld
 	private static void WritePose(Walker walker)
 	{
 		walker.Angles = walker.Player.viewAngles;
-		walker.State = walker.Player.modelState?.flags ?? 0;
+		walker.State = GetState(walker.Player);
 		record.Write((uint)walker.State);
 		record.Write(ToHundredths(walker.Angles.y));
 		record.Write(ToHundredths(walker.Angles.x));
+	}
+
+	/// <summary>How someone moves comes from their game, but not that they sleep.</summary>
+	private static int GetState(BasePlayer player)
+	{
+		var state = player.modelState?.flags ?? 0;
+		return player.IsSleeping() ? state | (int)ModelState.Flag.Sleeping : state;
 	}
 
 	private static short ToHundredths(float degrees)
@@ -75,7 +99,7 @@ internal static partial class LiveWorld
 			}
 			var position = player.transform.position;
 			var angles = player.viewAngles;
-			if (position == walker.Position && angles == walker.Angles && (player.modelState?.flags ?? 0) == walker.State)
+			if (position == walker.Position && angles == walker.Angles && GetState(player) == walker.State)
 			{
 				continue;
 			}

@@ -54,7 +54,14 @@ internal enum LiveBits : byte
 	/// </summary>
 	IsPerson = 4,
 	IsDead = 8,
-	IsWounded = 16
+	IsWounded = 16,
+	/// <summary>
+	/// A building block with more to it than its skin: uint64 the conditional models of that skin it has now, one bit for each in the order of
+	/// the prefab, uint32 number of its color or 0.
+	/// </summary>
+	IsBlock = 32,
+	/// <summary>uint64 skin and float rotation in degrees, for the soft side of a building block and then for its hard one.</summary>
+	HasWallpaper = 64
 }
 
 /// <summary>How an entity ended for the camera.</summary>
