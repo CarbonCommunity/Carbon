@@ -31,8 +31,7 @@ public partial class CorePlugin
 				{
 					continue;
 				}
-				plugin.Source?.Recompile();
-				package.RemovePlugin(plugin);
+				plugin.Source?.MarkDirty();
 			}
 		}
 	}
@@ -66,8 +65,7 @@ public partial class CorePlugin
 				{
 					continue;
 				}
-				plugin.Source?.Recompile();
-				package.RemovePlugin(plugin);
+				plugin.Source?.MarkDirty();
 			}
 		}
 	}

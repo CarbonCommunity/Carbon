@@ -22,7 +22,6 @@ public static partial class WorldExtras
 	private static readonly List<Vector3> _spawners = [];
 	private static readonly Dictionary<ulong, LootData> _loot = [];
 	private static readonly List<Refill> _refills = [];
-	private static readonly Dictionary<string, NPCVendingOrder> _orders = [];
 	private static StateData _state = new();
 
 	/// <summary>Everything the map has an entity for.</summary>
@@ -696,70 +695,6 @@ public static partial class WorldExtras
 		}
 	}
 
-	private static ShopData FindShop(string name)
-	{
-		foreach (var shop in Data?.Shops ?? [])
-		{
-			if (shop.Name == name)
-			{
-				return shop;
-			}
-		}
-
-		return null;
-	}
-
-	private static void ApplyShop(BaseEntity entity, EntityData options)
-	{
-		if (entity is not NPCVendingMachine machine || string.IsNullOrEmpty(options.Shop) || FindShop(options.Shop) is not { } shop)
-		{
-			return;
-		}
-
-		if (!_orders.TryGetValue(shop.Name, out var orders))
-		{
-			_orders[shop.Name] = orders = ScriptableObject.CreateInstance<NPCVendingOrder>();
-			orders.name = shop.Name;
-			orders.orders = (shop.Orders ?? []).Select(GetOrder).Where(x => x != null).ToArray();
-		}
-
-		if (orders.orders.Length == 0)
-		{
-			return;
-		}
-
-		machine.alternativeVendingOrders = null;
-		machine.vendingOrders = orders;
-		machine.refillTimes = null;
-		machine.BypassDynamicPricing = shop.FixedPrices;
-		machine.shopName = shop.Name;
-		machine.InstallFromVendingOrders();
-		machine.UpdateMapMarker();
-		machine.SendNetworkUpdate();
-	}
-
-	private static NPCVendingOrder.Entry GetOrder(OrderData data)
-	{
-		if (ItemManager.FindItemDefinition(data.Item) is not { } item || ItemManager.FindItemDefinition(data.Currency) is not { } currency)
-		{
-			return null;
-		}
-
-		return new NPCVendingOrder.Entry
-		{
-			sellItem = item,
-			sellItemAmount = Mathf.Max(1, data.Amount),
-			sellItemAsBP = data.IsBlueprint,
-			currencyItem = currency,
-			currencyAmount = Mathf.Max(1, data.Price),
-			maxStock = Mathf.Max(1, data.Stock),
-			refillAmount = Mathf.Max(1, data.Stock),
-			refillDelay = Mathf.Max(1f, data.RefillMinutes * 60f),
-			// Only matters with more orders than fit: then every start picks other ones.
-			randomDetails = new NPCVendingOrder.EntryRandom { weight = 1f }
-		};
-	}
-
 	private static string GetStatePath() => $"{World.SaveFolderName}/{Path.GetFileNameWithoutExtension(World.SaveFileName)}.carbon.map.json";
 
 	/// <summary>Which map a state is about: the index of an entity means something else in another one.</summary>
@@ -867,25 +802,5 @@ public static partial class WorldExtras
 		/// <summary>How likely it's picked, compared to the others.</summary>
 		[JsonProperty("weight")] public float Weight { get; set; }
 		[JsonProperty("blueprint")] public bool IsBlueprint { get; set; }
-	}
-
-	public class ShopData
-	{
-		[JsonProperty("name")] public string Name { get; set; }
-
-		/// <summary>Whether prices stay the same, no matter how much is sold.</summary>
-		[JsonProperty("fixedPrices")] public bool FixedPrices { get; set; }
-		[JsonProperty("orders")] public OrderData[] Orders { get; set; }
-	}
-
-	public class OrderData
-	{
-		[JsonProperty("item")] public int Item { get; set; }
-		[JsonProperty("amount")] public int Amount { get; set; }
-		[JsonProperty("blueprint")] public bool IsBlueprint { get; set; }
-		[JsonProperty("currency")] public int Currency { get; set; }
-		[JsonProperty("price")] public int Price { get; set; }
-		[JsonProperty("stock")] public int Stock { get; set; }
-		[JsonProperty("refillMinutes")] public float RefillMinutes { get; set; }
 	}
 }

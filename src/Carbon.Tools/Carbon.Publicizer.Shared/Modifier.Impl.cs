@@ -25,10 +25,7 @@ public partial class Modifier
 		}
 
 		Active.Clear();
-		_protobuf?.Dispose();
-		_protobuf = null;
-		_protobufCore?.Dispose();
-		_protobufCore = null;
+		ReleaseLibraries();
 
 		var files = Directory.GetFiles(directory);
 		for (int i = 0; i < files.Length; i++)
@@ -63,6 +60,12 @@ public partial class Modifier
 				modifier.ClearInvalidMembers();
 			}
 		}
+	}
+
+	internal static void ReleaseLibraries()
+	{
+		_protobuf = null;
+		_protobufCore = null;
 	}
 
 	internal static void ApplyModifiers(string assemblyFileName, AssemblyDefinition assembly, ref int modifiers, ref int members)

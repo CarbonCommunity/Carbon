@@ -42,9 +42,13 @@ public class BaseThreadedJob : IDisposable
 			return;
 		}
 
+		cancellationToken = new CancellationTokenSource();
+		StartThread();
+	}
+	protected virtual void StartThread()
+	{
 		if (Community.IsServerInitialized)
 		{
-			cancellationToken = new CancellationTokenSource();
 			_task = Task.Factory.StartNew(Run, cancellationToken.Token);
 		}
 		else
@@ -81,7 +85,7 @@ public class BaseThreadedJob : IDisposable
 			yield return null;
 		}
 	}
-	private void Run()
+	protected void Run()
 	{
 		try
 		{

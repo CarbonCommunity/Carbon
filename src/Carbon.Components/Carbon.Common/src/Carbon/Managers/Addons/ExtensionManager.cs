@@ -11,7 +11,6 @@ using Carbon.Extensions;
 using Carbon.Profiler;
 using Facepunch;
 using Facepunch.Extend;
-using Mono.Cecil;
 using Steamworks.Data;
 using UnityEngine;
 
@@ -28,75 +27,13 @@ public class ExtensionManager : AddonManager
 	{
 		Defines.GetExtensionsFolder(),
 	};
-	private static readonly string[] _references =
-	{
-		Defines.GetExtensionsFolder(),
-		Defines.GetManagedFolder(),
-		Defines.GetLibFolder(),
-		Defines.GetRustManagedFolder(),
-		Path.GetDirectoryName(typeof(object).Assembly.Location)
-	};
 
 	public static Dictionary<string, Assembly> ExtensionAssemblyCache = new();
-	public static Resolver ResolverInstance;
-	public static ReaderParameters ReadingParameters = new() { AssemblyResolver = ResolverInstance = new Resolver()};
-
-	public class Resolver : IAssemblyResolver
-	{
-		internal Dictionary<string, AssemblyDefinition> Cache = new();
-
-		public void Dispose()
-		{
-			Cache.Clear();
-			Cache = null;
-		}
-
-		public AssemblyDefinition Resolve(AssemblyNameReference name)
-		{
-			if (Cache.TryGetValue(name.Name, out var assembly))
-			{
-				return assembly;
-			}
-
-#if FERRITE
-			if (Defines.GetRustPatchedFile(name.Name) is { } patched)
-			{
-				Cache.Add(name.Name, assembly = AssemblyDefinition.ReadAssembly(patched, ReadingParameters));
-				return assembly;
-			}
-#endif
-
-			var found = false;
-			foreach(var directory in _references)
-			{
-				foreach(var file in Directory.GetFiles(directory))
-				{
-					if (PathEx.HasExtension(file, ".dll") &&
-						Path.GetFileNameWithoutExtension(file) == name.Name)
-					{
-						Cache.Add(name.Name, assembly = AssemblyDefinition.ReadAssembly(file, ReadingParameters));
-						found = true;
-					}
-
-					if (found) break;
-				}
-
-				if (found) break;
-			}
-
-			return assembly;
-		}
-
-		public AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
-		{
-			return Resolve(name);
-		}
-	}
 
 	internal List<string> _created = [];
 	internal List<string> _changed = [];
 	internal List<string> _deleted = [];
-	private readonly Dictionary<string, byte[]> _developerReferences = new();
+	private readonly Dictionary<string, CachedAssembly> _developerReferences = new();
 	private bool _developerMode;
 
 	internal void Awake()
@@ -131,7 +68,7 @@ public class ExtensionManager : AddonManager
 		_developerMode = enabled;
 		foreach (var pair in _developerReferences)
 		{
-			UpdateDeveloperReferences(pair.Key, enabled ? pair.Value : null);
+			UpdateDeveloperReferences(pair.Key, enabled ? pair.Value.Raw : null);
 		}
 	}
 
@@ -316,54 +253,19 @@ public class ExtensionManager : AddonManager
 		}
 
 		var item = _loaded.FirstOrDefault(x => x.File == file);
-		var definition = (AssemblyDefinition)null;
-		var stream = (MemoryStream)null;
 		var extension = (ICarbonExtension)null;
-		var assemblyName = string.Empty;
-		var result = (Assembly)null;
 
-		if (File.Exists(file) && PathEx.HasExtension(file, ".dll"))
+		if (!File.Exists(file) || !PathEx.HasExtension(file, ".dll"))
 		{
-			stream = new MemoryStream(File.ReadAllBytes(file));
-
-			var assembly = AssemblyDefinition.ReadAssembly(stream, ReadingParameters);
-			assemblyName = assembly.Name.Name;
-
-			assembly.Name.Name = $"{assembly.Name.Name}_{Guid.NewGuid()}";
-
-			foreach (var reference in assembly.MainModule.AssemblyReferences)
-			{
-				if (ResolverInstance.Cache.TryGetValue(reference.Name, out var assemblyDefinition))
-				{
-					reference.Name = assemblyDefinition.Name.Name;
-				}
-			}
-
-			ResolverInstance.Cache[assemblyName] = assembly;
-
-			definition = assembly;
-		}
-
-		if (definition == null || string.IsNullOrEmpty(assemblyName))
-		{
-			Dispose();
 			return null;
 		}
 
-		using MemoryStream memoryStream = new MemoryStream();
-		definition.Write(memoryStream);
-		memoryStream.Position = 0;
-		definition.Dispose();
-
-		var bytes = memoryStream.ToArray();
 		var loaded = _loader.Load(file, requester, _directories, AddonType.Extension);
-		result = loaded?.Assembly;
+		var result = loaded?.Assembly;
 
 		if (result == null)
 		{
 			Logger.Error($"Failed loading extension '{file}': its assembly couldn't be loaded");
-
-			Dispose();
 			return null;
 		}
 
@@ -379,7 +281,6 @@ public class ExtensionManager : AddonManager
 				_loaded.Add(item = new() { File = file });
 			}
 
-			item.PostProcessedRaw = bytes;
 			item.Shared = result.GetTypes();
 
 			var moduleTypes = new List<Type>();
@@ -407,8 +308,6 @@ public class ExtensionManager : AddonManager
 		if (extension == null)
 		{
 			Logger.Error($"Failed loading extension '{file}': it has no {nameof(ICarbonExtension)} entry point");
-
-			Dispose();
 			return null;
 		}
 
@@ -422,7 +321,7 @@ public class ExtensionManager : AddonManager
 
 			Services.Events.Trigger(CarbonEvent.ExtensionLoaded, arg);
 
-			_developerReferences[file] = loaded.Raw;
+			_developerReferences[file] = loaded;
 			if (_developerMode)
 			{
 				UpdateDeveloperReferences(file, loaded.Raw);
@@ -430,17 +329,12 @@ public class ExtensionManager : AddonManager
 		}
 		catch (Exception e)
 		{
-			Logger.Error($"Failed to instantiate module from type '{assemblyName}' [{file}]", e);
+			Logger.Error($"Failed to instantiate module from type '{result.GetName().Name}' [{file}]", e);
 
 			Services.Events.Trigger(CarbonEvent.ExtensionLoadFailed, arg);
 		}
 
 		Pool.Free(ref arg);
-
-		void Dispose()
-		{
-			stream?.Dispose();
-		}
 
 		return result;
 	}
