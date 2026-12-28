@@ -177,6 +177,11 @@ public static partial class WebControlPanel
 			return GetPassword(socket).Length > 0;
 		}
 
+		protected override bool IsStranger(BridgeConnection connection)
+		{
+			return connection.Reference is not Account;
+		}
+
 		public override void OnBridgeConnection(BridgeConnection connection)
 		{
 			connection.Reference = new PendingLogin { HasPassword = GetPassword(connection.Socket).Length > 0 };

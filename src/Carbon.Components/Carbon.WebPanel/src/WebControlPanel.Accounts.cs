@@ -128,14 +128,23 @@ public static partial class WebControlPanel
 		{
 			SaveDevices();
 		}
-		CloseConnections(x => x.Reference == account);
+		CloseConnections(x => IsSignedInAs(x, account));
+	}
+
+	/// <summary>
+	/// By the Steam ID, because the owner can have become another object since they signed in. An account the owner still has from before
+	/// they were the owner isn't the same one.
+	/// </summary>
+	private static bool IsSignedInAs(BridgeConnection connection, Account account)
+	{
+		return connection.Reference is Account other && other.SteamId == account.SteamId && other.IsOwner == account.IsOwner;
 	}
 
 	private static bool IsAccountConnected(Account account)
 	{
 		for (int i = 0; i < server.ConnectionsList.Count; i++)
 		{
-			if (server.ConnectionsList[i].Reference == account)
+			if (IsSignedInAs(server.ConnectionsList[i], account))
 			{
 				return true;
 			}
@@ -153,7 +162,7 @@ public static partial class WebControlPanel
 		using var connections = Pool.Get<PooledList<BridgeConnection>>();
 		for (int i = 0; i < server.ConnectionsList.Count; i++)
 		{
-			if (server.ConnectionsList[i].Reference == account)
+			if (IsSignedInAs(server.ConnectionsList[i], account))
 			{
 				connections.Add(server.ConnectionsList[i]);
 			}
