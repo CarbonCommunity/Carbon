@@ -623,6 +623,15 @@ public static partial class ModLoader
 									{
 										Logger.Log(result);
 									}
+									var reply = (arg.Token as ConsoleSystem.Arg)?.Reply;
+									if (string.IsNullOrEmpty(reply) && !arg.PrintOutput)
+									{
+										reply = result?.ToString();
+									}
+									if (!string.IsNullOrEmpty(reply))
+									{
+										arg.Reply = reply;
+									}
 								}
 								finally
 								{
