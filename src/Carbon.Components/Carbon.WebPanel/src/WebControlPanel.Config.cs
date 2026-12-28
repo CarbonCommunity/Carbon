@@ -161,6 +161,8 @@ public static partial class WebControlPanel
 		public string Owner = string.Empty;
 		/// <summary>What the panel shows.</summary>
 		public PanelConfig Panel = new();
+		/// <summary>What happens around the camera of the 3D map, live.</summary>
+		public LiveMapConfig LiveMap = new();
 		/// <summary>Where the panel listens and how many can connect.</summary>
 		public ServerConfig BridgeServer = new();
 		/// <summary>Reaching the panel through a relay instead of a port.</summary>
