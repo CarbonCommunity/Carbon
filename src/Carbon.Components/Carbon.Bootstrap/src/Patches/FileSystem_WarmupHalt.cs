@@ -20,6 +20,8 @@ internal static class FileSystem_WarmupHalt
 			yield return null;
 		}
 
+		// Loading many plugins in a frame leaves hooks queued, and the world is next
+		Community.Runtime.HookManager.ForceUpdateHooks();
 		AllowNative = true;
 
 		yield return FileSystem_Warmup.Run(statusFunction, format);
@@ -27,7 +29,7 @@ internal static class FileSystem_WarmupHalt
 
 	public static bool Prefix(Action<string> statusFunction, string format, ref IEnumerator __result)
 	{
-		if (AllowNative || (IsReady && ModLoader.IsBatchComplete))
+		if (AllowNative)
 		{
 			return true;
 		}

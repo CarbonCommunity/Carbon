@@ -192,6 +192,7 @@ public static partial class WebControlPanel
 			ForgetCalls(connection);
 			connectionDevices.Remove(connection.Id);
 			CloseCode(connection.Id);
+			LiveWorld.Stop(connection);
 		}
 
 		/// <summary>Stopping drops the connections without <see cref="OnBridgeDisconnection"/>.</summary>
@@ -204,6 +205,7 @@ public static partial class WebControlPanel
 				BridgeRead.Return(ref read);
 			}
 			connectionDevices.Clear();
+			LiveWorld.StopAll();
 			foreach (var connection in codeDocuments.Keys.ToArray())
 			{
 				CloseCode(connection);

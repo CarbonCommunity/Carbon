@@ -85,6 +85,8 @@ public class Config
 	{
 		/// <summary>Keeps plugins compiling that still call methods Rust has replaced.</summary>
 		public bool EnableProxy = true;
+		/// <summary>Keeps compiled plugins in carbon/cache/compiler, so a restart only compiles the ones that changed. Off deletes them.</summary>
+		public bool CacheCompiledPlugins = true;
 		/// <summary>Compiles plugins but doesn't load them. Errors are still printed.</summary>
 		public bool CompileTestMode = false;
 		/// <summary>Unloads the running version of a plugin when its changed file doesn't compile. Off keeps the old version running.</summary>

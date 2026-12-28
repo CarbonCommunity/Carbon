@@ -99,8 +99,6 @@ public partial class OxideMod
 
 	public bool LoadPlugin(string name)
 	{
-		CorePlugin.ProcessableFilesLookup();
-
 		var path = CorePlugin.GetPluginFile(name);
 
 		if (!path.IsValid)
@@ -108,7 +106,12 @@ public partial class OxideMod
 			return false;
 		}
 
-		path.Source.Prepare(path.Id, path.Path);
+		// Some plugins ask again until they are gone
+		if (path.Source.Get(path.Id) is not { IsReplacing: true })
+		{
+			path.Source.Prepare(path.Id, path.Path);
+		}
+
 		return true;
 	}
 
