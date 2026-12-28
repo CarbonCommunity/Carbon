@@ -192,8 +192,9 @@ internal static partial class LiveWorld
 		}
 		var min = group.bounds.min;
 		var max = group.bounds.max;
-		var x = Mathf.Max(min.x - place.x, 0f, place.x - max.x);
-		var z = Mathf.Max(min.z - place.z, 0f, place.z - max.z);
+		// With three at once, Max makes an array of them.
+		var x = Mathf.Max(Mathf.Max(min.x - place.x, place.x - max.x), 0f);
+		var z = Mathf.Max(Mathf.Max(min.z - place.z, place.z - max.z), 0f);
 		return Mathf.Sqrt(x * x + z * z);
 	}
 }
