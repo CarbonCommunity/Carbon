@@ -109,7 +109,7 @@ public static partial class WebControlPanel
 	{
 		/// <summary>IP address to listen on. localhost listens on all of them, use 127.0.0.1 for this machine only. Can't be empty.</summary>
 		public string Ip = "localhost";
-		/// <summary>Port to listen on. The panel doesn't start while this is 0.</summary>
+		/// <summary>Port to listen on. The panel doesn't start while this is 0 or the port of WebRCON.</summary>
 		public int Port;
 		/// <summary>Most connections at once.</summary>
 		public int MaxConnections = 500;
@@ -175,6 +175,11 @@ public static partial class WebControlPanel
 		protected override bool MayBePlain(IWebSocketConnection socket)
 		{
 			return GetPassword(socket).Length > 0;
+		}
+
+		protected override bool IsStranger(BridgeConnection connection)
+		{
+			return connection.Reference is not Account;
 		}
 
 		public override void OnBridgeConnection(BridgeConnection connection)

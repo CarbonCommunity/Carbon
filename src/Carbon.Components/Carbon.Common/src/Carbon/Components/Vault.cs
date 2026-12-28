@@ -335,6 +335,13 @@ public class Vault
 		return null;
 	}
 
+	/// <summary>If it looks like the name of something in the vault, {factory:name}. It doesn't have to be in there.</summary>
+	public static bool IsReplacement(string source)
+	{
+		return source is { Length: > 4 } && source[0] == '{' && source[^1] == '}' && source.IndexOf(':') is > 1 and var colon && colon < source.Length - 2
+			&& source.IndexOf('{', 1) < 0 && source.IndexOf('}') == source.Length - 1;
+	}
+
 	public static string ApplyReplacement(string source, bool encrypted = true)
 	{
 		if (string.IsNullOrEmpty(source))

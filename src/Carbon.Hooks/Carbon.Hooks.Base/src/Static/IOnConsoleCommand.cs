@@ -45,11 +45,6 @@ public partial class Category_Static
 						return false;
 					}
 
-					if (Command.FromRcon)
-					{
-						return true;
-					}
-
 					var connection = options.Connection;
 					var player = connection?.player as BasePlayer;
 					var isServer = connection == null;
@@ -63,6 +58,11 @@ public partial class Category_Static
 
 					if (Community.Runtime.CommandManager.Contains(commands, command, out var commandInstance))
 					{
+						if (commandInstance == Static_RCon.IOnRconCommand.Running && ConsoleSystem.Index.Server.Find(command) != null)
+						{
+							return true;
+						}
+
 						if (!isServer && player == null)
 						{
 							__result = new CommandResult(CommandResultType.CommandNotFound, null, null);
@@ -94,7 +94,6 @@ public partial class Category_Static
 						commandArgs.IsServer = isServer;
 						commandArgs.PrintOutput = options.PrintOutput || player != null;
 
-						Command.FromRcon = false;
 						Community.Runtime.CommandManager.Execute(commandInstance, commandArgs);
 						__result = new CommandResult(CommandResultType.Success, arg.Reply, arg.cmd);
 						Facepunch.Pool.Free(ref commandArgs);

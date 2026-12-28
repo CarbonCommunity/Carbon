@@ -166,8 +166,12 @@ public static class AccessToolsEx
 		IEnumerable<Type> interfaces = constrains.Where(x => x.IsInterface);
 		Type @base = constrains.Single(x => !x.IsInterface);
 
-		return AccessToolsEx.AllTypes().Where(type =>
-			type.IsSubclassOf(@base) && type.GetInterfaces().Intersect(interfaces).Any());
+		var name = @base.Assembly.GetName().Name;
+
+		return AllAssemblies()
+			.Where(x => x == @base.Assembly || x.IsDynamic || x.GetReferencedAssemblies().Any(y => y.Name == name))
+			.SelectMany(GetTypesFromAssembly)
+			.Where(type => type.IsSubclassOf(@base) && type.GetInterfaces().Intersect(interfaces).Any());
 	}
 
 	public static MethodInfo FirstGenericMethod(Type type, string name, Type[] generics)

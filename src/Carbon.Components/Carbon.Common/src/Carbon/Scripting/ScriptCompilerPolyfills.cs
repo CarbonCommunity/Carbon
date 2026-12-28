@@ -11,37 +11,40 @@ internal static class ScriptCompilerPolyfills
 {
 	private const int MaxCachedProbes = 8;
 
-	private static readonly List<(HashSet<MetadataReference> references, string source)> _probeCache = new();
+	private static readonly List<(HashSet<MetadataReference> references, SyntaxTree tree)> _probeCache = new();
 
 	public static void InjectMissingPolyfills(List<SyntaxTree> trees, IReadOnlyCollection<MetadataReference> references, CSharpParseOptions parseOptions)
 	{
-		var source = GetPolyfillSource(references);
+		var tree = GetPolyfillTree(references, parseOptions);
 
-		if (source.Length == 0)
+		if (tree != null)
 		{
-			return;
+			trees.Insert(0, tree);
 		}
-
-		trees.Insert(0, CSharpSyntaxTree.ParseText(source, parseOptions, "__Carbon.CompilerPolyfills.g.cs", Encoding.UTF8));
 	}
 
-	private static string GetPolyfillSource(IReadOnlyCollection<MetadataReference> references)
+	private static SyntaxTree GetPolyfillTree(IReadOnlyCollection<MetadataReference> references, CSharpParseOptions parseOptions)
 	{
 		var key = new HashSet<MetadataReference>(references, ReferenceIdentityComparer.Instance);
 
 		lock (_probeCache)
 		{
-			foreach (var entry in _probeCache)
+			for (var i = _probeCache.Count - 1; i >= 0; i--)
 			{
+				var entry = _probeCache[i];
+
 				if (entry.references.SetEquals(key))
 				{
-					return entry.source;
+					_probeCache.RemoveAt(i);
+					_probeCache.Add(entry);
+					return entry.tree;
 				}
 			}
 		}
 
 		var probeCompilation = CSharpCompilation.Create("__CarbonPolyfillProbe", references: references);
 		var source = CompilerPolyfillCatalog.BuildSource(metadataName => IsPublic(probeCompilation.GetTypeByMetadataName(metadataName)), false);
+		var tree = source.Length == 0 ? null : CSharpSyntaxTree.ParseText(source, parseOptions.WithPreprocessorSymbols(), "__Carbon.CompilerPolyfills.g.cs", Encoding.UTF8);
 
 		lock (_probeCache)
 		{
@@ -50,10 +53,10 @@ internal static class ScriptCompilerPolyfills
 				_probeCache.RemoveAt(0);
 			}
 
-			_probeCache.Add((key, source));
+			_probeCache.Add((key, tree));
 		}
 
-		return source;
+		return tree;
 	}
 
 	private static bool IsPublic(INamedTypeSymbol symbol)
