@@ -1,4 +1,6 @@
-﻿namespace Carbon;
+﻿using Facepunch;
+
+namespace Carbon;
 
 internal static partial class LiveWorld
 {
@@ -6,7 +8,7 @@ internal static partial class LiveWorld
 	{
 		if (!walkers.TryGetValue(id, out var walker))
 		{
-			walkers[id] = walker = new();
+			walkers[id] = walker = Pool.Get<Walker>();
 		}
 		walker.Player = player;
 		walker.IsShown = true;
@@ -86,7 +88,8 @@ internal static partial class LiveWorld
 		}
 		for (int i = 0; i < goneWalkers.Count; i++)
 		{
-			walkers.Remove(goneWalkers[i]);
+			walkers.Remove(goneWalkers[i], out var walker);
+			Pool.Free(ref walker);
 		}
 		goneWalkers.Clear();
 	}

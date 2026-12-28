@@ -1,4 +1,6 @@
-﻿namespace Carbon;
+﻿using Facepunch;
+
+namespace Carbon;
 
 internal static partial class LiveWorld
 {
@@ -15,14 +17,12 @@ internal static partial class LiveWorld
 				Refuse(connection, !settings.Enabled ? LiveRefusal.TurnedOff : failures >= MaxFailures ? LiveRefusal.Broken : LiveRefusal.Full);
 				return;
 			}
-			view = new LiveView(connection, Array.IndexOf(views, null));
+			view = Pool.Get<LiveView>();
+			view.Start(connection, Array.IndexOf(views, null));
 			views[view.Number] = view;
 			viewCount++;
 			mainThread = Environment.CurrentManagedThreadId;
-			var start = new LiveWriter();
-			start.Write((byte)LiveRecord.Start);
-			view.Add(start);
-			view.Send();
+			Prepare();
 		}
 		view.HeardAt = Time.realtimeSinceStartup;
 		view.Place = place;
@@ -95,18 +95,22 @@ internal static partial class LiveWorld
 		{
 			LeaveCell(id, view);
 		}
-		view.Cells.Clear();
 		views[view.Number] = null;
 		viewCount--;
+		Pool.Free(ref view);
 		if (viewCount > 0)
 		{
 			return;
 		}
-		cells.Clear();
 		changed.Clear();
 		changes.Clear();
 		departures.Clear();
 		happenings.Clear();
+		foreach (var walker in walkers.Values)
+		{
+			var gone = walker;
+			Pool.Free(ref gone);
+		}
 		walkers.Clear();
 		isTicking = false;
 		patchedUntil = Time.realtimeSinceStartup + KeepPatchesFor;

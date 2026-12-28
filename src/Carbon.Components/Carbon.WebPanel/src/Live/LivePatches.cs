@@ -11,15 +11,16 @@ namespace Carbon;
 internal static class LivePatches
 {
 	private static readonly Harmony harmony = new("com.carbon.webpanel.live");
-	private static readonly (Type type, string method, string patch)[] all =
+	/// <summary>With the types of the arguments where there is more than one with the name.</summary>
+	private static readonly (Type type, string method, string patch, Type[] arguments)[] all =
 	[
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.OnNetworkGroupChange), nameof(ChangedCell)),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.TerminateOnClient), nameof(Ended)),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate_Position), nameof(Moved)),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate), nameof(Changed)),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdateImmediate), nameof(Changed)),
-		(typeof(BaseEntity), nameof(BaseEntity.SendNetworkUpdate_Flags), nameof(Changed)),
-		(typeof(EffectNetwork), nameof(EffectNetwork.Send), nameof(Effected))
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.OnNetworkGroupChange), nameof(ChangedCell), null),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.TerminateOnClient), nameof(Ended), null),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate_Position), nameof(Moved), null),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate), nameof(Changed), null),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdateImmediate), nameof(Changed), null),
+		(typeof(BaseEntity), nameof(BaseEntity.SendNetworkUpdate_Flags), nameof(Changed), null),
+		(typeof(EffectNetwork), nameof(EffectNetwork.Send), nameof(Effected), [typeof(Effect), typeof(EntityNetworkRange)])
 	];
 
 	private static readonly MethodInfo[] patched = new MethodInfo[all.Length];
@@ -35,15 +36,18 @@ internal static class LivePatches
 		{
 			return;
 		}
-		var (type, name, patch) = all[count];
-		var method = AccessTools.Method(type, name);
-		if (method == null)
+		var (type, name, patch, arguments) = all[count];
+		MethodInfo method = null;
+		try
 		{
-			Logger.Warn($"The live map of the Control Panel misses some of what happens: this version of Rust has no {type.Name}.{name}");
-		}
-		else
-		{
+			method = AccessTools.Method(type, name, arguments) ?? throw new MissingMethodException(type.Name, name);
 			harmony.Patch(method, postfix: new HarmonyMethod(typeof(LivePatches), patch));
+		}
+		catch (Exception ex)
+		{
+			// The rest is still worth something.
+			Logger.Error($"The live map of the Control Panel misses what {type.Name}.{name} would tell", ex);
+			method = null;
 		}
 		patched[count++] = method;
 	}

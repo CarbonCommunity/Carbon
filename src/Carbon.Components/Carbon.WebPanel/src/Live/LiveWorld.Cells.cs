@@ -91,7 +91,7 @@ internal static partial class LiveWorld
 			view.Cells[group.ID] = group;
 			if (!cells.TryGetValue(group.ID, out var cell))
 			{
-				cells[group.ID] = cell = new();
+				cells[group.ID] = cell = Pool.Get<Cell>();
 			}
 			cell.Group = group;
 			cell.Views |= view.Bit;
@@ -110,6 +110,7 @@ internal static partial class LiveWorld
 		if (cells.TryGetValue(id, out var cell) && (cell.Views &= ~view.Bit) == 0)
 		{
 			cells.Remove(id);
+			Pool.Free(ref cell);
 		}
 	}
 

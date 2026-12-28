@@ -59,11 +59,21 @@ internal static partial class LiveWorld
 	private const uint DeepSeaGroup = 3;
 
 	/// <summary>A cell that someone sees.</summary>
-	internal sealed class Cell
+	internal sealed class Cell : Pool.IPooled
 	{
 		public Group Group;
 		/// <summary>One bit for each view.</summary>
 		public uint Views;
+
+		public void EnterPool()
+		{
+			Group = null;
+			Views = 0;
+		}
+
+		public void LeavePool()
+		{
+		}
 	}
 
 	private struct Change
@@ -93,13 +103,25 @@ internal static partial class LiveWorld
 	}
 
 	/// <summary>The game sends the positions of all players in one go, so they get compared instead.</summary>
-	private sealed class Walker
+	private sealed class Walker : Pool.IPooled
 	{
 		public BasePlayer Player;
 		public Vector3 Position;
 		public Vector3 Angles;
 		public int State;
 		public bool IsShown;
+
+		public void EnterPool()
+		{
+			Player = null;
+			Position = Angles = default;
+			State = 0;
+			IsShown = false;
+		}
+
+		public void LeavePool()
+		{
+		}
 	}
 
 	private static readonly LiveView[] views = new LiveView[MaxViews];
@@ -145,6 +167,10 @@ internal static partial class LiveWorld
 		var started = Stopwatch.GetTimestamp();
 		try
 		{
+			if (!prepared.IsCompleted)
+			{
+				return;
+			}
 			if (!LivePatches.AreOn)
 			{
 				// Each takes a few milliseconds, so one in a frame. Only then does it make sense to look at what there is.

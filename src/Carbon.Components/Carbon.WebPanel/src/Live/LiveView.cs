@@ -1,11 +1,13 @@
-﻿using Group = Network.Visibility.Group;
+﻿using Facepunch;
+using Group = Network.Visibility.Group;
 
 namespace Carbon;
 
 /// <summary>
 /// Someone who watches the live map, with where their camera is. It sees what a player who stands there gets sent, only farther if they want.
+/// From the pool, as its lists and its array of bytes grow large.
 /// </summary>
-internal sealed partial class LiveView(BridgeConnection connection, int number)
+internal sealed partial class LiveView : Pool.IPooled
 {
 	/// <summary>What is on its way to them at most, before new cells wait, and before they miss changes until they caught up (bytes).</summary>
 	private const uint LoadAhead = 256 * 1024;
@@ -19,12 +21,23 @@ internal sealed partial class LiveView(BridgeConnection connection, int number)
 		public readonly float Distance = distance;
 	}
 
-	public readonly BridgeConnection Connection = connection;
+	/// <summary>The closest are at the end, which is where they get taken from.</summary>
+	private sealed class FarthestFirst : IComparer<Waiting>
+	{
+		public static readonly FarthestFirst Instance = new();
+
+		public int Compare(Waiting a, Waiting b)
+		{
+			return b.Distance.CompareTo(a.Distance);
+		}
+	}
+
+	public BridgeConnection Connection;
 	/// <summary>Connections get used again for someone else, so all of these have to be the same still.</summary>
-	private readonly int id = connection.Id;
-	private readonly object account = connection.Reference;
+	private int id;
+	private object account;
 	/// <summary>In the bits of <see cref="LiveWorld.Cell.Views"/>.</summary>
-	public readonly int Number = number;
+	public int Number;
 	public uint Bit => 1u << Number;
 
 	public Vector3 Place;
@@ -59,6 +72,16 @@ internal sealed partial class LiveView(BridgeConnection connection, int number)
 
 	private uint Ahead => sent - seen;
 
+	public void Start(BridgeConnection connection, int number)
+	{
+		Connection = connection;
+		id = connection.Id;
+		account = connection.Reference;
+		Number = number;
+		output.Write((byte)LiveRecord.Start);
+		Send();
+	}
+
 	/// <summary>They tell how much of it arrived.</summary>
 	public void OnSeen(uint total)
 	{
@@ -72,5 +95,28 @@ internal sealed partial class LiveView(BridgeConnection connection, int number)
 			IsBehind = false;
 			LoadAgain();
 		}
+	}
+
+	public void EnterPool()
+	{
+		Connection = null;
+		id = 0;
+		account = null;
+		Number = 0;
+		Place = CellsPlace = default;
+		Radius = HeardAt = CellsUntil = 0f;
+		MaySeePlayers = IsBehind = false;
+		Cells.Clear();
+		waiting.Clear();
+		loading = null;
+		loadingAt = 0;
+		output.Length = 0;
+		looks.Clear();
+		items.Clear();
+		sent = seen = 0;
+	}
+
+	public void LeavePool()
+	{
 	}
 }

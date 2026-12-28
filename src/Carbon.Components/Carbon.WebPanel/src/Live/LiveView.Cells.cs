@@ -9,10 +9,9 @@ internal sealed partial class LiveView
 		waiting.Add(new Waiting(group, LiveWorld.DistanceTo(group, Place)));
 	}
 
-	/// <summary>The closest are at the end, which is where they get taken from.</summary>
 	public void SortWaiting()
 	{
-		waiting.Sort(static (a, b) => b.Distance.CompareTo(a.Distance));
+		waiting.Sort(FarthestFirst.Instance);
 	}
 
 	public void Leave(uint cell)
