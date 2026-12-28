@@ -89,6 +89,33 @@ public partial class MapCore
 		}
 	}
 
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(NPCVendingMachine), nameof(NPCVendingMachine.SmartAddItemForSale))]
+	public class NPCVendingMachine_SmartAddItemForSale
+	{
+		public static bool Prefix(NPCVendingMachine __instance, NPCVendingOrder.Entry ent)
+		{
+			return !WorldExtras.AddOrder(__instance, ent);
+		}
+	}
+
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(NPCVendingMachine), nameof(NPCVendingMachine.Refill))]
+	public class NPCVendingMachine_Refill
+	{
+		public static bool Prefix(NPCVendingMachine __instance)
+		{
+			return !WorldExtras.RefillShop(__instance);
+		}
+	}
+
+	[AutoPatch(Silent = true), HarmonyPatch(typeof(VendingMachine), nameof(VendingMachine.GetItemsToSell))]
+	public class VendingMachine_GetItemsToSell
+	{
+		public static void Postfix(VendingMachine __instance, ProtoBuf.VendingMachine.SellOrder sellOrder, List<Item> items)
+		{
+			WorldExtras.LeaveOutSkins(__instance, sellOrder, items);
+		}
+	}
+
 	[AutoPatch(Silent = true), HarmonyPatch(typeof(HumanNPC), nameof(HumanNPC.ApplyLoot))]
 	public class HumanNPC_ApplyLoot
 	{
