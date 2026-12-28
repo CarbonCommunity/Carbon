@@ -117,7 +117,7 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 					finally
 					{
 						Interlocked.Add(ref _queued, -data.Length);
-						BridgeCipher.Release(data);
+						Release(data);
 					}
 				}
 			}
@@ -170,22 +170,42 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 	{
 		if (_isOpen)
 		{
-			var data = BridgeCipher.Copy(prefix, message);
-			if (Interlocked.Add(ref _queued, data.Length) > MaxQueued)
-			{
-				BridgeCipher.Release(data);
-				Close(CloseTooSlow);
-			}
-			else
-			{
-				_outgoing.Enqueue(data);
-				if (Interlocked.Exchange(ref _isSending, 1) == 0)
-				{
-					Task.Run(SendAll);
-				}
-			}
+			Enqueue(BridgeCipher.Copy(prefix, message));
 		}
 		message.Dispose();
+	}
+
+	/// <inheritdoc cref="BridgeConnection.SendShared"/>
+	public void SendShared(byte[] message)
+	{
+		if (_isOpen)
+		{
+			Enqueue(new MemoryBuffer(message, message.Length, false));
+		}
+	}
+
+	private void Enqueue(MemoryBuffer data)
+	{
+		if (Interlocked.Add(ref _queued, data.Length) > MaxQueued)
+		{
+			Release(data);
+			Close(CloseTooSlow);
+			return;
+		}
+		_outgoing.Enqueue(data);
+		if (Interlocked.Exchange(ref _isSending, 1) == 0)
+		{
+			Task.Run(SendAll);
+		}
+	}
+
+	/// <summary>Shared messages stay as they are, others need them too.</summary>
+	private static void Release(MemoryBuffer data)
+	{
+		if (data._fromPool)
+		{
+			BridgeCipher.Release(data);
+		}
 	}
 
 	public void Send(string message)

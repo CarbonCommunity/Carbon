@@ -581,6 +581,41 @@ public sealed class BridgeConnection : Pool.IPooled
 		}
 	}
 
+	/// <summary>
+	/// Sends a whole message, channel included, without copying it on this thread. It can go to others at the same time and again later,
+	/// so nothing may change it anymore. For large ones, where a copy would hold up the server's frame and give the garbage collector work.
+	/// </summary>
+	public void SendShared(byte[] message)
+	{
+		var socket = Socket;
+		if (socket == null || message == null || !socket.IsAvailable)
+		{
+			return;
+		}
+		switch (socket)
+		{
+			case BridgeEncryptedSocket encrypted:
+				encrypted.SendShared(message);
+				break;
+			case BridgeRelay.Panel panel:
+				panel.SendShared(message);
+				break;
+			default:
+				System.Threading.Tasks.Task.Run(() =>
+				{
+					try
+					{
+						socket.Send(new MemoryBuffer(message, message.Length, false));
+					}
+					catch (Exception ex)
+					{
+						Logger.Error("BridgeConnection.SendShared failure", ex);
+					}
+				});
+				break;
+		}
+	}
+
 	public void EnterPool()
 	{
 		Id = 0;
