@@ -440,6 +440,11 @@ public static partial class WorldExtras
 			return;
 		}
 
+		if (entity is BuildingBlock block)
+		{
+			ApplyBlock(block, options);
+		}
+
 		if (options.Health is > 0f && entity is BaseCombatEntity { IsNpc: false } target)
 		{
 			target.OverrideMaxHealth(options.Health.Value);

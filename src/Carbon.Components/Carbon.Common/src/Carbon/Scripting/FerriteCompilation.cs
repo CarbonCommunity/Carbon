@@ -110,13 +110,42 @@ public static class FerriteCompilation
 
 	public static IReadOnlyList<string> Defines => ModFix.Defines;
 
+	private static string _version;
+
+	internal static string Version
+	{
+		get
+		{
+			lock (Lock)
+			{
+				return _version ??= GetVersion();
+			}
+		}
+	}
+
+	private static string GetVersion()
+	{
+		var version = string.Join(";", Defines);
+
+		foreach (var file in Directory.GetFiles(Carbon.Core.Defines.GetRustManagedFolder(), "Ferrite.Mods*.dll").OrderBy(x => x, StringComparer.Ordinal))
+		{
+			using var reader = new PEReader(File.OpenRead(file));
+			var metadata = reader.GetMetadataReader();
+			version += $";{metadata.GetGuid(metadata.GetModuleDefinition().Mvid)}";
+		}
+
+		return version;
+	}
+
 	private static readonly System.Text.RegularExpressions.Regex UnityImport = new(@"^([ \t]*using[ \t]+UnityEngine[ \t]*;)", System.Text.RegularExpressions.RegexOptions.Multiline);
 
-	public static string Fix(string fileName, string text, IEnumerable<string> defines, string pluginName, bool isQuiet = false)
+	public static string Fix(string fileName, string text, IEnumerable<string> defines, string pluginName, ref bool hasMessages, bool isQuiet = false)
 	{
 		try
 		{
 			var fix = ModFix.FixSource(fileName, text, new SourceFixOptions { Defines = defines.Distinct().ToList() });
+
+			hasMessages |= fix.Left.Count > 0;
 
 			if (!isQuiet)
 			{
@@ -138,6 +167,8 @@ public static class FerriteCompilation
 		}
 		catch (Exception ex)
 		{
+			hasMessages = true;
+
 			if (!isQuiet)
 			{
 				Logger.Error($"[{pluginName}] Ferrite's source fix failed; compiling the file as it is", ex);

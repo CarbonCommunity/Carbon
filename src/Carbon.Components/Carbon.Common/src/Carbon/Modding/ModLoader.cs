@@ -1,4 +1,5 @@
 ﻿using Carbon.Events;
+using Carbon.Jobs;
 using Carbon.Profiler;
 using Facepunch;
 using Newtonsoft.Json;
@@ -19,6 +20,9 @@ public static partial class ModLoader
 	internal static Dictionary<string, List<string>> PendingRequirees { get; } = new();
 	internal static List<string> PostBatchFailedRequirees { get; } = new();
 	internal static bool FirstLoadSinceStartup { get; set; } = true;
+
+	/// <summary>Without a new plugin the failed ones would only fail again.</summary>
+	internal static bool CanRetryRequirees { get; set; }
 
 	/// <summary>
 	/// Classes plugins are allowed to directly inherit from. Packages providing
@@ -114,7 +118,11 @@ public static partial class ModLoader
 	// Packages touch ModLoader before Community.Runtime exists, so only rely on the early-boot services here
 	static ModLoader()
 	{
-		Services.Events.Subscribe(CarbonEvent.OnServerInitialized, _ => OnPluginProcessFinished());
+		Services.Events.Subscribe(CarbonEvent.OnServerInitialized, _ =>
+		{
+			CanRetryRequirees = true;
+			OnPluginProcessFinished();
+		});
 	}
 
 	public static List<string> GetRequirees(Plugin initial)
@@ -364,6 +372,8 @@ public static partial class ModLoader
 		Logger.Log($"{(precompiled ? "Preloaded" : "Loaded")} plugin {plugin.ToPrettyString()}" +
 		           $"{(precompiled ? string.Empty : $" [{plugin.CompileTime.TotalMilliseconds:0}ms]")}" +
 		           $"{(isProfiled ? " [PROFILING]" : string.Empty)}");
+
+		CanRetryRequirees |= PostBatchFailedRequirees.Count > 0;
 
 		var eventArg = Pool.Get<CarbonEventArgs>();
 		eventArg.Init(plugin);
@@ -765,14 +775,20 @@ public static partial class ModLoader
 	public static void OnPluginProcessFinished()
 	{
 		var temp = Facepunch.Pool.Get<List<string>>();
-		temp.AddRange(PostBatchFailedRequirees);
+
+		ScriptCompilationThread.ClearMissingReferences();
+
+		if (CanRetryRequirees)
+		{
+			temp.AddRange(PostBatchFailedRequirees);
+			PostBatchFailedRequirees.Clear();
+			CanRetryRequirees = false;
+		}
 
 		foreach (var plugin in temp)
 		{
 			Community.Runtime.PluginSources.Retry(plugin);
 		}
-
-		PostBatchFailedRequirees.Clear();
 
 		if (temp.Count == 0)
 		{

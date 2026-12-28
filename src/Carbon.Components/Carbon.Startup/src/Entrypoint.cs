@@ -175,6 +175,7 @@ public sealed class Entrypoint
 		}
 
 		Carbon.Publicizer.Patch.InjectedFields.AddRange(PackageManifests.Fields);
+		PackageManifests.Fields.Clear();
 	}
 
 	public static void PerformPatch()
@@ -194,10 +195,6 @@ public sealed class Entrypoint
 
 		var patchableFiles = Directory.EnumerateFiles(Defines.GetRustManagedFolder());
 
-		Carbon.Publicizer.Patch.onBufferUpdate = arg =>
-		{
-			Carbon.PatchedAssemblies.AssemblyCache[Path.GetFileNameWithoutExtension(arg.path)] = arg.buffer;
-		};
 		Carbon.Publicizer.Patch.Init(Defines.GetModifierFolder(), Defines.GetManagedFolder(), Defines.GetRustManagedFolder());
 		foreach (var file in patchableFiles)
 		{

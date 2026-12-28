@@ -63,10 +63,17 @@ public sealed class StoredModifiers
 	public static void Init()
 	{
 		var baseType = typeof(Data);
+		var name = baseType.Assembly.GetName().Name;
 		foreach (var assembly in AccessToolsEx.AllAssemblies())
 		{
 			try
 			{
+				// Asking for the types of an assembly loads all of them, and what they refer to
+				if (!assembly.GetReferencedAssemblies().Any(x => x.Name == name))
+				{
+					continue;
+				}
+
 				foreach (var type in assembly.GetExportedTypes())
 				{
 					try

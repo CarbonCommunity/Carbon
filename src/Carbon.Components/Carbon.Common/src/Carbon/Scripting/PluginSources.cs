@@ -1,4 +1,5 @@
 ﻿using System.IO.Compression;
+using Carbon.Jobs;
 
 namespace Carbon.Core;
 
@@ -16,7 +17,11 @@ public class PluginSources : FacepunchBehaviour
 
 	public List<PluginSource> All { get; } = new();
 
+	// Without a plugin finishing or compiling, counted in frames that are at most a tenth of a second
+	private const float StallSeconds = 120f;
+
 	private readonly Dictionary<PluginSource, Coroutine> _routines = new();
+	private readonly Queue<ScriptLoader> _bootOrder = new();
 
 	public void Init()
 	{
@@ -103,15 +108,85 @@ public class PluginSources : FacepunchBehaviour
 	/// <summary>No compilation is running in any source.</summary>
 	public bool AllComplete => All.All(x => x.AllComplete());
 
-	/// <summary>Every plugin without "// Requires:" has finished compiling.</summary>
-	public bool AllNonRequiresComplete => All.All(x => x.AllComplete(loader => !loader.HasRequires));
-
-	/// <summary>Every extension plugin has finished compiling.</summary>
-	public bool AllExtensionsComplete => All.All(x => x.AllComplete(loader => loader.IsExtension));
-
 	#endregion
 
 	#region Batching
+
+	internal void QueueBoot(ScriptLoader loader) => _bootOrder.Enqueue(loader);
+
+	/// <summary>Plugins that compile side by side still load in one order, only what waits for a plugin it requires gets passed.</summary>
+	internal bool IsTurn(ScriptLoader loader)
+	{
+		while (_bootOrder.Count > 0 && _bootOrder.Peek().HasFinished)
+		{
+			_bootOrder.Dequeue();
+		}
+
+		if (Community.IsServerInitialized)
+		{
+			return true;
+		}
+
+		foreach (var queued in _bootOrder)
+		{
+			if (queued == loader)
+			{
+				return true;
+			}
+
+			if (!queued.HasFinished && !queued.IsWaiting())
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>The world only loads once this batch ends, so it has to end even if a plugin never does.</summary>
+	private IEnumerator WatchBoot()
+	{
+		var progress = (0, 0);
+		var waited = 0f;
+
+		while (!ModLoader.IsBatchComplete)
+		{
+			yield return null;
+
+			if (ModLoader.IsBatchComplete)
+			{
+				yield break;
+			}
+
+			if (AllComplete)
+			{
+				ModLoader.OnPluginProcessFinished();
+				continue;
+			}
+
+			var current = (CompilerThreads.Finished, _bootOrder.Count(x => !x.HasFinished));
+
+			if (current != progress)
+			{
+				progress = current;
+				waited = 0f;
+				continue;
+			}
+
+			waited += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+
+			if (waited < StallSeconds)
+			{
+				continue;
+			}
+
+			waited = 0f;
+
+			var stuck = _bootOrder.FirstOrDefault(x => !x.HasFinished && !x.IsWaiting()) ?? _bootOrder.First(x => !x.HasFinished);
+			Logger.Error($"'{Path.GetFileName(stuck.Entry.File)}' doesn't finish loading, the server starts without it");
+			stuck.HasFinished = true;
+		}
+	}
 
 	/// <summary>Unloads and recompiles everything on disk, skipping paths that contain any of <paramref name="except"/>.</summary>
 	public void LoadAll(IEnumerable<string> except = null)
@@ -142,6 +217,32 @@ public class PluginSources : FacepunchBehaviour
 			ModLoader.IsBatchComplete = true;
 			Community.Runtime.Events.Trigger(CarbonEvent.AllPluginsLoaded, EventArgs.Empty);
 			Community.Runtime.Events.Trigger(CarbonEvent.AllPluginsInitialized, EventArgs.Empty);
+		}
+		else if (!Community.IsServerInitialized)
+		{
+			PrepareQueued();
+			StartCoroutine(WatchBoot());
+		}
+	}
+
+	/// <summary>Archives first, because loose plugins could always count on them being loaded.</summary>
+	private void PrepareQueued()
+	{
+		for (var i = All.Count - 1; i >= 0; i--)
+		{
+			var source = All[i];
+
+			foreach (var entry in source.Entries.Values.Where(x => x.IsDirty).ToArray())
+			{
+				try
+				{
+					source.Prepare(entry.Key, entry.File);
+				}
+				catch (Exception ex)
+				{
+					Logger.Error($"[{source.Name}] Failed processing '{entry.Key}'", ex);
+				}
+			}
 		}
 	}
 
@@ -196,6 +297,7 @@ public class PluginSources : FacepunchBehaviour
 		}
 
 		All.Clear();
+		CompilerThreads.Stop();
 	}
 }
 
@@ -266,6 +368,11 @@ public class ZipFileSource : PluginSource
 				FileName = zipEntry.Name,
 				Content = stream.ReadToEnd()
 			});
+		}
+
+		if (loader.Sources.Count == 0)
+		{
+			throw new InvalidDataException("The archive is empty");
 		}
 	}
 }

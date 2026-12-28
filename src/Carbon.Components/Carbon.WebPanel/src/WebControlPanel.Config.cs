@@ -81,9 +81,9 @@ public static partial class WebControlPanel
 				Logger.Warn("The Control Panel has no owner, who signs in with Steam and manages the accounts. Run c.webpanel.setowner with your Steam ID");
 			}
 			(server ??= new Server()).Start(serverInfo);
-			if (Community.IsServerInitialized && !MAPINFO_CACHE.IsValid())
+			if (Community.IsServerInitialized)
 			{
-				MAPINFO_CACHE = MapInfo.Get(config.Panel.MapImageScale);
+				StartMapPicture();
 			}
 		}
 		if (config.Enabled && !string.IsNullOrEmpty(reason))
@@ -161,6 +161,8 @@ public static partial class WebControlPanel
 		public string Owner = string.Empty;
 		/// <summary>What the panel shows.</summary>
 		public PanelConfig Panel = new();
+		/// <summary>What happens around the camera of the 3D map, live.</summary>
+		public LiveMapConfig LiveMap = new();
 		/// <summary>Where the panel listens and how many can connect.</summary>
 		public ServerConfig BridgeServer = new();
 		/// <summary>Reaching the panel through a relay instead of a port.</summary>

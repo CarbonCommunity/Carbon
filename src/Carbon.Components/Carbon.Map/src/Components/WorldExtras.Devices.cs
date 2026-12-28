@@ -118,11 +118,6 @@ public static partial class WorldExtras
 				elevator.SetFlagLocal(Elevator.TopFloorFlag, device.IsTop);
 				break;
 
-			case BuildingBlock block when device.Grade is >= 0 and <= 4:
-				block.ChangeGradeAndSkin((BuildingGrade.Enum)device.Grade, 0);
-				block.SetHealthToMax();
-				break;
-
 			case RFBroadcaster broadcaster when device.Frequency is { } frequency:
 				broadcaster.SetFrequency(frequency);
 				break;
@@ -227,5 +222,11 @@ public static partial class WorldExtras
 
 		/// <summary>What a building block is made of, 0 is twigs and 4 is armored.</summary>
 		[JsonProperty("grade")] public int? Grade { get; set; }
+
+		/// <summary>The color of a building block, the game counts them from 1.</summary>
+		[JsonProperty("color")] public uint? Color { get; set; }
+
+		/// <summary>The wallpaper of a building block, on its soft and on its hard side. Null for a side without any.</summary>
+		[JsonProperty("papers")] public WallpaperData[] Papers { get; set; }
 	}
 }
