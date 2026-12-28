@@ -27,12 +27,12 @@ internal sealed class BridgeCipher
 	/// <summary>For someone who isn't signed in yet. What Steam gave them is the longest thing they have to send.</summary>
 	public const int MaxBeforeSignIn = 16 * 1024;
 	/// <summary>What every part has besides the message: if it's the last one, and the tag.</summary>
-	private const int PartOverhead = 1 + 16;
+	private const int PartOverhead = 1 + GcmEncryptor.TagSize;
 
 	private Direction _incoming;
-	private Direction _outgoing;
+	private GcmEncryptor _outgoing;
+	private ulong _sent;
 	private MemoryStream _parts;
-	private readonly byte[] _first = new byte[1];
 
 	public bool IsReady => _incoming != null;
 
@@ -47,8 +47,8 @@ internal sealed class BridgeCipher
 		generator.Init(new HkdfParameters(BridgeRelayKey.Agree(mine, theirs), BridgeRelayKey.Hash(transcript), Encoding.ASCII.GetBytes("carbon-relay-1 keys")));
 		var keys = new byte[64];
 		generator.GenerateBytes(keys, 0, keys.Length);
-		_outgoing = new Direction(true, new KeyParameter(keys, 32, 32));
-		_incoming = new Direction(false, new KeyParameter(keys, 0, 32));
+		_outgoing = new GcmEncryptor(new KeyParameter(keys, 32, 32));
+		_incoming = new Direction(new KeyParameter(keys, 0, 32));
 		return Join(identity.PublicKey, minePublic, identity.Sign(transcript));
 	}
 
@@ -90,13 +90,10 @@ internal sealed class BridgeCipher
 	public MemoryBuffer Encrypt(MemoryBuffer message, int offset, int free = 0)
 	{
 		var length = Math.Min(MaxPart, message.Length - offset);
-		var cipher = _outgoing.Next();
-		var size = free + cipher.GetOutputSize(length + 1);
+		var size = free + length + PartOverhead;
 		var result = new MemoryBuffer(ArrayPool<byte>.Shared.Rent(size), size);
-		_first[0] = offset + length >= message.Length ? (byte)1 : (byte)0;
-		var written = free + cipher.ProcessBytes(_first, 0, 1, result.Data, free);
-		written += cipher.ProcessBytes(message.Data, offset, length, result.Data, written);
-		cipher.DoFinal(result.Data, written);
+		var isLast = offset + length >= message.Length ? (byte)1 : (byte)0;
+		_outgoing.Encrypt(_sent++, isLast, message.Data, offset, length, result.Data, free);
 		return result;
 	}
 
@@ -129,8 +126,8 @@ internal sealed class BridgeCipher
 		return result;
 	}
 
-	/// <summary>One of the two keys with its counter. The cipher stays, as preparing it for a key is slow.</summary>
-	private sealed class Direction(bool isEncrypting, KeyParameter key)
+	/// <summary>The key for what comes in, with its counter. The cipher stays, as preparing it for a key is slow.</summary>
+	private sealed class Direction(KeyParameter key)
 	{
 		private readonly GcmBlockCipher _cipher = new(new AesEngine());
 		private KeyParameter _newKey = key;
@@ -142,7 +139,7 @@ internal sealed class BridgeCipher
 			// Always a new one: the cipher keeps the last one to compare, and with the same array it would think the count didn't change.
 			var nonce = new byte[12];
 			BinaryPrimitives.WriteUInt64LittleEndian(nonce.AsSpan(4), _count++);
-			_cipher.Init(isEncrypting, new AeadParameters(_newKey, 128, nonce));
+			_cipher.Init(false, new AeadParameters(_newKey, 128, nonce));
 			_newKey = null;
 			return _cipher;
 		}

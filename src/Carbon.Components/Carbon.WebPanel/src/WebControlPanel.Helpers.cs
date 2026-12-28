@@ -21,6 +21,36 @@ public static partial class WebControlPanel
 		});
 	}
 
+	/// <summary>
+	/// Like <see cref="AnswerWhenDone"/> for large answers, which <see cref="PackAnswer"/> puts together away from the server's frame. Nothing copies them here.
+	/// </summary>
+	private static void AnswerWithMessage(BridgeRead read, Task<byte[]> message)
+	{
+		var connection = read.Connection;
+		WhenDone(connection, message, connection.SendShared);
+	}
+
+	/// <summary>A whole answer of a call, written on another thread. So nothing in there may touch the game.</summary>
+	private static Task<byte[]> PackAnswer(string rpc, Action<BinaryWriter> writeAnswer)
+	{
+		var id = Vault.Pool.Get(rpc);
+		return mapWork.Run(() =>
+		{
+			using var output = new PartStream();
+			using var writer = new BinaryWriter(output);
+			WriteAnswerStart(writer, id);
+			writeAnswer(writer);
+			writer.Flush();
+			return output.ToArray();
+		});
+	}
+
+	private static void WriteAnswerStart(BinaryWriter writer, uint rpc)
+	{
+		writer.Write((int)BridgeMessages.Channels.Rpc);
+		writer.Write(rpc);
+	}
+
 	/// <summary>Goes on with the result of a task on the main thread, or the default one if it failed. Not when the connection is gone or signed out by then.</summary>
 	private static void WhenDone<T>(BridgeConnection connection, Task<T> task, Action<T> finish)
 	{

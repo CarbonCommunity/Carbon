@@ -81,9 +81,9 @@ public static partial class WebControlPanel
 				Logger.Warn("The Control Panel has no owner, who signs in with Steam and manages the accounts. Run c.webpanel.setowner with your Steam ID");
 			}
 			(server ??= new Server()).Start(serverInfo);
-			if (Community.IsServerInitialized && !MAPINFO_CACHE.IsValid())
+			if (Community.IsServerInitialized)
 			{
-				MAPINFO_CACHE = MapInfo.Get(config.Panel.MapImageScale);
+				StartMapPicture();
 			}
 		}
 		if (config.Enabled && !string.IsNullOrEmpty(reason))

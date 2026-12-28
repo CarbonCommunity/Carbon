@@ -82,7 +82,7 @@ public static partial class WebControlPanel
 	{
 		if (config.ShouldStartServer(out string reason))
 		{
-			MAPINFO_CACHE = MapInfo.Get(config.Panel.MapImageScale);
+			StartMapPicture();
 		}
 		if (config.Enabled && !string.IsNullOrEmpty(reason))
 		{
@@ -94,6 +94,7 @@ public static partial class WebControlPanel
 	{
 		Output.OnPostMessage -= OnLog;
 		FinishFileEdits();
+		StopMapPicture();
 		if (server == null)
 		{
 			return;

@@ -1,10 +1,12 @@
-﻿using Facepunch;
+﻿using System.IO.Compression;
+using Facepunch;
 using ProtoBuf;
 
 namespace Carbon;
 
 public static partial class WebControlPanel
 {
+	/// <summary>Not valid until the picture is drawn, which happens in the background.</summary>
 	public static MapInfo MAPINFO_CACHE;
 
 	private const int MaxMapEntityTypes = 16;
@@ -13,13 +15,10 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.MapView)]
 	private static void RPC_LoadMapInfo(BridgeRead read)
 	{
-		if (!MAPINFO_CACHE.IsValid())
+		if (mapPicture != null)
 		{
-			return;
+			AnswerWithMessage(read, mapPicture);
 		}
-		var write = StartRpcResponse();
-		MAPINFO_CACHE.Serialize(write);
-		SendRpcResponse(read.Connection, write);
 	}
 
 	[WebCall]
@@ -78,14 +77,32 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.MapTerrain)]
 	private static void RPC_LoadTerrain(BridgeRead read)
 	{
-		var heights = GetTerrainMap(TerrainMapKinds.Height).ContinueWith(x => DecompressBytes(x.GetAwaiter().GetResult()), TaskScheduler.Default);
-		AnswerWhenDone(read, heights, (write, heightMap) =>
+		AnswerWithMessage(read, PackHeights());
+	}
+
+	private static async Task<byte[]> PackHeights()
+	{
+		var rpc = Vault.Pool.Get(nameof(RPC_LoadTerrain));
+		var worldSize = (int)World.Size;
+		var bottom = TerrainMeta.Position.y;
+		var height = TerrainMeta.Size.y;
+		var map = await GetTerrainMap(TerrainMapKinds.Height);
+		return await mapWork.Run(() =>
 		{
-			write.WriteObject(TerrainMeta.HeightMap.res);
-			write.WriteObject((int)World.Size);
-			write.WriteObject(TerrainMeta.Position.y);
-			write.WriteObject(TerrainMeta.Size.y);
-			WriteBlob(write, heightMap);
+			const int start = 7 * sizeof(int);
+			var data = new byte[start + map.RawLength];
+			using var writer = new BinaryWriter(new MemoryStream(data));
+			WriteAnswerStart(writer, rpc);
+			writer.Write(map.Resolution);
+			writer.Write(worldSize);
+			writer.Write(bottom);
+			writer.Write(height);
+			writer.Write(map.RawLength);
+			using var gzip = new GZipStream(new MemoryStream(map.Message, map.DataAt, map.Message.Length - map.DataAt), CompressionMode.Decompress);
+			for (int at = start, read; at < data.Length && (read = gzip.Read(data, at, Math.Min(TerrainPartSize, data.Length - at))) > 0; at += read)
+			{
+			}
+			return data;
 		});
 	}
 
@@ -93,80 +110,36 @@ public static partial class WebControlPanel
 	[WebCall.Condition.Permission(PermissionTypes.MapData)]
 	private static void RPC_LoadMap(BridgeRead read)
 	{
-		AnswerWhenDone(read, PackWorldPrefabs(), (write, data) => write.WriteObject(data ?? [0, 0, 0, 0]));
+		AnswerWithMessage(read, TakeMapTurn(PackWorldPrefabs));
 	}
 
 	/// <summary>In the layout of <see cref="MapData.Serialize"/>.</summary>
-	private static Task<byte[]> PackWorldPrefabs()
+	private static async Task<byte[]> PackWorldPrefabs()
 	{
-		var map = MapData.Parse(World.Serialization.world);
-		return Task.Run(() =>
-		{
-			using (map)
-			{
-				using var output = new MemoryStream(map.prefabs.Count * 128);
-				using var writer = new BinaryWriter(output);
-				writer.Write(map.prefabs.Count);
-				foreach (var prefab in map.prefabs)
-				{
-					WriteText(writer, prefab.category);
-					writer.Write(prefab.id);
-					WriteText(writer, prefab.path);
-					WriteVector(writer, prefab.position);
-					WriteVector(writer, prefab.rotation);
-					WriteVector(writer, prefab.scale);
-				}
-				return output.ToArray();
-			}
-		});
+		var world = await FindWorldPrefabs();
+		return await PackAnswer(nameof(RPC_LoadMap), writer => WriteWorldPrefabs(writer, world));
 	}
 
-	public struct MapInfo
+	private static void WriteWorldPrefabs(BinaryWriter writer, WorldPrefabs world)
 	{
-		private int imageWidth;
-		private int imageHeight;
-		private byte[] imageData;
-		private uint worldSize;
-
-		public bool IsValid() => imageData != null;
-
-		public static MapInfo Get(float scale)
+		var count = world.Prefabs?.Count ?? 0;
+		writer.Write(count);
+		for (int i = 0; i < count; i++)
 		{
-			scale = scale.Clamp(.1f, 1f);
-
-			MapInfo info = default;
-			info.imageData = MapImageRenderer.Render(out var width, out var height, out _, scale: scale, lossy: false, transparent: true, oceanMargin: 0);
-			info.imageWidth = width;
-			info.imageHeight = height;
-			info.worldSize = World.Size;
-			Logger.Warn($"Processed WebControlPanel map");
-			return info;
+			var prefab = world.Prefabs[i];
+			WriteText(writer, prefab.category);
+			writer.Write(prefab.id);
+			WriteText(writer, world.Paths.NameOf(prefab.id));
+			WriteVector(writer, prefab.position);
+			WriteVector(writer, prefab.rotation);
+			WriteVector(writer, prefab.scale);
 		}
+	}
 
-		public void Serialize(BridgeWrite write)
-		{
-			write.WriteObject(imageWidth);
-			write.WriteObject(imageHeight);
-			write.WriteObject(imageData.Length);
-			write.WriteObject(imageData);
-			write.WriteObject(worldSize);
-
-			using var monuments = Pool.Get<PooledList<MapMonument>>();
-			for (int i = 0; i < TerrainMeta.Path.Monuments.Count; i++)
-			{
-				var info = new MapMonument(TerrainMeta.Path.Monuments[i]);
-				if (!info.HasValidLabel())
-				{
-					continue;
-				}
-				monuments.Add(info);
-			}
-			write.WriteObject(monuments.Count);
-			for (int i = 0; i < monuments.Count; i++)
-			{
-				monuments[i].Serialize(write);
-			}
-		}
+	/// <summary>The whole answer with the picture of the map and the names on it.</summary>
+	public readonly struct MapInfo(byte[] message)
+	{
+		public bool IsValid() => message != null;
 	}
 
 	public struct MapData : IDisposable
@@ -241,12 +214,12 @@ public static partial class WebControlPanel
 			return label.Length > 2;
 		}
 
-		public void Serialize(BridgeWrite write)
+		internal void Write(BinaryWriter writer)
 		{
 			var position = GetPosition();
-			write.WriteObject(label);
-			write.WriteObject(position.x);
-			write.WriteObject(position.z);
+			WriteText(writer, label);
+			writer.Write(position.x);
+			writer.Write(position.z);
 		}
 
 		private static string GetCustomMarkerName(GameObject go)
