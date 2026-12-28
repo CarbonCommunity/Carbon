@@ -61,7 +61,12 @@ internal enum LiveBits : byte
 	/// </summary>
 	IsBlock = 32,
 	/// <summary>uint64 skin and float rotation in degrees, for the soft side of a building block and then for its hard one.</summary>
-	HasWallpaper = 64
+	HasWallpaper = 64,
+	/// <summary>
+	/// A vehicle that lost some of its health, which is what the game has it smoke and burn by: byte how much is left with 255 for all of it, then
+	/// byte count and the same for each of its weak spots. Only the patrol helicopter has any.
+	/// </summary>
+	IsDamaged = 128
 }
 
 /// <summary>How an entity ended for the camera.</summary>
