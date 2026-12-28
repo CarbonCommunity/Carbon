@@ -19,6 +19,9 @@ public static class SteamSignIn
 
 	private static readonly TimeSpan _validFor = TimeSpan.FromMinutes(10);
 	private static readonly string[] _mustBeSigned = ["op_endpoint", "claimed_id", "identity", "return_to", "response_nonce", "assoc_handle"];
+	/// <summary>All that Steam answers with. The rest is refused: with a name that is almost one of these, Steam could check another value than this reads.</summary>
+	private static readonly string[] _known = ["openid.ns", "openid.mode", "openid.op_endpoint", "openid.claimed_id", "openid.identity", "openid.return_to",
+		"openid.response_nonce", "openid.assoc_handle", "openid.signed", "openid.sig"];
 	private static readonly Regex _claimedId = new(@"\Ahttps?://steamcommunity\.com/openid/id/(7656119[0-9]{10})\z", RegexOptions.CultureInvariant);
 	private static readonly Regex _steamId = new(@"\A7656119[0-9]{10}\z", RegexOptions.CultureInvariant);
 	/// <summary>Only programs on the same computer as the browser can listen there.</summary>
@@ -65,7 +68,7 @@ public static class SteamSignIn
 			}
 			var name = part[..equals];
 			// Two values for one name could make Steam check another one than this reads.
-			if (fields.ContainsKey(name))
+			if (fields.ContainsKey(name) || !_known.Contains(name))
 			{
 				return Result.Invalid;
 			}
