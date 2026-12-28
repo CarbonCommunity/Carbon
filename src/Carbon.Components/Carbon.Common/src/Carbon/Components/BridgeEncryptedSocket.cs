@@ -27,10 +27,13 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 	private int _isSending;
 	private int _isEnded;
 	private volatile bool _isOpen;
+	private volatile int _maxIncoming;
 
 	/// <param name="accept">Gets this once it's encrypted. False refuses it.</param>
-	public BridgeEncryptedSocket(IWebSocketConnection socket, BridgeRelayKey key, Func<IWebSocketConnection, bool> accept)
+	/// <param name="signsInLater">It can only take small messages until <see cref="SignedIn"/>.</param>
+	public BridgeEncryptedSocket(IWebSocketConnection socket, BridgeRelayKey key, Func<IWebSocketConnection, bool> accept, bool signsInLater)
 	{
+		_maxIncoming = signsInLater ? BridgeCipher.MaxBeforeSignIn : BridgeCipher.MaxIncoming;
 		_socket = socket;
 		_key = key;
 		_accept = accept;
@@ -59,7 +62,7 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 			{
 				Greet(data);
 			}
-			else if (_cipher.Decrypt(data.ToArray(), BridgeCipher.MaxIncoming) is { } message)
+			else if (_cipher.Decrypt(data.ToArray(), _maxIncoming) is { } message)
 			{
 				OnBinary?.Invoke(message);
 			}
@@ -69,6 +72,11 @@ internal sealed class BridgeEncryptedSocket : IWebSocketConnection
 			// Anyone can send anything here, so it isn't worth a line in the console.
 			Close(CloseBroken);
 		}
+	}
+
+	public void SignedIn()
+	{
+		_maxIncoming = BridgeCipher.MaxIncoming;
 	}
 
 	private void Greet(Span<byte> data)

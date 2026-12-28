@@ -24,6 +24,10 @@ internal sealed class BridgeCipher
 	public const byte Version = 2;
 	public const int MaxPart = 256 * 1024;
 	public const int MaxIncoming = 8 * 1024 * 1024;
+	/// <summary>For someone who isn't signed in yet. What Steam gave them is the longest thing they have to send.</summary>
+	public const int MaxBeforeSignIn = 16 * 1024;
+	/// <summary>What every part has besides the message: if it's the last one, and the tag.</summary>
+	private const int PartOverhead = 1 + 16;
 
 	private Direction _incoming;
 	private Direction _outgoing;
@@ -51,6 +55,10 @@ internal sealed class BridgeCipher
 	/// <summary>Null while parts of the message are missing. Throws when it isn't exactly what the panel sent next.</summary>
 	public byte[] Decrypt(byte[] data, int maxLength)
 	{
+		if (data.Length - PartOverhead > maxLength)
+		{
+			throw new InvalidDataException();
+		}
 		var cipher = _incoming.Next();
 		var plain = new byte[cipher.GetOutputSize(data.Length)];
 		var written = cipher.ProcessBytes(data, 0, data.Length, plain, 0);

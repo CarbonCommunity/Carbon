@@ -206,6 +206,7 @@ public static partial class WebControlPanel
 		connection.Reference = account;
 		connectionDevices[connection.Id] = deviceKey;
 		(connection.Socket as BridgeRelay.Panel)?.SignedIn();
+		(connection.Socket as BridgeEncryptedSocket)?.SignedIn();
 		Analytics.webcontrolpanel_clientconnect();
 		AnswerLogin(connection, LoginResult.Ok, account.SteamId, account.Name, account.IsOwner);
 	}

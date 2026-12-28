@@ -121,6 +121,13 @@ public abstract class BridgeServer
 	public readonly ListHashSet<BridgeConnection> ConnectionsList = [];
 
 	private const int MaxEventsPerFrame = 100;
+	/// <summary>Messages of one connection that can wait for the server's frame. Only so many are taken out per frame, so more would fill the memory.</summary>
+	private const int MaxWaiting = 10_000;
+	private const long MaxWaitingBytes = 64 * 1024 * 1024;
+	/// <summary>All that someone can send before they are signed in, which takes two messages.</summary>
+	private const int MaxFromStranger = 20;
+	private const long MaxBytesFromStranger = 64 * 1024;
+	private const ushort CloseTooMuch = 4031;
 
 	private readonly ConcurrentQueue<Action> _bridgeEvents = new();
 	private Coroutine _routine;
@@ -140,6 +147,11 @@ public abstract class BridgeServer
 		SetMessages(serverInfo.messages);
 
 		_password = Vault.ApplyReplacement(serverInfo.password) ?? serverInfo.password;
+		if (Vault.IsReplacement(_password))
+		{
+			Logger.Warn($"Carbon.Bridge didn't start ({_context}): its password is the name of something that isn't in the vault, and the name isn't a secret");
+			return;
+		}
 		if (serverInfo.port != 0 || serverInfo.relay == null)
 		{
 			StartListener(serverInfo);
@@ -183,7 +195,7 @@ public abstract class BridgeServer
 			{
 				if (serverInfo.encryption != null && !MayBePlain(socket))
 				{
-					_ = new BridgeEncryptedSocket(socket, serverInfo.encryption, AcceptSocket);
+					_ = new BridgeEncryptedSocket(socket, serverInfo.encryption, AcceptSocket, SignsInLater);
 					return;
 				}
 				if (!AcceptSocket(socket))
@@ -219,15 +231,37 @@ public abstract class BridgeServer
 		{
 			_bridgeEvents.Enqueue(() => OnCloseSocket(id, bridgeConnection));
 		};
+		// Messages of one socket come in one after the other, only the server's frame counts down at the same time.
+		var fromStranger = 0;
+		var bytesFromStranger = 0L;
+		var waiting = 0;
+		var waitingBytes = 0L;
 		socket.OnBinary += data =>
 		{
+			var length = data.Length;
+			var isTooMuch = IsStranger(bridgeConnection)
+				? ++fromStranger > MaxFromStranger || (bytesFromStranger += length) > MaxBytesFromStranger
+				: Volatile.Read(ref waiting) >= MaxWaiting || Interlocked.Read(ref waitingBytes) + length > MaxWaitingBytes;
+			if (isTooMuch)
+			{
+				socket.Close(CloseTooMuch);
+				return;
+			}
+			Interlocked.Increment(ref waiting);
+			Interlocked.Add(ref waitingBytes, length);
+
 			var stream = Pool.Get<BufferStream>().Initialize();
 			stream._buffer = BufferStream.RentBuffer(data.Length);
 			stream._length = data.Length;
 			stream._isBufferOwned = true;
 			data.CopyTo(stream._buffer);
 
-			_bridgeEvents.Enqueue(() => OnBinarySocket(id, bridgeConnection, stream));
+			_bridgeEvents.Enqueue(() =>
+			{
+				Interlocked.Decrement(ref waiting);
+				Interlocked.Add(ref waitingBytes, -length);
+				OnBinarySocket(id, bridgeConnection, stream);
+			});
 		};
 		socket.OnError = e =>
 		{
@@ -288,7 +322,7 @@ public abstract class BridgeServer
 	}
 	public virtual bool OnPasswordValidate(string password)
 	{
-		return password is not (null or "unset" or "password");
+		return !string.IsNullOrWhiteSpace(password) && password is not ("unset" or "password");
 	}
 	/// <summary>If panels can send a password through the relay.</summary>
 	public virtual bool UsesPassword => true;
@@ -296,6 +330,11 @@ public abstract class BridgeServer
 	public virtual bool SignsInLater => false;
 	/// <summary>Sockets that get in without encryption on a server that has it.</summary>
 	protected virtual bool MayBePlain(IWebSocketConnection socket)
+	{
+		return false;
+	}
+	/// <summary>If whoever is behind it still has to prove who they are. They can only send a little until then. Not called on the main thread.</summary>
+	protected virtual bool IsStranger(BridgeConnection connection)
 	{
 		return false;
 	}
@@ -419,7 +458,9 @@ public sealed class BridgeClient
 
 	public async ValueTask Send(BridgeWrite write)
 	{
-		await Socket.SendAsync(new ArraySegment<byte>(write.GetBuffer().Buffer), WebSocketMessageType.Binary, true, CancellationToken.Token);
+		// The array is from a pool and longer than the message. What comes after it is left over from something else.
+		var (buffer, length) = write.GetBuffer();
+		await Socket.SendAsync(new ArraySegment<byte>(buffer, 0, length), WebSocketMessageType.Binary, true, CancellationToken.Token);
 	}
 
 	public async ValueTask Disconnect()
@@ -439,13 +480,32 @@ public sealed class BridgeClient
 			var stream = Pool.Get<BufferStream>().Initialize();
 			stream._isBufferOwned = true;
 			stream._buffer = BufferStream.RentBuffer(MaxBufferSize);
-			stream._length = stream._buffer.Length;
+			stream._length = 0;
 			stream._position = 0;
 			try
 			{
 				var result = (WebSocketReceiveResult)null;
-				do result = await Socket.ReceiveAsync(new ArraySegment<byte>(stream._buffer), CancellationToken.Token);
+				var length = 0;
+				var isTooBig = false;
+				do
+				{
+					if (length == stream._buffer.Length)
+					{
+						isTooBig = true;
+						length = 0;
+					}
+					result = await Socket.ReceiveAsync(new ArraySegment<byte>(stream._buffer, length, stream._buffer.Length - length), CancellationToken.Token);
+					length += result.Count;
+				}
 				while (!result.EndOfMessage);
+
+				if (isTooBig)
+				{
+					Pool.Free(ref stream);
+					Logger.Error($"Carbon.Bridge Client left out a message that is bigger than its buffer of {MaxBufferSize} bytes. StartClient can make it bigger");
+					continue;
+				}
+				stream._length = length;
 
 				switch (result.MessageType)
 				{
