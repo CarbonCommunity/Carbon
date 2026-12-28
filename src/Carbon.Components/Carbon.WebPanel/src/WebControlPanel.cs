@@ -95,6 +95,7 @@ public static partial class WebControlPanel
 		Output.OnPostMessage -= OnLog;
 		FinishFileEdits();
 		StopMapPicture();
+		LiveWorld.Shutdown();
 		if (server == null)
 		{
 			return;
@@ -258,6 +259,7 @@ public static partial class WebControlPanel
 			}
 			Frame();
 			RunLogins();
+			LiveWorld.Frame();
 		}
 	}
 }
