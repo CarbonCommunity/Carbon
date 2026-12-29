@@ -37,7 +37,12 @@ internal enum LiveRecord : byte
 	/// </summary>
 	Effect,
 	/// <summary>What all of this takes of the server's frames: float ms in one on average, float ms in the longest, byte how many watch.</summary>
-	Cost
+	Cost,
+	/// <summary>
+	/// An animal does something other than going somewhere, like a bite or a howl: uint64 ID, uint32 the animation by the hash the game sends to
+	/// players, or 0 when it's interrupted.
+	/// </summary>
+	Acted
 }
 
 [Flags]
