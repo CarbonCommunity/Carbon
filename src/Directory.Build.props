@@ -1,4 +1,8 @@
 <Project>
+	<PropertyGroup Condition="'$(SolutionDir)' == ''">
+		<SolutionDir>$(MSBuildThisFileDirectory)</SolutionDir>
+	</PropertyGroup>
+
 	<PropertyGroup Condition="'$(Platform)' == 'Ferrite'">
 		<CarbonFerrite>true</CarbonFerrite>
 	</PropertyGroup>

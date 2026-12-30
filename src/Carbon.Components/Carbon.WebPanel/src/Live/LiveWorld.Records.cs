@@ -170,6 +170,11 @@ internal static partial class LiveWorld
 		{
 			bits |= LiveBits.HasWallpaper;
 		}
+		var health = look.Kind == LiveKind.Vehicle ? ToShare(entity.Health(), entity.MaxHealth()) : byte.MaxValue;
+		if (health != byte.MaxValue)
+		{
+			bits |= LiveBits.IsDamaged;
+		}
 
 		record.Write(id);
 		record.Write(cell);
@@ -213,7 +218,29 @@ internal static partial class LiveWorld
 			record.Write(block.wallpaperID2);
 			record.Write(block.wallpaperRotation2);
 		}
+		if ((bits & LiveBits.IsDamaged) != 0)
+		{
+			record.Write(health);
+			WriteWeakSpots(entity as PatrolHelicopter);
+		}
 		SendRecord(to);
+	}
+
+	/// <summary>How much is left, 255 for all. Only what has nothing left is 0.</summary>
+	private static byte ToShare(float health, float most)
+	{
+		return most > 0f ? (byte)Mathf.CeilToInt(Mathf.Clamp01(health / most) * byte.MaxValue) : byte.MaxValue;
+	}
+
+	private static void WriteWeakSpots(PatrolHelicopter helicopter)
+	{
+		var spots = helicopter?.weakspots;
+		var count = Math.Min(spots?.Length ?? 0, byte.MaxValue);
+		record.Write((byte)count);
+		for (int i = 0; i < count; i++)
+		{
+			record.Write(ToShare(spots[i].health, spots[i].maxHealth));
+		}
 	}
 
 	/// <summary>A wall has another prefab for each grade and skin, and a dropped item has the one of the item.</summary>

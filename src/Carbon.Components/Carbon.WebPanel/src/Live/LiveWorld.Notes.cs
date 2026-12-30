@@ -133,6 +133,16 @@ internal static partial class LiveWorld
 		});
 	}
 
+	/// <summary><paramref name="animation"/> is the hash of its name, or 0 when the last one is interrupted.</summary>
+	public static void OnActed(BaseEntity entity, uint animation)
+	{
+		if (!IsWatching || acts.Count >= MaxActs || entity == null || !TryGetCell(entity, out var cell) || LiveLook.Of(entity).Kind != LiveKind.Animal || IsHidden(entity))
+		{
+			return;
+		}
+		acts.Add(new() { Id = entity.net.ID.Value, Animation = animation, Views = cell.Views });
+	}
+
 	/// <summary>Those that may see players.</summary>
 	private static uint GetPlayerViews()
 	{
