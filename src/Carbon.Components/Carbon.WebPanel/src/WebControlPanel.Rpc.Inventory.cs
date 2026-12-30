@@ -49,6 +49,16 @@ public static partial class WebControlPanel
 		{
 			WriteItemDetails(write, backpack);
 		}
+
+		// Panels from before this part stop reading above
+		WriteContainerIds(write, inventory.containerMain);
+		WriteContainerIds(write, inventory.containerBelt);
+		WriteContainerIds(write, inventory.containerWear);
+		if (backpack != null)
+		{
+			WriteContainerIds(write, backpack);
+		}
+		WriteLooting(write, inventory.loot);
 		SendRpcResponse(read.Connection, write);
 	}
 
@@ -123,6 +133,63 @@ public static partial class WebControlPanel
 			WriteItemDetails(write, containers[i]);
 		}
 		SendRpcResponse(read.Connection, write);
+	}
+
+	/// <summary>All that a player has open. Corpses, sleepers and car lifts have more than one container.</summary>
+	private static void WriteLooting(BridgeWrite write, PlayerLoot loot)
+	{
+		var source = loot.entitySource;
+		var isLooting = loot.IsLooting() && source.IsValid();
+		write.WriteObject(isLooting);
+		if (!isLooting)
+		{
+			return;
+		}
+		var item = (source as BaseCombatEntity)?.pickup.itemTarget;
+		write.WriteObject(source.net.ID.Value);
+		write.WriteObject(source.ShortPrefabName ?? "");
+		write.WriteObject(item != null ? item.shortname : "");
+		write.WriteObject((source as IHasLootPanel)?.LootPanelTitle?.english ?? "");
+		write.WriteObject(source switch
+		{
+			BasePlayer player => (ulong)player.userID,
+			LootableCorpse corpse => corpse.playerSteamID,
+			DroppedItemContainer dropped => dropped.playerSteamID,
+			_ => 0ul
+		});
+		write.WriteObject(loot.containers.Count);
+		for (int i = 0; i < loot.containers.Count; i++)
+		{
+			var container = loot.containers[i];
+			write.WriteObject((int)container.flags);
+			write.WriteObject(container.capacity);
+			WriteItems(write, container);
+			WriteItemDetails(write, container);
+			WriteContainerIds(write, container);
+		}
+	}
+
+	/// <summary>What <see cref="RPC_MoveItem"/> needs to tell containers and items apart, also those inside of the items <see cref="WriteItems"/> wrote.</summary>
+	private static void WriteContainerIds(BridgeWrite write, ItemContainer container)
+	{
+		write.WriteObject(container.uid.Value);
+		for (int i = 0; i < container.itemList.Count; i++)
+		{
+			var item = container.itemList[i];
+			var contents = item.IsBackpack() ? null : item.contents;
+			write.WriteObject(contents != null);
+			if (contents == null)
+			{
+				continue;
+			}
+			write.WriteObject(contents.uid.Value);
+			write.WriteObject((int)contents.flags);
+			write.WriteObject(contents.capacity);
+			for (int x = 0; x < contents.itemList.Count; x++)
+			{
+				write.WriteObject(contents.itemList[x].uid.Value);
+			}
+		}
 	}
 
 	private static void WriteItems(BridgeWrite write, ItemContainer container)
