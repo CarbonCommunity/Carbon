@@ -96,6 +96,8 @@ public static partial class WebControlPanel
 		FinishFileEdits();
 		StopMapPicture();
 		LiveWorld.Shutdown();
+		EntityMover.Shutdown();
+		EntityCopies.Forget();
 		if (server == null)
 		{
 			return;
@@ -260,6 +262,7 @@ public static partial class WebControlPanel
 			Frame();
 			RunLogins();
 			LiveWorld.Frame();
+			EntityMover.Frame();
 		}
 	}
 }

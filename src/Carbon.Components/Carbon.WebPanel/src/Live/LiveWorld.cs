@@ -26,6 +26,8 @@ internal static partial class LiveWorld
 	private const double MsPerFrame = 0.5;
 	/// <summary>The most effects in one tick. Nobody makes out more than that.</summary>
 	private const int MaxEffects = 256;
+	/// <summary>The same for what animals do.</summary>
+	private const int MaxActs = 256;
 	/// <summary>Panels say where they look at least every few seconds, unless nobody looks at them (s).</summary>
 	private const float ForgetAfter = 30f;
 	/// <summary>The patches stay for a moment, because whoever leaves the map often comes back (s).</summary>
@@ -102,6 +104,13 @@ internal static partial class LiveWorld
 		public uint Views;
 	}
 
+	private struct Act
+	{
+		public ulong Id;
+		public uint Animation;
+		public uint Views;
+	}
+
 	/// <summary>The game sends the positions of all players in one go, so they get compared instead.</summary>
 	private sealed class Walker : Pool.IPooled
 	{
@@ -132,6 +141,7 @@ internal static partial class LiveWorld
 	private static readonly List<Change> changes = [];
 	private static readonly List<Departure> departures = [];
 	private static readonly List<Happening> happenings = [];
+	private static readonly List<Act> acts = [];
 	private static readonly Dictionary<ulong, Walker> walkers = [];
 	private static readonly List<ulong> goneWalkers = [];
 	private static readonly ListHashSet<Group> near = [];
@@ -223,6 +233,7 @@ internal static partial class LiveWorld
 
 		SendWalkers();
 		SendHappenings();
+		SendActs();
 		foreach (var view in views)
 		{
 			view?.Send();
