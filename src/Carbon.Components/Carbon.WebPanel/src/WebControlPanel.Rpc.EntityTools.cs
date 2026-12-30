@@ -175,7 +175,7 @@ public static partial class WebControlPanel
 			}
 			if (EntityMover.SetScale(copy, place.scale))
 			{
-				copy.SendNetworkUpdate();
+				EntityMover.Rebuild(copy);
 			}
 			copies[i] = copy.net.ID.Value;
 		}
