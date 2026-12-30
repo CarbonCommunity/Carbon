@@ -45,10 +45,7 @@ internal static class EntityCopies
 			PlayerRotation = rotation
 		};
 		var pasted = CopyPaste.PasteEntities(info, options, 0);
-		for (int i = 0; i < pasted.Count; i++)
-		{
-			EntityMover.KeepUp(pasted[i]);
-		}
+		EntitySupport.Check(pasted);
 		// The first one is what all others are on.
 		return pasted.Count > 0 && pasted[0].IsValid() && !pasted[0].IsDestroyed ? pasted[0] : null;
 	}

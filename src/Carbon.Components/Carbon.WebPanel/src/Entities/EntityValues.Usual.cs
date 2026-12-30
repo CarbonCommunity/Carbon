@@ -17,7 +17,7 @@ internal static partial class EntityValues
 		OfMetabolism("temperature", x => x.temperature),
 		new Usual<BasePlayer>("name", Kind.Text, x => x.displayName, SetName, x => !IsReal(x)),
 		new Usual<BuildingBlock>("grade", Kind.Choice, x => x.grade.ToString(), SetGrade, x => x.blockDefinition != null, GradesOf),
-		new Usual<StabilityEntity>("grounded", Kind.Toggle, x => Show(x.grounded), SetGrounded),
+		new Usual<BaseEntity>("grounded", Kind.Toggle, x => Show(EntitySupport.IsUp(x)), (x, text) => EntitySupport.Set(x, ParseToggle(text)), EntitySupport.NeedsSupport),
 		new Usual<BaseEntity>("code", Kind.Text, x => CodeLockOf(x).code, (x, text) => SetCode(x, text, isGuest: false), x => CodeLockOf(x) != null),
 		new Usual<BaseEntity>("guestCode", Kind.Text, x => CodeLockOf(x).guestCode, (x, text) => SetCode(x, text, isGuest: true), x => CodeLockOf(x) != null),
 		new Usual<StorageContainer>("slots", Kind.Whole, x => x.inventory.capacity.ToString(CultureInfo.InvariantCulture), SetSlots, x => x.inventory != null),
@@ -103,13 +103,6 @@ internal static partial class EntityValues
 		}
 		// The skins of one material don't fit on another.
 		block.ChangeGradeAndSkin(grade, block.grade == grade ? block.skinID : 0);
-	}
-
-	private static void SetGrounded(StabilityEntity entity, string text)
-	{
-		entity.grounded = ParseToggle(text);
-		entity.UpdateStability();
-		entity.SendNetworkUpdate();
 	}
 
 	/// <summary>The code lock on it, or itself.</summary>

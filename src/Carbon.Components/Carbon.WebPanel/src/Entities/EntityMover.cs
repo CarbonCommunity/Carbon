@@ -25,6 +25,8 @@ internal static class EntityMover
 		public BaseEntity entity;
 		public Rigidbody body;
 		public bool wasKinematic;
+		/// <summary>At any time since they took it. Where they let go it often has that size already.</summary>
+		public bool isResized;
 		public float until;
 	}
 
@@ -35,9 +37,17 @@ internal static class EntityMover
 	{
 		for (int i = held.Count - 1; i >= 0; i--)
 		{
-			if (held[i].until < Time.realtimeSinceStartup || !held[i].entity.IsValid())
+			var (entity, isResized) = (held[i].entity, held[i].isResized);
+			var isValid = entity.IsValid();
+			if (isValid && held[i].until >= Time.realtimeSinceStartup)
 			{
-				LetGo(i);
+				continue;
+			}
+			LetGo(i);
+			if (isValid)
+			{
+				Settle(entity, isResized);
+				EntitySupport.Check([entity]);
 			}
 		}
 	}
@@ -50,7 +60,19 @@ internal static class EntityMover
 		}
 	}
 
-	/// <summary>Answers with what is wrong, or nothing.</summary>
+	public static bool IsHeld(BaseEntity entity)
+	{
+		for (int i = 0; i < held.Count; i++)
+		{
+			if (held[i].entity == entity)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>Answers with what is wrong, or nothing. Those that stay there need a look at what holds them, see <see cref="EntitySupport.Check(List{BaseEntity})"/>.</summary>
 	public static string Move(BaseEntity entity, Parts parts, Vector3 position, Quaternion rotation, float scale, bool isFinal)
 	{
 		if (!parts.HasFlag(Parts.Position))
@@ -66,8 +88,11 @@ internal static class EntityMover
 			MovePlayer(player, parts, position, rotation, isFinal);
 			return string.Empty;
 		}
-		Hold(entity);
-		var isResized = parts.HasFlag(Parts.Scale) && SetScale(entity, scale);
+		var index = Hold(entity);
+		if (parts.HasFlag(Parts.Scale) && SetScale(entity, scale))
+		{
+			held[index] = held[index] with { isResized = true };
+		}
 		if (parts.HasFlag(Parts.Position) && entity.TryGetComponent<BaseNavigator>(out var navigator) && navigator.Agent != null)
 		{
 			navigator.Warp(position);
@@ -76,7 +101,8 @@ internal static class EntityMover
 		Tell(entity);
 		if (isFinal)
 		{
-			LetGo(held.FindIndex(x => x.entity == entity));
+			var isResized = held[index].isResized;
+			LetGo(index);
 			Settle(entity, isResized);
 		}
 		return string.Empty;
@@ -93,11 +119,22 @@ internal static class EntityMover
 	{
 		scale = Mathf.Clamp(scale, SmallestScale, LargestScale);
 		var transform = entity.transform;
-		if (float.IsNaN(scale) || Mathf.Abs(transform.localScale.x - scale) < 0.0001f)
+		if (float.IsNaN(scale))
+		{
+			return false;
+		}
+		// Ores and logs have a size of their own that nobody is told of.
+		var isKnown = entity.networkEntityScale || Mathf.Approximately(scale, 1f);
+		if (isKnown && Mathf.Abs(transform.localScale.x - scale) < 0.0001f)
 		{
 			return false;
 		}
 		transform.localScale = Vector3.one * scale;
+		if (entity is SphereEntity sphere)
+		{
+			// Players go by this instead, and it would grow back to it.
+			sphere.currentRadius = sphere.lerpRadius = scale;
+		}
 		// The live map and the save go by this as well.
 		entity.networkEntityScale = true;
 		return true;
@@ -109,12 +146,9 @@ internal static class EntityMover
 	/// </summary>
 	public static void Rebuild(BaseEntity entity)
 	{
+		// Null where no player has been so far. The live map has to hear of it all the same.
 		var subscribers = entity.net?.group?.subscribers;
-		if (subscribers == null)
-		{
-			return;
-		}
-		for (int i = 0; i < subscribers.Count; i++)
+		for (int i = 0; subscribers != null && i < subscribers.Count; i++)
 		{
 			// It takes what is on it along.
 			entity.DestroyOnClient(subscribers[i]);
@@ -131,15 +165,6 @@ internal static class EntityMover
 			{
 				Send(entity.children[i]);
 			}
-		}
-	}
-
-	/// <summary>What is fixed keeps standing where it was put, also in the air. Else the game would let it collapse with the next change around it.</summary>
-	public static void KeepUp(BaseEntity entity)
-	{
-		if (entity is StabilityEntity stable)
-		{
-			stable.grounded = true;
 		}
 	}
 
@@ -196,7 +221,6 @@ internal static class EntityMover
 
 	private static void Settle(BaseEntity entity, bool isResized)
 	{
-		KeepUp(entity);
 		if (entity is BuildingBlock block)
 		{
 			BuildingManager.server.RefreshBuildingBlock(block);
@@ -219,7 +243,7 @@ internal static class EntityMover
 	}
 
 	/// <summary>Or it falls out of the hand of whoever drags it.</summary>
-	private static void Hold(BaseEntity entity)
+	private static int Hold(BaseEntity entity)
 	{
 		var until = Time.realtimeSinceStartup + LetGoAfter;
 		for (int i = 0; i < held.Count; i++)
@@ -227,7 +251,7 @@ internal static class EntityMover
 			if (held[i].entity == entity)
 			{
 				held[i] = held[i] with { until = until };
-				return;
+				return i;
 			}
 		}
 		entity.TryGetComponent<Rigidbody>(out var body);
@@ -236,14 +260,11 @@ internal static class EntityMover
 		{
 			body.isKinematic = true;
 		}
+		return held.Count - 1;
 	}
 
 	private static void LetGo(int index)
 	{
-		if (index < 0)
-		{
-			return;
-		}
 		var (entity, body, wasKinematic) = (held[index].entity, held[index].body, held[index].wasKinematic);
 		held.RemoveAt(index);
 		if (body == null || !entity.IsValid())
