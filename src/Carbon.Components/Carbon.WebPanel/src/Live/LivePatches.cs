@@ -1,4 +1,5 @@
 ﻿using HarmonyLib;
+using Rust.Ai.Gen2;
 using Group = Network.Visibility.Group;
 using Harmony = HarmonyLib.Harmony;
 
@@ -11,16 +12,21 @@ namespace Carbon;
 internal static class LivePatches
 {
 	private static readonly Harmony harmony = new("com.carbon.webpanel.live");
-	/// <summary>With the types of the arguments where there is more than one with the name.</summary>
-	private static readonly (Type type, string method, string patch, Type[] arguments)[] all =
+	/// <summary>
+	/// With the types of the arguments where there is more than one with the name. They run after the method, or before it when that changes what
+	/// has to be known.
+	/// </summary>
+	private static readonly (Type type, string method, string patch, Type[] arguments, bool isBefore)[] all =
 	[
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.OnNetworkGroupChange), nameof(ChangedCell), null),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.TerminateOnClient), nameof(Ended), null),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate_Position), nameof(Moved), null),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate), nameof(Changed), null),
-		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdateImmediate), nameof(Changed), null),
-		(typeof(BaseEntity), nameof(BaseEntity.SendNetworkUpdate_Flags), nameof(Changed), null),
-		(typeof(EffectNetwork), nameof(EffectNetwork.Send), nameof(Effected), [typeof(Effect), typeof(EntityNetworkRange)])
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.OnNetworkGroupChange), nameof(ChangedCell), null, false),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.TerminateOnClient), nameof(Ended), null, false),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate_Position), nameof(Moved), null, false),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdate), nameof(Changed), null, false),
+		(typeof(BaseNetworkable), nameof(BaseNetworkable.SendNetworkUpdateImmediate), nameof(Changed), null, false),
+		(typeof(BaseEntity), nameof(BaseEntity.SendNetworkUpdate_Flags), nameof(Changed), null, false),
+		(typeof(EffectNetwork), nameof(EffectNetwork.Send), nameof(Effected), [typeof(Effect), typeof(EntityNetworkRange)], false),
+		(typeof(RootMotionPlayer), nameof(RootMotionPlayer.PlayServer), nameof(Acted), null, false),
+		(typeof(RootMotionPlayer), nameof(RootMotionPlayer.StopServer), nameof(Interrupted), null, true)
 	];
 
 	private static readonly MethodInfo[] patched = new MethodInfo[all.Length];
@@ -36,12 +42,13 @@ internal static class LivePatches
 		{
 			return;
 		}
-		var (type, name, patch, arguments) = all[count];
+		var (type, name, patch, arguments, isBefore) = all[count];
 		MethodInfo method = null;
 		try
 		{
 			method = AccessTools.Method(type, name, arguments) ?? throw new MissingMethodException(type.Name, name);
-			harmony.Patch(method, postfix: new HarmonyMethod(typeof(LivePatches), patch));
+			var own = new HarmonyMethod(typeof(LivePatches), patch);
+			harmony.Patch(method, prefix: isBefore ? own : null, postfix: isBefore ? null : own);
 		}
 		catch (Exception ex)
 		{
@@ -108,6 +115,38 @@ internal static class LivePatches
 		try
 		{
 			LiveWorld.OnChanged(__instance, isWhole: true);
+		}
+		catch (Exception ex)
+		{
+			LiveWorld.Fail(ex);
+		}
+	}
+
+	private static void Acted(RootMotionPlayer __instance, RootMotionPlayer.PlayServerState __0)
+	{
+		try
+		{
+			// It doesn't begin when there is no animation.
+			if (__instance.currentPlayState == __0)
+			{
+				LiveWorld.OnActed(__instance.baseEntity, unchecked((uint)__0.GetAnimHash()));
+			}
+		}
+		catch (Exception ex)
+		{
+			LiveWorld.Fail(ex);
+		}
+	}
+
+	/// <summary>Before the method, which has it stopped. The game only tells players when it was still going on.</summary>
+	private static void Interrupted(RootMotionPlayer __instance, RootMotionPlayer.PlayServerState __0, bool __1)
+	{
+		try
+		{
+			if (__1 && __0 is { isPlaying: true })
+			{
+				LiveWorld.OnActed(__instance.baseEntity, 0);
+			}
 		}
 		catch (Exception ex)
 		{

@@ -117,10 +117,4 @@ Nothing to do for regular Oxide plugins. `CarbonPlugin` derives from `RustPlugin
 - `BaseProcessor`/`IScriptProcessor`/… are gone. Use `Community.Runtime.PluginSources` (`Find`, `Prepare`, `Retry`, `LoadAll`, per-source `Entries`/`IgnoreList`).
 - `Community.Runtime.ModuleProcessor.Modules` → `Community.Runtime.Modules.All`. `CarbonProcessor` next-frame queue → `Community.Runtime.Scheduler.NextFrame`.
 - `API.Events`/`API.Commands`/`API.Hooks`/`API.Logger` → `Carbon.Events`/`Carbon.Commands`/`Carbon.Hooks`/`Carbon.Logging`. Addon contracts (`ICarbonComponent`, …) are in `Carbon`.
-- Community hooks are built from source with every build. The CDN copies were compiled against 2.x.
-
-## Known follow-ups
-
-- `Carbon.Hooks.Oxide.dll` needs to be regenerated with the 3.0 generator (HOOKGEN pipeline). The CDN copy targets 2.x (`API.Hooks.Patch`) and won't load.
-- The hook self-updater uses the same CDN layout as 2.x (`cdn.carbonmod.gg/hooks/server/<target>/<protocol>/...`). 3.0 builds must use their own protocol so they never pick up hooks built for 2.x.
-- The docs site's "Oxide compatible" hook badge came from `MetadataAttribute.OxideCompatible`, which was removed from the SDK.
+- Community hooks are built from source with every build.

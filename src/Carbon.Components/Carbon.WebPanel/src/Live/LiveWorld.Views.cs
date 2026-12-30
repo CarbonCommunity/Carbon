@@ -106,6 +106,7 @@ internal static partial class LiveWorld
 		changes.Clear();
 		departures.Clear();
 		happenings.Clear();
+		acts.Clear();
 		foreach (var walker in walkers.Values)
 		{
 			var gone = walker;

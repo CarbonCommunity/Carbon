@@ -136,4 +136,17 @@ internal static partial class LiveWorld
 		}
 		happenings.Clear();
 	}
+
+	private static void SendActs()
+	{
+		for (int i = 0; i < acts.Count; i++)
+		{
+			var act = acts[i];
+			StartRecord(LiveRecord.Acted);
+			record.Write(act.Id);
+			record.Write(act.Animation);
+			SendRecord(act.Views);
+		}
+		acts.Clear();
+	}
 }
