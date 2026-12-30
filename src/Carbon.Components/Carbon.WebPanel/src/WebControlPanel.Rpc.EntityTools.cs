@@ -1,3 +1,5 @@
+using Facepunch;
+
 namespace Carbon;
 
 /// <summary>What the tools of the live map do: put entities into the world, move them, copy them, take them away and change what they are.</summary>
@@ -76,7 +78,6 @@ public static partial class WebControlPanel
 				return null;
 			}
 			EntityMover.SetScale(entity, place.scale);
-			EntityMover.KeepUp(entity);
 			if (entity is DecayEntity decaying)
 			{
 				decaying.AttachToBuilding((DecayEntity)null);
@@ -102,6 +103,7 @@ public static partial class WebControlPanel
 			if (entity.IsValid() && !entity.IsDestroyed)
 			{
 				entity.UpdateNetworkGroup();
+				EntitySupport.Check([entity]);
 				return entity;
 			}
 			problem = "The game removed it right away.";
@@ -129,6 +131,7 @@ public static partial class WebControlPanel
 		var isFinal = read.Bool();
 		var problem = string.Empty;
 		var count = Math.Min(read.Int32(), MostEntities);
+		using var settled = Pool.Get<PooledList<BaseEntity>>();
 		for (int i = 0; i < count; i++)
 		{
 			var entity = FindEntity(read.UInt64());
@@ -144,9 +147,15 @@ public static partial class WebControlPanel
 			{
 				problem = own;
 			}
+			else
+			{
+				settled.Add(entity);
+			}
 		}
 		if (isFinal)
 		{
+			// All at once, as they may hold each other.
+			EntitySupport.Check(settled);
 			RpcResponse(read, problem);
 		}
 	}
@@ -175,7 +184,7 @@ public static partial class WebControlPanel
 			}
 			if (EntityMover.SetScale(copy, place.scale))
 			{
-				copy.SendNetworkUpdate();
+				EntityMover.Rebuild(copy);
 			}
 			copies[i] = copy.net.ID.Value;
 		}
