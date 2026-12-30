@@ -47,6 +47,7 @@ internal static class EntityMover
 			if (isValid)
 			{
 				Settle(entity, isResized);
+				EntitySupport.Check([entity]);
 			}
 		}
 	}
@@ -59,7 +60,19 @@ internal static class EntityMover
 		}
 	}
 
-	/// <summary>Answers with what is wrong, or nothing.</summary>
+	public static bool IsHeld(BaseEntity entity)
+	{
+		for (int i = 0; i < held.Count; i++)
+		{
+			if (held[i].entity == entity)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/// <summary>Answers with what is wrong, or nothing. Those that stay there need a look at what holds them, see <see cref="EntitySupport.Check(List{BaseEntity})"/>.</summary>
 	public static string Move(BaseEntity entity, Parts parts, Vector3 position, Quaternion rotation, float scale, bool isFinal)
 	{
 		if (!parts.HasFlag(Parts.Position))
@@ -155,15 +168,6 @@ internal static class EntityMover
 		}
 	}
 
-	/// <summary>What is fixed keeps standing where it was put, also in the air. Else the game would let it collapse with the next change around it.</summary>
-	public static void KeepUp(BaseEntity entity)
-	{
-		if (entity is StabilityEntity stable)
-		{
-			stable.grounded = true;
-		}
-	}
-
 	private static void MovePlayer(BasePlayer player, Parts parts, Vector3 position, Quaternion rotation, bool isFinal)
 	{
 		if (parts.HasFlag(Parts.Position))
@@ -217,7 +221,6 @@ internal static class EntityMover
 
 	private static void Settle(BaseEntity entity, bool isResized)
 	{
-		KeepUp(entity);
 		if (entity is BuildingBlock block)
 		{
 			BuildingManager.server.RefreshBuildingBlock(block);

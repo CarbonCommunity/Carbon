@@ -11,6 +11,7 @@ public partial class WebPanelCore : VanillaPlugin
 
 	private void OnServerInitialized()
 	{
+		EntitySupport.Load();
 		WebControlPanel.ServerInit();
 		InstallMapReports();
 	}
