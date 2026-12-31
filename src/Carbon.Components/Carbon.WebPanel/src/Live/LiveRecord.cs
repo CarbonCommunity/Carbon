@@ -42,7 +42,9 @@ internal enum LiveRecord : byte
 	/// An animal does something other than going somewhere, like a bite or a howl: uint64 ID, uint32 the animation by the hash the game sends to
 	/// players, or 0 when it's interrupted.
 	/// </summary>
-	Acted
+	Acted,
+	/// <summary>The <see cref="Entity"/> right after this one has a skin: uint64 its number. It comes with the entity every time, so without it there is none.</summary>
+	Skin
 }
 
 [Flags]
