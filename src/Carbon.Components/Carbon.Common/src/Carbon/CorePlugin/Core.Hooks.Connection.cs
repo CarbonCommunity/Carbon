@@ -65,6 +65,8 @@ public partial class CorePlugin
 			return;
 		}
 
+		CuiHelper.ActivePanels.Remove(player);
+
 		// Keep admins that disconnect mid-air from dying of fall damage when they come back
 		if (player.IsAdmin && !player.IsOnGround())
 		{
