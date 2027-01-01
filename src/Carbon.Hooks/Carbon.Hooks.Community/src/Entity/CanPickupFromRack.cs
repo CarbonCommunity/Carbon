@@ -23,6 +23,8 @@ public partial class Category_Entity
 
 			public static bool Prefix(BasePlayer player, int mountSlotIndex, int playerBeltIndex, bool tryHold, bool sendUpdate, WeaponRack __instance)
 			{
+				_hasPickedUp = false;
+
 				if (player == null)
 				{
 					return false;

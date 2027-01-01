@@ -71,7 +71,7 @@ echo ** Carbon Bootstrap (%BOOTSTRAP%.bat) [STEAM: %STEAM_TARGET%]
 	
 	if NOT "%RUST_OPJ%" EQU "" (
 		echo ** Downloading OPJ file from '%RUST_OPJ%'
-		curl -fSL -o "%MANAGED%\Rust.opj" "%RUST_OPJ%"
+		curl -fSL -o "%MANAGED%\Rust.opj" "%RUST_OPJ%" || exit /b 1
 	) else (
 		echo ** No OPJ endpoint, no downloading papi. Using local.
 	)
