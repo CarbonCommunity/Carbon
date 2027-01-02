@@ -24,6 +24,9 @@ public class ScriptLoader : IDisposable
 	public bool HasFinished { get; set; }
 	public bool HasRequires { get; set; }
 
+	/// <summary>While the server starts, plugins that require others load after all that don't. Extensions keep their place.</summary>
+	internal bool LoadsLast => HasRequires && !IsExtension;
+
 	/// <summary>The source entry that owns this job.</summary>
 	public PluginSource.Entry Entry { get; set; }
 	public ModLoader.Package Package { get; set; }

@@ -114,7 +114,10 @@ public class PluginSources : FacepunchBehaviour
 
 	internal void QueueBoot(ScriptLoader loader) => _bootOrder.Enqueue(loader);
 
-	/// <summary>Plugins that compile side by side still load in one order, only what waits for a plugin it requires gets passed.</summary>
+	/// <summary>
+	/// Plugins that compile side by side still load in one order: the ones that require others after all that don't.
+	/// Only what waits for a plugin it requires gets passed.
+	/// </summary>
 	internal bool IsTurn(ScriptLoader loader)
 	{
 		while (_bootOrder.Count > 0 && _bootOrder.Peek().HasFinished)
@@ -127,11 +130,24 @@ public class PluginSources : FacepunchBehaviour
 			return true;
 		}
 
+		var isPassed = false;
+
 		foreach (var queued in _bootOrder)
 		{
 			if (queued == loader)
 			{
-				return true;
+				if (!loader.LoadsLast)
+				{
+					return true;
+				}
+
+				isPassed = true;
+				continue;
+			}
+
+			if (queued.LoadsLast && (isPassed || !loader.LoadsLast))
+			{
+				continue;
 			}
 
 			if (!queued.HasFinished && !queued.IsWaiting())
@@ -182,7 +198,7 @@ public class PluginSources : FacepunchBehaviour
 
 			waited = 0f;
 
-			var stuck = _bootOrder.FirstOrDefault(x => !x.HasFinished && !x.IsWaiting()) ?? _bootOrder.First(x => !x.HasFinished);
+			var stuck = _bootOrder.OrderBy(x => x.LoadsLast).FirstOrDefault(x => !x.HasFinished && !x.IsWaiting()) ?? _bootOrder.First(x => !x.HasFinished);
 			Logger.Error($"'{Path.GetFileName(stuck.Entry.File)}' doesn't finish loading, the server starts without it");
 			stuck.HasFinished = true;
 		}
