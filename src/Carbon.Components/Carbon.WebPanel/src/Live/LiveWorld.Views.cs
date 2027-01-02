@@ -5,7 +5,7 @@ namespace Carbon;
 internal static partial class LiveWorld
 {
 	/// <summary>A panel says where its camera is, for the first time or again.</summary>
-	public static void Look(BridgeConnection connection, Vector3 place, float radius)
+	public static void Look(BridgeConnection connection, Vector3 place, float radius, bool wantsVoices)
 	{
 		var settings = WebControlPanel.config.LiveMap;
 		var view = Find(connection);
@@ -27,6 +27,11 @@ internal static partial class LiveWorld
 		view.HeardAt = Time.realtimeSinceStartup;
 		view.Place = place;
 		view.Radius = Mathf.Clamp(radius, MinRadius, Mathf.Max(settings.MaxRadius, MinRadius));
+		if (view.WantsVoices != wantsVoices)
+		{
+			view.WantsVoices = wantsVoices;
+			view.UpdateRights();
+		}
 	}
 
 	public static void OnSeen(BridgeConnection connection, uint total)
@@ -107,6 +112,8 @@ internal static partial class LiveWorld
 		departures.Clear();
 		happenings.Clear();
 		acts.Clear();
+		spoken.Clear();
+		voices.Length = 0;
 		foreach (var walker in walkers.Values)
 		{
 			var gone = walker;

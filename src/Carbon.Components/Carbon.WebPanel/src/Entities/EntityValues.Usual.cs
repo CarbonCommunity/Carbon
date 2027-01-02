@@ -27,7 +27,7 @@ internal static partial class EntityValues
 		new Usual<SleepingBag>("bagName", Kind.Text, x => x.niceName, SetBagName),
 		new Usual<SleepingBag>("bagOwner", Kind.Id, x => x.deployerUserID.ToString(CultureInfo.InvariantCulture), (x, text) => x.AssignToUser(ParseId(text))),
 		new Usual<BaseEntity>("owner", Kind.Id, x => x.OwnerID.ToString(CultureInfo.InvariantCulture), SetOwner, x => x is not BasePlayer),
-		new Usual<BaseEntity>("skin", Kind.Id, x => x.skinID.ToString(CultureInfo.InvariantCulture), SetSkin, x => x is not BasePlayer),
+		new Usual<BaseEntity>("skin", Kind.Id, x => SkinOf(x).ToString(CultureInfo.InvariantCulture), SetSkin, x => x is not BasePlayer),
 		new Usual<BaseEntity>("saved", Kind.Toggle, x => Show(x.enableSaving), (x, text) => x.EnableSaving(ParseToggle(text)), x => !IsReal(x))
 	];
 
@@ -206,6 +206,12 @@ internal static partial class EntityValues
 		entity.SendNetworkUpdate();
 	}
 
+	/// <summary>Players see a dropped item with the skin of the item, whatever the entity around it says.</summary>
+	public static ulong SkinOf(BaseEntity entity)
+	{
+		return entity is WorldItem { item: not null } dropped ? dropped.item.skin : entity.skinID;
+	}
+
 	private static void SetSkin(BaseEntity entity, string text)
 	{
 		var skin = ParseId(text);
@@ -218,7 +224,20 @@ internal static partial class EntityValues
 			block.ChangeGradeAndSkin(block.grade, skin);
 			return;
 		}
-		entity.skinID = skin;
+		if (entity is WorldItem { item: not null } dropped)
+		{
+			dropped.item.skin = skin;
+			// Weapons and tools have an entity of their own for the hands of whoever picks them up.
+			if (dropped.item.GetHeldEntity() is BaseEntity held && held.IsValid())
+			{
+				held.skinID = skin;
+				held.SendNetworkUpdate();
+			}
+		}
+		else
+		{
+			entity.skinID = skin;
+		}
 		EntityMover.Rebuild(entity);
 	}
 

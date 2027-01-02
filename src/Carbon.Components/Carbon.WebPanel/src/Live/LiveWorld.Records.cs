@@ -105,6 +105,7 @@ internal static partial class LiveWorld
 		var id = entity.net.ID.Value;
 		var player = entity as BasePlayer;
 		var corpse = entity as PlayerCorpse;
+		var block = entity as BuildingBlock;
 		var isHuman = player is not null ? player.userID.IsSteamId() : corpse is not null && corpse.playerSteamID.IsSteamId();
 		if (isHuman)
 		{
@@ -126,7 +127,18 @@ internal static partial class LiveWorld
 			return;
 		}
 
-		StartRecord(LiveRecord.Entity);
+		// What is shown of a building block is the prefab of its skin already.
+		var skin = block is null ? EntityValues.SkinOf(entity) : 0;
+		if (skin != 0)
+		{
+			StartRecord(LiveRecord.Skin);
+			record.Write(skin);
+			record.Write((byte)LiveRecord.Entity);
+		}
+		else
+		{
+			StartRecord(LiveRecord.Entity);
+		}
 		recordLooks.Add(look);
 		var shown = GetShownLook(entity, look);
 		if (shown != look)
@@ -161,7 +173,6 @@ internal static partial class LiveWorld
 			bits |= LiveBits.IsPerson | LiveBits.IsDead;
 		}
 
-		var block = entity as BuildingBlock;
 		if (block is not null && (block.modelState != 0 || block.colorId != 0))
 		{
 			bits |= LiveBits.IsBlock;

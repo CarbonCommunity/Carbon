@@ -149,4 +149,19 @@ internal static partial class LiveWorld
 		}
 		acts.Clear();
 	}
+
+	private static void SendVoices()
+	{
+		for (int i = 0; i < spoken.Count; i++)
+		{
+			var voice = spoken[i];
+			StartRecord(LiveRecord.Voice);
+			record.Write(voice.Id);
+			record.Write((ushort)voice.Length);
+			record.Append(voices, voice.Start, voice.Length);
+			SendRecord(voice.Views);
+		}
+		spoken.Clear();
+		voices.Length = 0;
+	}
 }

@@ -267,6 +267,7 @@ public static partial class WebControlPanel
 				PermissionTypes.FilesView => account.Rights.files_view,
 				PermissionTypes.FilesEdit => account.Rights.files_edit,
 				PermissionTypes.MapReports => account.Rights.map_reports,
+				PermissionTypes.MapVoices => account.Rights.map_voices,
 				_ => false
 			};
 		}
@@ -326,9 +327,11 @@ public static partial class WebControlPanel
 		public bool files_edit = enabled;
 		/// <summary>See what players reported on the map, and mark it as done.</summary>
 		public bool map_reports = enabled;
+		/// <summary>Hear what players say around the camera of the live map. Also needs map_entities and players_view.</summary>
+		public bool map_voices = enabled;
 
 		/// <summary>How many <see cref="Serialize"/> writes.</summary>
-		internal const int Count = 26;
+		internal const int Count = 27;
 
 		internal void Add(Permissions other)
 		{
@@ -358,6 +361,7 @@ public static partial class WebControlPanel
 			files_view |= other.files_view;
 			files_edit |= other.files_edit;
 			map_reports |= other.map_reports;
+			map_voices |= other.map_voices;
 		}
 
 		internal bool IsSame(Permissions other)
@@ -387,7 +391,8 @@ public static partial class WebControlPanel
 				&& content_edit == other.content_edit
 				&& files_view == other.files_view
 				&& files_edit == other.files_edit
-				&& map_reports == other.map_reports;
+				&& map_reports == other.map_reports
+				&& map_voices == other.map_voices;
 		}
 
 		public void Serialize(BridgeWrite write)
@@ -419,6 +424,7 @@ public static partial class WebControlPanel
 			write.WriteObject(files_view);
 			write.WriteObject(files_edit);
 			write.WriteObject(map_reports);
+			write.WriteObject(map_voices);
 		}
 
 		/// <summary>Reads how many there are and then each one. What a panel doesn't know yet stays off.</summary>
@@ -452,7 +458,8 @@ public static partial class WebControlPanel
 				content_edit = Next(),
 				files_view = Next(),
 				files_edit = Next(),
-				map_reports = Next()
+				map_reports = Next(),
+				map_voices = Next()
 			};
 			// A newer panel can know more. Whatever comes after them has to be read from the right place.
 			for (left = Math.Min(left, 1000); left > 0;)
@@ -496,6 +503,7 @@ public static partial class WebControlPanel
 		ContentEdit,
 		FilesView,
 		FilesEdit,
-		MapReports
+		MapReports,
+		MapVoices
 	}
 }

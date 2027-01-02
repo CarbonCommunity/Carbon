@@ -121,9 +121,7 @@ internal static partial class Helper
 						AddYieldInstruction(ref instructions, nameof(OpCodes.Beq_S), "label", false); // if not null ret
 						if (PendingExitLeaveLabel != null)
 						{
-							AddGenericInstruction(ref instructions, "Label lastLabel = Generator.DefineLabel();");
-							AddGenericInstruction(ref instructions, "Instructions.Last().labels.Add(lastLabel);");
-							AddYieldInstruction(ref instructions, nameof(OpCodes.Leave), "lastLabel", false);
+							AddYieldInstruction(ref instructions, nameof(OpCodes.Leave), PendingExitLeaveLabel, false);
 						}
 						else
 						{
