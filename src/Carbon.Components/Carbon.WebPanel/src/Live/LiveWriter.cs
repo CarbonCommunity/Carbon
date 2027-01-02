@@ -40,9 +40,21 @@ internal sealed unsafe class LiveWriter
 
 	public void Append(LiveWriter other)
 	{
-		MakeRoom(other.Length);
-		Buffer.BlockCopy(other.Data, 0, Data, Length, other.Length);
-		Length += other.Length;
+		Append(other, 0, other.Length);
+	}
+
+	public void Append(LiveWriter other, int start, int length)
+	{
+		MakeRoom(length);
+		Buffer.BlockCopy(other.Data, start, Data, Length, length);
+		Length += length;
+	}
+
+	public void Write(ReadOnlySpan<byte> bytes)
+	{
+		MakeRoom(bytes.Length);
+		bytes.CopyTo(new Span<byte>(Data, Length, bytes.Length));
+		Length += bytes.Length;
 	}
 
 	private void MakeRoom(int bytes)

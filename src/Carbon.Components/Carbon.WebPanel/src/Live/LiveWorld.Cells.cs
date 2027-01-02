@@ -21,7 +21,7 @@ internal static partial class LiveWorld
 				Remove(view);
 				return;
 			}
-			view.MaySeePlayers = WebControlPanel.Account.HasPermission(view.Connection, WebControlPanel.PermissionTypes.PlayersView);
+			view.UpdateRights();
 			view.CellsPlace = view.Place;
 			view.CellsUntil = now + LookEvery;
 			FindCells(view);

@@ -322,7 +322,7 @@ public class ScriptFileSource : PluginSource
 
 	public override IEnumerable<string> Discover()
 	{
-		return OsEx.Folder.GetFilesWithExtension(_extensionsFolder, "cs").Concat(base.Discover());
+		return SortByName(OsEx.Folder.GetFilesWithExtension(_extensionsFolder, "cs")).Concat(base.Discover());
 	}
 
 	protected override void Collect(Entry entry, ScriptLoader loader)
@@ -408,7 +408,7 @@ public class DevFolderSource : PluginSource
 
 	public override IEnumerable<string> Discover()
 	{
-		return Directory.GetDirectories(Folder, "*", SearchOption.TopDirectoryOnly);
+		return SortByName(Directory.GetDirectories(Folder, "*", SearchOption.TopDirectoryOnly));
 	}
 
 	protected override void Collect(Entry entry, ScriptLoader loader)

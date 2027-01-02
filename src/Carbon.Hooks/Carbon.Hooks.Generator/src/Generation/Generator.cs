@@ -297,12 +297,16 @@ internal sealed partial class Generator(GeneratorOptions options)
 		var exits = hook.ReturnBehavior == ReturnBehavior.ExitWhenNonNull || hook.ReturnBehavior == ReturnBehavior.ExitWhenValidType;
 		var useExitLeave = hasHandlers && exits && targetMethod.ReturnType == typeof(void);
 		var useExitLeaveValue = hasHandlers && exits && targetMethod.ReturnType != typeof(void) && !targetMethod.ReturnType.IsByRef && !targetMethod.ReturnType.IsPointer;
-		Helper.PendingExitLeaveLabel = useExitLeave ? "lastLabel" : null;
+		Helper.PendingExitLeaveLabel = useExitLeave ? "exitLabel" : null;
 		Helper.PendingExitLeaveValue = useExitLeaveValue;
+
+		if (useExitLeave || useExitLeaveValue)
+		{
+			body.AppendLine("Label exitLabel = Generator.DefineLabel();");
+		}
 
 		if (useExitLeaveValue)
 		{
-			body.AppendLine("Label exitLabel = Generator.DefineLabel();");
 			body.AppendLine($"LocalBuilder exitValue = Generator.DeclareLocal(typeof({Tools.TypeNameSanitizerEx(targetMethod.ReturnType.FullName ?? targetMethod.ReturnType.ToString())}));");
 		}
 
@@ -328,6 +332,11 @@ internal sealed partial class Generator(GeneratorOptions options)
 		{
 			body.AppendLine("yield return new CodeInstruction(OpCodes.Ldloc, exitValue).WithLabels(exitLabel);");
 			body.AppendLine("yield return new CodeInstruction(OpCodes.Ret);");
+		}
+		else if (useExitLeave)
+		{
+			// Its own ret, because a hook in front of the method's last one would run too
+			body.AppendLine("yield return new CodeInstruction(OpCodes.Ret).WithLabels(exitLabel);");
 		}
 
 		body.AppendLine("} } } }");

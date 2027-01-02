@@ -48,6 +48,10 @@ internal sealed partial class LiveView : Pool.IPooled
 	public Vector3 CellsPlace;
 	public float CellsUntil;
 	public bool MaySeePlayers;
+	/// <summary>The panel plays what players say. Older ones don't know how, and would stop at it.</summary>
+	public bool WantsVoices;
+	/// <summary>They want to hear players, and are allowed to.</summary>
+	public bool MayHear;
 
 	/// <summary>The cells they see, by the ID of the game's group.</summary>
 	public readonly Dictionary<uint, Group> Cells = [];
@@ -97,6 +101,13 @@ internal sealed partial class LiveView : Pool.IPooled
 		}
 	}
 
+	/// <summary>They can change at any time, so this is done again and again.</summary>
+	public void UpdateRights()
+	{
+		MaySeePlayers = WebControlPanel.Account.HasPermission(Connection, WebControlPanel.PermissionTypes.PlayersView);
+		MayHear = WantsVoices && MaySeePlayers && WebControlPanel.config.LiveMap.Voices && WebControlPanel.Account.HasPermission(Connection, WebControlPanel.PermissionTypes.MapVoices);
+	}
+
 	public void EnterPool()
 	{
 		Connection = null;
@@ -105,7 +116,7 @@ internal sealed partial class LiveView : Pool.IPooled
 		Number = 0;
 		Place = CellsPlace = default;
 		Radius = HeardAt = CellsUntil = 0f;
-		MaySeePlayers = IsBehind = false;
+		MaySeePlayers = WantsVoices = MayHear = IsBehind = false;
 		Cells.Clear();
 		waiting.Clear();
 		loading = null;
