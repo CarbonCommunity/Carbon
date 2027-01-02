@@ -44,7 +44,12 @@ internal enum LiveRecord : byte
 	/// </summary>
 	Acted,
 	/// <summary>The <see cref="Entity"/> right after this one has a skin: uint64 its number. It comes with the entity every time, so without it there is none.</summary>
-	Skin
+	Skin,
+	/// <summary>
+	/// What a player says: uint64 ID of the player, uint16 length, and that many bytes the way Steam packed them on their computer.
+	/// Only for panels that asked for it, see <see cref="LiveView.MayHear"/>.
+	/// </summary>
+	Voice
 }
 
 [Flags]
