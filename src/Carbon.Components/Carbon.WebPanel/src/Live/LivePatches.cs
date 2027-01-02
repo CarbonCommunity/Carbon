@@ -26,7 +26,9 @@ internal static class LivePatches
 		(typeof(BaseEntity), nameof(BaseEntity.SendNetworkUpdate_Flags), nameof(Changed), null, false),
 		(typeof(EffectNetwork), nameof(EffectNetwork.Send), nameof(Effected), [typeof(Effect), typeof(EntityNetworkRange)], false),
 		(typeof(RootMotionPlayer), nameof(RootMotionPlayer.PlayServer), nameof(Acted), null, false),
-		(typeof(RootMotionPlayer), nameof(RootMotionPlayer.StopServer), nameof(Interrupted), null, true)
+		(typeof(RootMotionPlayer), nameof(RootMotionPlayer.StopServer), nameof(Interrupted), null, true),
+		// Plugins that mute someone stop it before this.
+		(typeof(BasePlayer), nameof(BasePlayer.OnReceivedVoice), nameof(Spoke), null, false)
 	];
 
 	private static readonly MethodInfo[] patched = new MethodInfo[all.Length];
@@ -147,6 +149,18 @@ internal static class LivePatches
 			{
 				LiveWorld.OnActed(__instance.baseEntity, 0);
 			}
+		}
+		catch (Exception ex)
+		{
+			LiveWorld.Fail(ex);
+		}
+	}
+
+	private static void Spoke(BasePlayer __instance, ReadOnlySpan<byte> __0)
+	{
+		try
+		{
+			LiveWorld.OnVoice(__instance, __0);
 		}
 		catch (Exception ex)
 		{

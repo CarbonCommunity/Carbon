@@ -61,12 +61,15 @@ public abstract class PluginSource : IDisposable
 	/// <summary>Whether <see cref="Blacklist"/> only applies below this folder.</summary>
 	protected virtual bool IsRoot(string folder) => PathEx.Equals(folder, _normalizedFolder);
 
-	/// <summary>Every unit currently present on disk, used for full (re)loads.</summary>
+	/// <summary>Every unit currently present on disk, in the order they load when the server starts.</summary>
 	public virtual IEnumerable<string> Discover()
 	{
 		var option = IncludeSubdirectories ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
-		return OsEx.Folder.GetFilesWithExtension(Folder, Extension.TrimStart('.'), option);
+		return SortByName(OsEx.Folder.GetFilesWithExtension(Folder, Extension.TrimStart('.'), option));
 	}
+
+	/// <summary>Unity's Mono and Windows list files by name, but Ferrite on Linux in an order that differs from disk to disk.</summary>
+	protected IEnumerable<string> SortByName(IEnumerable<string> paths) => paths.OrderBy(GetKey, StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>Adds all source files of <paramref name="entry"/> to the loader.</summary>
 	protected abstract void Collect(Entry entry, ScriptLoader loader);

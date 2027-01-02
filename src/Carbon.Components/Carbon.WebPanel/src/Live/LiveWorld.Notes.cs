@@ -143,6 +143,35 @@ internal static partial class LiveWorld
 		acts.Add(new() { Id = entity.net.ID.Value, Animation = animation, Views = cell.Views });
 	}
 
+	/// <summary><paramref name="data"/> is only there for as long as this runs.</summary>
+	public static void OnVoice(BasePlayer player, ReadOnlySpan<byte> data)
+	{
+		if (!IsWatching || data.Length == 0 || data.Length > ushort.MaxValue || voices.Length + data.Length > MaxVoiceBytes || !TryGetCell(player, out var cell) || IsHidden(player))
+		{
+			return;
+		}
+		var hearing = cell.Views & GetHearingViews();
+		if (hearing == 0)
+		{
+			return;
+		}
+		spoken.Add(new() { Id = player.net.ID.Value, Start = voices.Length, Length = data.Length, Views = hearing });
+		voices.Write(data);
+	}
+
+	private static uint GetHearingViews()
+	{
+		var result = 0u;
+		foreach (var view in views)
+		{
+			if (view is { MayHear: true })
+			{
+				result |= view.Bit;
+			}
+		}
+		return result;
+	}
+
 	/// <summary>Those that may see players.</summary>
 	private static uint GetPlayerViews()
 	{
