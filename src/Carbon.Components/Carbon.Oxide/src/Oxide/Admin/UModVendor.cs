@@ -151,12 +151,9 @@ public class UModVendor : Vendor, IVendorStored
 	}
 	public override void Uninstall(string id)
 	{
-		var plugin = FetchedPlugins.FirstOrDefault(x => x.Id.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
-		                                                x.Name.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
-		                                                Path.GetFileNameWithoutExtension(x.File).Equals(id, StringComparison.CurrentCultureIgnoreCase));
-		ModLoader.UninitializePlugin(plugin.ExistentPlugin);
-		OsEx.File.Move(plugin.ExistentPlugin.FilePath, Path.Combine(Defines.GetScriptsFolder(), "backups", plugin.ExistentPlugin.FileName), true);
-		plugin.ExistentPlugin = null;
+		Uninstall(FetchedPlugins.FirstOrDefault(x => x.Id.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
+		                                            x.Name.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
+		                                            Path.GetFileNameWithoutExtension(x.File).Equals(id, StringComparison.CurrentCultureIgnoreCase)));
 	}
 	public override void CheckMetadata(string id, Action onMetadataRetrieved)
 	{

@@ -996,6 +996,23 @@ public partial class AdminModule
 			public abstract void Uninstall(string id);
 			public abstract void CheckMetadata(string id, Action onMetadataRetrieved);
 
+			/// <summary>Unloads a plugin and moves its file to the backups.</summary>
+			protected static void Uninstall(Plugin plugin)
+			{
+				if (plugin?.ExistentPlugin is not { } installed)
+				{
+					return;
+				}
+
+				// The list forgets the plugin as soon as it is unloaded
+				var path = installed.FilePath;
+				var backup = Path.Combine(Defines.GetScriptsFolder(), "backups", installed.FileName);
+
+				ModLoader.UninitializePlugin(installed);
+				OsEx.File.Move(path, backup);
+				plugin.ExistentPlugin = null;
+			}
+
 			public virtual void VersionCheck()
 			{
 				foreach (var plugin in FetchedPlugins)
@@ -1253,16 +1270,16 @@ public partial class AdminModule
 				plugin.IsBusy = true;
 				plugin.DownloadCount++;
 
-				if (!IsLoggedIn)
+				if (extension is not (".cs" or ".zip"))
 				{
-					RequestCodefling(DownloadEndpoint.Replace("[ID]", plugin.Id), null, null, true, (status, bytes, _) => StoreDownload(status, bytes, plugin.File));
+					FailDownload("Unsupported plugin file type.");
 
 					return;
 				}
 
-				if (extension is not (".cs" or ".zip"))
+				if (!IsLoggedIn)
 				{
-					FailDownload("Unsupported plugin file type.");
+					RequestCodefling(DownloadEndpoint.Replace("[ID]", plugin.Id), null, null, true, (status, bytes, _) => StoreDownload(status, bytes, plugin.File));
 
 					return;
 				}
@@ -1323,9 +1340,15 @@ public partial class AdminModule
 						var installed = plugin.ExistentPlugin?.FilePath;
 						var path = string.Equals(Path.GetExtension(installed), Path.GetExtension(name), StringComparison.OrdinalIgnoreCase) ? installed : Path.Combine(Defines.GetScriptsFolder(), name);
 
-						if (!string.IsNullOrEmpty(user?.AccessToken) && extension == ".zip")
+						if (extension == ".zip")
 						{
-							StoreArchive(bytes);
+							if (!StoreArchive(bytes))
+							{
+								FailDownload($"There's no plugin file in the download of '{plugin.Name}', so nothing was changed. Its page on Codefling says how to install it.");
+
+								return;
+							}
+
 							OsEx.File.Create(path, bytes);
 						}
 						else
@@ -1352,7 +1375,8 @@ public partial class AdminModule
 				}
 			}
 
-			private static void StoreArchive(byte[] bytes)
+			/// <summary>Puts what is in an archive where it belongs. False when there is no plugin in it, then it changes nothing.</summary>
+			private static bool StoreArchive(byte[] bytes)
 			{
 				using var stream = new MemoryStream(bytes);
 				using var zip = new ZipArchive(stream);
@@ -1360,8 +1384,11 @@ public partial class AdminModule
 				const string sourceExtension = ".cs";
 				const string dllExtension = ".dll";
 				const string jsonExtension = ".json";
-				const string dataFolder = "data";
-				const string configFolder = "config";
+
+				static bool IsSafe(ZipArchiveEntry entry)
+				{
+					return !entry.FullName.Contains(':') && !entry.FullName.Contains('\\') && !entry.FullName.Split('/').Any(part => part is "." or "..");
+				}
 
 				static void StoreFile(ZipArchiveEntry entry, string path, string context)
 				{
@@ -1375,21 +1402,55 @@ public partial class AdminModule
 					Singleton.Puts($" Extracted plugin {context} file '{entry.Name}'");
 				}
 
-				foreach (var file in zip.Entries)
+				static void StoreJson(ZipArchiveEntry entry)
 				{
-					if (file.FullName.Contains(':') || file.FullName.Contains('\\') || file.FullName.Split('/').Any(part => part is "." or ".."))
+					var parts = entry.FullName.Split('/');
+					// The last part is the file itself
+					var at = Array.FindIndex(parts, 0, parts.Length - 1, x => x.ToLowerInvariant() is "data" or "config" or "configs");
+
+					if (at < 0)
 					{
-						continue;
+						return;
 					}
 
+					var isData = parts[at].ToLowerInvariant() == "data";
+					var context = isData ? "data" : "config";
+					var path = Path.Combine([isData ? Defines.GetDataFolder() : Defines.GetConfigsFolder(), .. parts.Skip(at + 1)]);
+
+					// Someone may have changed it
+					if (OsEx.File.Exists(path))
+					{
+						Singleton.Puts($" Kept the {context} file '{entry.Name}' that was already there");
+
+						return;
+					}
+
+					Directory.CreateDirectory(Path.GetDirectoryName(path));
+					StoreFile(entry, path, context);
+				}
+
+				var files = zip.Entries.Where(IsSafe).ToArray();
+
+				// Extensions and Harmony mods don't belong into the folder for the libraries of plugins
+				if (!files.Any(x => Path.GetExtension(x.Name) == sourceExtension))
+				{
+					return false;
+				}
+
+				foreach (var file in files)
+				{
 					switch (Path.GetExtension(file.Name))
 					{
 						case sourceExtension:
 						{
 							using var reader = new StreamReader(file.Open());
 
-							OsEx.File.Move(Path.Combine(Defines.GetScriptsFolder(), file.Name), Path.Combine(Defines.GetScriptsFolder(), "backups", file.Name));
-							OsEx.File.Create(Path.Combine(Defines.GetScriptsFolder(), file.Name), reader.ReadToEnd());
+							// It can be in a folder of its own
+							var existing = CorePlugin.GetPluginFile(Path.GetFileNameWithoutExtension(file.Name)).Path;
+							var path = Path.GetExtension(existing) == sourceExtension ? existing : Path.Combine(Defines.GetScriptsFolder(), file.Name);
+
+							OsEx.File.Move(path, Path.Combine(Defines.GetScriptsFolder(), "backups", file.Name));
+							OsEx.File.Create(path, reader.ReadToEnd());
 							Singleton.Puts($" Extracted plugin file {file.Name}");
 						}
 						break;
@@ -1402,33 +1463,19 @@ public partial class AdminModule
 
 						case jsonExtension:
 						{
-							switch (file.FullName)
-							{
-								case var data when data.Contains(dataFolder):
-								{
-									StoreFile(file, Path.Combine(Defines.GetDataFolder(), Path.GetDirectoryName(data[(data.IndexOf(dataFolder) + 5)..]) ?? string.Empty, file.Name), "data");
-								}
-								break;
-
-								case var config when config.Contains(configFolder):
-								{
-									StoreFile(file, Path.Combine(Defines.GetConfigsFolder(), Path.GetDirectoryName(config[(config.IndexOf(configFolder) + 7)..]) ?? string.Empty, file.Name), "config");
-								}
-								break;
-							}
+							StoreJson(file);
 						}
 						break;
 					}
 				}
+
+				return true;
 			}
 			public override void Uninstall(string id)
 			{
-				var plugin = FetchedPlugins.FirstOrDefault(x => x.Id.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
-																x.Name.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
-																Path.GetFileNameWithoutExtension(x.File).Equals(id, StringComparison.CurrentCultureIgnoreCase));
-				ModLoader.UninitializePlugin(plugin.ExistentPlugin);
-				OsEx.File.Move(plugin.ExistentPlugin.FilePath, Path.Combine(Defines.GetScriptsFolder(), "backups", plugin.ExistentPlugin.FileName), true);
-				plugin.ExistentPlugin = null;
+				Uninstall(FetchedPlugins.FirstOrDefault(x => x.Id.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
+														x.Name.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
+														Path.GetFileNameWithoutExtension(x.File).Equals(id, StringComparison.CurrentCultureIgnoreCase)));
 			}
 			public override void CheckMetadata(string id, Action onMetadataRetrieved)
 			{
@@ -2029,12 +2076,9 @@ public partial class AdminModule
 
 			public override void Uninstall(string id)
 			{
-				var plugin = FetchedPlugins.FirstOrDefault(x => x.Id.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
-																x.Name.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
-																Path.GetFileNameWithoutExtension(x.File).Equals(id, StringComparison.CurrentCultureIgnoreCase));
-				ModLoader.UninitializePlugin(plugin.ExistentPlugin);
-				OsEx.File.Move(plugin.ExistentPlugin.FilePath, Path.Combine(Defines.GetScriptsFolder(), "backups", plugin.ExistentPlugin.FileName));
-				plugin.ExistentPlugin = null;
+				Uninstall(FetchedPlugins.FirstOrDefault(x => x.Id.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
+														x.Name.Equals(id, StringComparison.CurrentCultureIgnoreCase) ||
+														Path.GetFileNameWithoutExtension(x.File).Equals(id, StringComparison.CurrentCultureIgnoreCase)));
 			}
 
 			public override void FetchList(Action<Vendor> callback = null)
